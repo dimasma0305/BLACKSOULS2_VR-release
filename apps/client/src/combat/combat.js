@@ -8403,7 +8403,7 @@ export class CombatSystem {
   swingAtNpcs(hitTest) {
     if (G.map.interpreter.running() || G.coop?.phantom) return;
     for (const ev of G.map.eventList) {
-      if (!ev.page || ev.erased || ev.trigger !== 0 || ev.transparent || this.controlsEvent(ev)) continue;
+      if (!ev.page || ev.erased || ev.trigger !== 0 || ev.transparent || this.hidesEvent(ev)) continue;
       if (!this.hasKillChoice(ev)) continue;
       const c = ev.viewPos
         ? { x: ev.viewPos.x, z: ev.viewPos.z, r: 0.38, h: 1.75, y: ev.viewPos.y }
@@ -8438,7 +8438,9 @@ export class CombatSystem {
   }
   startNpcKill(ev) {
     const m = G.map;
-    if (m.interpreter.running()) return;
+    // An encounter replaces its NPC with battle bodies. Its hidden original
+    // cannot start another action, including while the result event is running.
+    if (m.interpreter.running() || this.hidesEvent(ev)) return;
     ev.lock?.();
     m.interpreter.setup(ev.list, ev.id);
     m.interpreter.killMode = true;   // skip the small talk and pick "살해한다" at the choice

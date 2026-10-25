@@ -1,5 +1,30 @@
 # Developer notes: BLACK SOULS II VR
 
+## Hidden NPC encounter ownership (0.2.54)
+
+The NPC weapon-hit path bypassed Game_Event.start's existing encounter guard.
+After a dialogue battle detached its interpreter, the main interpreter was idle
+and the source NPC was hidden by eventInBattle, yet swingAtNpcs still hit its
+logical cylinder. Two hits called startNpcKill, automatically choosing Kill and
+starting a second encounter from the same event. Jabberwock's distinct capture
+and kill victories then set both flags; the native cell's death page took priority.
+
+Use the existing hidesEvent predicate in both weapon-hit eligibility and the
+direct kill entry point. It includes live battles, detached result events,
+symbol ownership and arena/co-op visibility. Do not bypass the protection through
+direct entry calls or block unrelated visible NPCs globally. Existing normal
+interaction guards already check eventInBattle. Preserve intentional later kills;
+never globally clear captured characters' death flags as an automatic migration.
+
+Nine neutral production-path regressions cover hidden battle bodies, direct
+entry, win/loss result ownership, an encounter starting between hits, unrelated
+visible NPCs, ordinary post-encounter actions, arena visibility and a busy main
+interpreter. Keep private native event records, user-specific repair tools and
+save backups outside Git and release artifacts. Six of the nine checks fail
+against the preceding runtime. Local gates pass 1,459 JavaScript tests, ESLint,
+Ruff, 14 Python protocol cases, 13 packaging cases and the Windows launcher build
+and checks. No original scene playback or physical-headset test is claimed.
+
 ## Product requirements
 
 This is a client application for players. Keep the installer, launcher, help,
