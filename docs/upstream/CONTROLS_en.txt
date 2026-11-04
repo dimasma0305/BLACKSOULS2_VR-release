@@ -1,4 +1,4 @@
-﻿BLACK SOULS II VR - Controls  (version 0.2.53)
+BLACK SOULS II VR - Controls  (version 0.2.55)
 ================================================
 
 New in 0.2.53

@@ -7,6 +7,7 @@ namespace BlacksoulsCommunity
     {
         private static readonly Dictionary<string, string> Messages = new Dictionary<string, string>
         {
+            { "Saves and exported files are kept in this app's saves folder.", "Сохранения и экспортированные файлы хранятся в папке saves этого приложения." },
             { "Game folder", "Папка игры" },
             { "Choose game folder", "Выбрать папку игры" },
             { "Language", "Язык" },

@@ -1,5 +1,57 @@
 # Developer notes: BLACK SOULS II VR
 
+## Upstream integration (0.2.55)
+
+Integrates the five upstream commits after 938b527 through
+14de54f9bd3d07552b1bbdfe63384d8256d6ce3b (2026.10.26-9), recording upstream
+ancestry while porting changes into the existing source layout. Keep the fork's
+R Skills/profile/Bonus Action chains, portraits, translucent HUD/navigation,
+native input and event ownership rules. The upstream HUD redraw is an adapted
+equivalent: both modes already use the original skin, and desktop anchoring and
+wrist sizing remain owned by the fork. The existing consumed-choice-result
+implementation supersedes upstream's loop fix; keep all nested-choice tests.
+
+The original-save exporter is a graph-preserving Marshal reader/writer. It uses
+an existing original save as a template, preserves opaque original fields,
+exports progress and inventory, resets transient map/picture/interpreter state,
+and verifies the result with the production importer before sending bytes.
+Current remaining status turns/steps supersede stale template counters. The UI
+uses validated save transport and translated location labels. The native API
+writes only Save01-16.rvdata2 under saves/to_original and retains one .bak.
+Never export directly into the original game folder or rewrite player saves for
+validation. Synthetic fixtures exercise shared graphs, Unicode, large counts,
+template fallback, state timers, failure paths and original-folder isolation.
+
+Detached main/symbol events past their battle may call death processing in their
+own interpreter tree and continue after transfer; parallel/troop runs still
+redirect it. Text typing and inline waits use elapsed time, at 60 characters per
+second and 60 original frames per second, including remote dialogue. Fast-text
+escapes switch their budget within the current frame. Keep dialogue ownership
+and fresh-confirm guards through these timing changes.
+
+Ported terrain changes join stationary tile events to contiguous map artwork,
+rebuild on active-page changes, render side-view foundations below walkable
+tops, restore gallery candles, and distinguish downward falls from chutes and
+horizontal/upward carries. Art connectivity uses source alpha before the fork's
+foliage matte removal. Existing lift inference and terrain fixes remain intact.
+Area animations use one full-size footprint at the native feet/body/head anchor;
+the existing self-effect size reduction remains.
+
+apps/engine is pinned to the new exact upstream C# sources and hashes. The
+themed launcher owns its save-location footer rather than depending on the
+removed upstream subLabel field. Its repository-derived updater remains the
+only update controller. Keep source provenance checks and native loopback tests.
+Player guides include the new export workflow, RTP setup and co-op instructions;
+development details stay here. No physical-headset test is implied by CI.
+
+Local validation: 1,504 JavaScript regressions, ESLint, Vite build, Ruff, 16 Python
+protocol/config cases, 13 packaging cases and all Windows native gates pass.
+Native API checks include isolated export writes/backups and invalid-slot/body
+rejection. Private read-only checks convert the user's autosave and Slot 1,
+including 51 actors, through the real importer; the original template also
+round-trips byte-identically. No save, achievement or original game file is
+changed by this validation. Temporary native records stay outside Git/packages.
+
 ## Hidden NPC encounter ownership (0.2.54)
 
 The NPC weapon-hit path bypassed Game_Event.start's existing encounter guard.
@@ -39,8 +91,8 @@ the pull request, rather than repeated community-edition banners.
 
 ## Project background
 
-Modified community fork by dimasma0305, integrating Lobewarms release 2026.10.24-5
-at 938b527835b6abbc9d2a55ce91ea5df85b0acbe6. The published upstream launcher
+Modified community fork by dimasma0305, integrating Lobewarms release 2026.10.26-9
+at 14de54f9bd3d07552b1bbdfe63384d8256d6ce3b. The published upstream launcher
 source is pinned under apps/engine and compiled as BlacksoulsVR.Engine.exe.
 Our source-built BlacksoulsVR.exe detects games first, hosts the engine's launcher
 form and supplies the fork updater described below. The upstream checker is

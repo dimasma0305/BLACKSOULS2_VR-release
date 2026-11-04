@@ -34,6 +34,7 @@ namespace BlacksoulsCommunity
         private readonly Label modeHelp = Label();
         private readonly Label statusHeading = Label();
         private readonly Label status = Label();
+        private readonly Label saveNote = Label();
         private readonly Button pc = new Button();
         private readonly Button vr = new Button();
         private readonly Button advancedToggle = new Button();
@@ -187,9 +188,9 @@ namespace BlacksoulsCommunity
             log.BackColor = Inset; log.ForeColor = Muted; log.AccessibleName = "Launcher details";
             details.Controls.Add(new ThemedLogScroll(log)); content.Controls.Add(details, 0, 5);
             log.TextChanged += delegate { RefreshStatus(log); };
-            var note = Field<Label>("subLabel"); StyleLabel(note, false); note.Font = new Font("Segoe UI", 8.5f);
-            note.Margin = new Padding(0, 7, 0, 0); note.MaximumSize = Size.Empty;
-            content.Controls.Add(note, 0, 6);
+            StyleLabel(saveNote, false); saveNote.Font = new Font("Segoe UI", 8.5f);
+            saveNote.Margin = new Padding(0, 7, 0, 0);
+            content.Controls.Add(saveNote, 0, 6);
 
             languages.SelectedIndexChanged += delegate { ApplyTexts(); };
             autoVr.CheckedChanged += delegate { if (!selectingMode) ApplyTexts(); };
@@ -312,6 +313,10 @@ namespace BlacksoulsCommunity
             Field<TextBox>("gameBox").AccessibleName = gameLabel.Text;
             Field<Button>("gameBrowse").AccessibleName = Text("Choose game folder", "ゲームフォルダーを選択", "게임 폴더 선택", "选择游戏文件夹");
             languageLabel.Text = Text("Language", "言語", "언어", "语言");
+            saveNote.Text = Text("Saves and exported files are kept in this app's saves folder.",
+                "セーブと書き出したファイルは、このアプリの saves フォルダーに保存されます。",
+                "세이브와 내보낸 파일은 이 앱의 saves 폴더에 보관됩니다.",
+                "存档和导出文件保存在本应用的 saves 文件夹中。");
             languages.AccessibleName = languageLabel.Text;
             modeHeading.Text = Text("Choose how to play", "プレイ方法を選択", "플레이 방식 선택", "选择游玩方式");
             pc.Text = Text("Play on PC\nKeyboard & mouse", "PCでプレイ\nキーボード・マウス", "PC에서 플레이\n키보드 및 마우스", "在PC上游玩\n键盘和鼠标");

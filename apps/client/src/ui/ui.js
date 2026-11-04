@@ -32,6 +32,7 @@ export { FONT } from './fonts.js';
 const VOICE_LABEL = () => ({ off: tr('끔'), listen: tr('듣기만'), talk: tr('말하기와 듣기') });
 const clipText = (value, max) => { const text = [...String(value ?? '')]; return text.length > max ? text.slice(0, max - 1).join('') + '…' : text.join(''); };
 const BOSS_ASK = 20;          // s a co-op player has to answer whether it joins a boss fight (askBossJoin)
+const TEXT_CPS = 60, FRAME_S = 1 / 60;
 const DEFAULT_COLORS = ['#ffffff', '#20a0d6', '#ff784c', '#66cc40', '#99ccff', '#ccc0ff', '#ffffa0', '#808080',
   '#c0c0c0', '#2080cc', '#ff3810', '#00a010', '#3e9ade', '#a098ff', '#ffcc20', '#000000',
   '#84aaff', '#ffff40', '#ff2020', '#202040', '#e08040', '#f0c040', '#4080c0', '#40c0f0',
@@ -1350,7 +1351,11 @@ export class UI {
       }
     }
     if (r.scroll) { if (this.scrollText.update(dt, false)) this.scrollText.panel.mesh.visible = false; return; }
-    if (r.reveal < r.total) { r.reveal = Math.min(r.total, r.reveal + 2); this.drawMessage(r); }
+    if (r.reveal < r.total) {
+      r.typed = Math.min((r.typed || 0) + TEXT_CPS * dt, TEXT_CPS / 4);
+      const n = Math.floor(r.typed + 1e-9);
+      if (n > 0) { r.typed -= n; r.reveal = Math.min(r.total, r.reveal + n); this.drawMessage(r); }
+    }
     else if (r.choices && !r.choiceUp) {
       r.choiceUp = true;
       this.choice.open('', r.choices.map(c => ({ text: c.text, enabled: true })), { index: 0, onSelect: () => {}, onCancel: () => {} });
@@ -1372,20 +1377,23 @@ export class UI {
     }
     if (msg.state === 'typing') {
       if (input.advance()) { this.consumedConfirm = true; msg.skip = true; msg.wait = 0; }
-      if (msg.wait > 0) { msg.wait--; return; }
+      if (msg.wait > 0) { msg.wait -= dt; if (msg.wait > 1e-9) return; }
       msg.cursor ??= 0;
-      let budget = (msg.skip || msg.instant) ? Infinity : 2;
+      let fast = msg.skip || msg.instant;
+      if (!fast) msg.typed = Math.min((msg.typed || 0) + TEXT_CPS * dt, TEXT_CPS / 4);
+      let budget = fast ? Infinity : Math.floor(msg.typed + 1e-9);
       while (msg.cursor < msg.ops.length) {
         const o = msg.ops[msg.cursor];
         if (o.k === 'ch' || o.k === 'icon') {
           if (budget <= 0) break;
           msg.reveal++; budget--; msg.cursor++;
+          if (!fast) msg.typed--;
           continue;
         }
         msg.cursor++;
-        if (o.k === 'wait') { if (!msg.skip) { msg.wait = o.f; break; } }
+        if (o.k === 'wait') { if (!msg.skip) { msg.wait = o.f * FRAME_S; break; } }
         else if (o.k === 'input') { msg.state = 'pause'; break; }
-        else if (o.k === 'fast') msg.instant = o.on;
+        else if (o.k === 'fast') { msg.instant = o.on; fast = msg.skip || msg.instant; budget = fast ? Infinity : Math.floor((msg.typed || 0) + 1e-9); }
         else if (o.k === 'noinput') msg.noInput = true;
       }
       if (msg.cursor >= msg.ops.length && msg.state === 'typing') msg.state = 'done-typing';

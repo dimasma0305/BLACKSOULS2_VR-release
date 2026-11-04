@@ -184,6 +184,18 @@ const ENTRIES = [
   ['Data/System.rvdata2를 찾을 수 없습니다. 게임 폴더 설정을 확인하세요', 'Data/System.rvdata2 not found. Check the game folder setting.', 'Data/System.rvdata2 が見つかりません。ゲームフォルダの設定を確認してください', '找不到 Data/System.rvdata2。请检查游戏文件夹设置'],
   ['데이터베이스 로딩 중...', 'Loading the database...', 'データベース読み込み中...', '正在加载数据库...'],
   ['데이터베이스 로딩 중... {p}% ({name})', 'Loading the database... {p}% ({name})', 'データベース読み込み中... {p}% ({name})', '正在加载数据库... {p}% ({name})'],
+  ['원작 세이브로 내보내기', 'Export to an original save', '原作のセーブに書き出す', '导出为原作存档', 'Экспорт в сохранение оригинала'],
+  ['VR 세이브를 원작 게임에서 이어 할 수 있는 세이브 파일로 만듭니다', 'Turn a VR save into a save file the original game can continue from', 'VR のセーブを、原作で続きから遊べるセーブファイルにします', '把 VR 存档做成原作游戏可以继续的存档文件', 'Превратить сохранение VR в файл, с которого можно продолжить оригинальную игру'],
+  ['내보낼 VR 세이브', 'VR save to export', '書き出す VR セーブ', '要导出的 VR 存档', 'Какое сохранение VR экспортировать'],
+  ['만들 원작 세이브 번호', 'Original save slot to make', '作る原作セーブの番号', '要生成的原作存档编号', 'Номер создаваемого сохранения оригинала'],
+  ['이 VR 세이브를 가져온 원작 세이브 자리', 'The original save this VR save came from', 'この VR セーブの元になった原作セーブの番号', '这个 VR 存档原本来自的原作存档', 'Сохранение оригинала, из которого получено это сохранение VR'],
+  ['원작 게임 폴더에 넣으면 이 세이브를 덮어씁니다', 'Put into the game folder, it replaces this save', 'ゲームフォルダに入れると、このセーブを上書きします', '放入游戏文件夹会覆盖这个存档', 'Если положить файл в папку игры, он заменит это сохранение'],
+  ['원작 세이브가 하나도 없어 틀로 쓸 세이브가 없습니다', 'There is no original save to use as the template', '原作のセーブがなく、元にするセーブがありません', '没有可用作模板的原作存档', 'Нет сохранений оригинала, которые можно взять за основу'],
+  ['원작 세이브를 만들었습니다: {file}', 'Made the original save: {file}', '原作のセーブを作りました: {file}', '已生成原作存档：{file}', 'Сохранение оригинала создано: {file}'],
+  ['폴더 열기', 'Open the folder', 'フォルダを開く', '打开文件夹', 'Открыть папку'],
+  ['확인', 'OK', 'OK', '确定', 'OK'],
+  ['원작 게임 폴더(Game.exe가 있는 곳)에 복사하면 원작의 {n}번 슬롯에서 이어집니다. 퀵슬롯·VR 설정은 옮겨지지 않습니다', 'Copy it into the original game folder (where Game.exe is) to go on from slot {n} there. Quick slots and VR settings do not carry over', '原作のゲームフォルダ（Game.exe のある所）にコピーすると、原作の {n} 番スロットから続けられます。クイックスロットと VR の設定は移りません', '复制到原作游戏文件夹（Game.exe 所在处）即可从原作的 {n} 号存档继续。快捷栏和 VR 设置不会带过去', 'Скопируйте его в папку оригинальной игры (где Game.exe), чтобы продолжить с ячейки {n}. Быстрые слоты и настройки VR не переносятся'],
+  ['원작 세이브를 만들지 못했습니다: {err}', "Couldn't make the original save: {err}", '原作のセーブを作れませんでした: {err}', '无法生成原作存档：{err}', 'Не удалось создать сохранение оригинала: {err}'],
   // combat.js
   ['VR에서만 쓸 수 있어요', 'Only in VR', 'VRでのみ使えます', '仅限 VR'],
   ['전투 중에는 할 수 없어요', "Can't do that in a fight", '戦闘中はできません', '战斗中无法进行'],
@@ -673,7 +685,10 @@ const ENTRIES = [
 ];
 
 const DICT = { en: new Map(), ja: new Map(), zh: new Map(), ru: RUSSIAN };
-for (const [ko, en, ja, zh] of ENTRIES) { DICT.en.set(ko, en); DICT.ja.set(ko, ja); DICT.zh.set(ko, zh); }
+for (const [ko, en, ja, zh, ru] of ENTRIES) {
+  DICT.en.set(ko, en); DICT.ja.set(ko, ja); DICT.zh.set(ko, zh);
+  if (ru) DICT.ru.set(ko, ru);
+}
 export const KEYS = ENTRIES.map(e => e[0]);       // (for the build check: every tr() key is here)
 
 export function tr(ko, vars) {

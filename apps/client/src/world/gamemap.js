@@ -5,7 +5,8 @@ import { $data, loadMap } from '../data/data.js';
 import { MapGrid, T } from './mapmesh.js';
 import { GameEvent, GameCharacter, commonEventList } from '../entities/character.js';
 import { Interpreter } from '../game/interpreter.js';
-import { isFallRoute, liftRoute, throughRock, SWITCH_PASS, PLAYER_BLOCK_REGIONS, EVENT_PASS_REGIONS } from './mapanalysis.js';
+import { fallRouteOf, liftRoute, throughRock, SWITCH_PASS, PLAYER_BLOCK_REGIONS, EVENT_PASS_REGIONS } from './mapanalysis.js';
+import { pieceTile } from './mapbuild.js';
 
 // The first-person player seen through the RPG Maker character interface
 export class PlayerChar extends GameCharacter {
@@ -50,7 +51,9 @@ export class PlayerChar extends GameCharacter {
   increaseSteps() { G.state.party.steps++; }
   checkEventTriggerTouchFront() {}
   forceMoveRoute(route, sceneMoveSpeed = null) {
-    if (isFallRoute(route, this.through)) G.player?.startScriptedFall();
+    const fall = fallRouteOf(route, this.through);
+    if (fall?.dir === 1 && !this.chuteHere()) G.player?.startScriptedFall();
+    else if (fall && fall.dir !== 1) G.player?.startCarry?.(this, fall);
     const run = liftRoute(route, this.through);
     if (run && throughRock(G.map?.grid, this.x, this.y, run)) {
       const platform = G.map.eventList.find(event => {
@@ -73,6 +76,10 @@ export class PlayerChar extends GameCharacter {
       }
     }
     if (!this.moveRouteForcing) this.sceneMoveSpeed = null;
+  }
+  // a slide down a chute starting at this cell, or at the one below it (bumped into from above) - mapmesh.js chutes
+  chuteHere() {
+    return !!G.view?.analysis?.falls?.some(f => f.slide && f.dir === 1 && f.x === this.x && (f.y === this.y || f.y === this.y + 1));
   }
   setDirection(d) {
     // forced turns would rotate the user's view: only track the logical direction
@@ -126,7 +133,12 @@ export class GameMap {
     // with it, or without it - mapbuild.js openingTiles)
     const t = this.openingTile(ev);
     if (t !== (ev.opensWith || 0)) { ev.opensWith = t; G.onMapTilesChanged?.(); }
+    // (the rest of a thing the map draws above it - 동화 창고's bookshelves, their bottoms changing as the books are put back: the
+    // 3D view is built again with its new tile - mapbuild.js eventPieces)
+    const p = this.pieceTile(ev);
+    if (p !== (ev.piece || 0)) { ev.piece = p; G.onMapTilesChanged?.(); }
   }
+  pieceTile(ev) { return ev.page && !ev.erased && this.grid ? pieceTile(this.grid, ev.x, ev.y, ev.page, this.sceneActors?.has(ev.id)) : 0; }
   // the tile an event lays on its page that lets one by its cell where the map's own tiles do not (Game_Map#all_tiles), or 0
   openingTile(ev) {
     const g = this.grid;
@@ -173,7 +185,7 @@ export class GameMap {
     }
     this.oldRegion = -1;
     this.needRefresh = false;
-    for (const ev of this.eventList) ev.opensWith = this.openingTile(ev);
+    for (const ev of this.eventList) { ev.opensWith = this.openingTile(ev); ev.piece = this.pieceTile(ev); }
     this.loading = false;
     return map;
   }

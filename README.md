@@ -83,6 +83,13 @@ This video shows an earlier version; the current interface and features may diff
 - Gameplay fixes for equipment effects, consumables, pickups and dialogue.
 - Corrections to terrain, floating scenery, area skies and environmental colours.
 - Earned Steam achievement support when playing a compatible Steam copy.
+- Export a mod save for continuing in the original 2D game.
+
+To return to the original game, choose **Export to an original save** on the title
+screen. Choose your mod save and an original slot, then open the export folder.
+Copy the generated Save01–16.rvdata2 file into the original game's folder.
+At least one existing original save is needed as a template. Exports are kept
+separately in `saves/to_original`; the app keeps the previous export as a backup.
 
 ## Play on your PC
 

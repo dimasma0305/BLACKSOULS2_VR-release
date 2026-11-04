@@ -14,6 +14,7 @@ import { worldMenuPaused } from '../game/world-pause.js';
 import { readSaveSlots, readSaveState, writeSaveFile } from '../game/savefiles.js';
 import { prepareSaveLocations, prepareOriginalSaveLocations, saveLocation } from '../game/savepresentation.js';
 import { showManualSaveMenu } from '../game/manual-save-menu.js';
+import { showOriginalSaveExport } from '../ui/original-save-menu.js';
 import { GameMap } from '../world/gamemap.js';
 import { Player } from '../entities/player.js';
 import { Input } from './input.js';
@@ -624,17 +625,19 @@ async function showTitle() {
   const auto = vrSlots.find(s => s.slot === 0);
   const items = [];
   if (auto) items.push({ text: tr('이어하기 (VR 오토세이브)'), id: 'continue', desc: `${saveLocation(auto.meta)}  ${metaDate(auto.meta)}` });
-  items.push({ text: tr('원작 세이브 불러오기'), id: 'rm', desc: tr('원작의 Save01~16 진행 상황으로 VR에서 시작') });
   items.push({ text: tr('모드 세이브 불러오기'), id: 'vr', enabled: vrSlots.some(s => s.slot > 0) });
   // (a developer-server save played on here, in the game itself - saved as its own saves from then on)
   const worldSlots = await listVrSaves('world');
   if (worldSlots.length) items.push({ text: tr('커뮤니티 서버 세이브 불러오기'), id: 'world', desc: tr('커뮤니티 서버의 진행을 본편으로 가져옵니다') });
+  items.push({ text: tr('원작 세이브 불러오기'), id: 'rm', desc: tr('원작의 Save01~16 진행 상황으로 VR에서 시작') });
+  items.push({ text: tr('원작 세이브로 내보내기'), id: 'export', desc: tr('VR 세이브를 원작 게임에서 이어 할 수 있는 세이브 파일로 만듭니다'), enabled: vrSlots.length > 0 });
   items.push({ text: tr('새 게임'), id: 'new', desc: tr('오프닝부터 시작') });
   G.ui.placeRoot(true);
   G.ui.list.open('BLACK SOULS Ⅱ  VR', items, {
     onSelect: async (i, it) => {
       if (it.id === 'continue') startGame(await loadVrSave(0));
       if (it.id === 'rm') showRmSaveMenu();
+      if (it.id === 'export') showOriginalSaveExport({ back: showTitle, listSaves: listVrSaves, metaDate, slotDesc });
       if (it.id === 'vr') showVrLoadMenu(showTitle);
       if (it.id === 'world') showVrLoadMenu(showTitle, 'world');
       if (it.id === 'new') { const s = new GameState(); s.newGame(); startGame(s); }

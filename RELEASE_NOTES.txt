@@ -1,12 +1,17 @@
-BLACK SOULS II VR 0.2.54
+BLACK SOULS II VR 0.2.55
 
-- Fixed weapon hits starting a second encounter through an NPC already replaced
-  by its battle enemies. This could create two Jabberwocks and record both capture
-  and death, leaving the prison cell empty.
-- The protection also covers result events and NPCs hidden by a boss arena.
-  Ordinary NPC interactions remain available when their encounter has ended.
-- Existing story flags are preserved. The update does not automatically revive
-  characters that were intentionally killed after capture.
+- Export a mod save to continue in the original 2D game. On the title screen,
+  choose Export to an original save, select a save and slot, then open the folder.
+  An existing original save is needed as a template. Exports go to
+  saves/to_original, with the previous export retained as a .bak file.
+- Fixed story events stopping after death processing, including Victoria's event.
+- Dialogue types and pauses at the same speed on ordinary and high-refresh
+  monitors and VR headsets.
+- Fixed split bookshelves, blocked chasm gaps and hidden Library Dream candles.
+  Scripted carrying and blood-stream slides now follow their visible paths.
+- Area attacks show one animation across their full area, anchored near the ground.
+- Updated co-op guidance and six-digit server PIN handling.
+- Existing R Skills, Bonus Actions, player portraits and translucent HUDs remain.
 
 Download the setup EXE for Windows, or the portable ZIP. Install over your
 existing mod installation to keep its saves and settings. Keep the launcher

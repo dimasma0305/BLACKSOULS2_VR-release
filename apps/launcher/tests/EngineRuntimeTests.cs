@@ -79,6 +79,23 @@ internal static class EngineRuntimeTests
                 client.Headers[HttpRequestHeader.ContentType] = "application/json";
                 client.UploadString(url + "api/settings", "{\"synthetic\":true}");
                 Check(client.DownloadString(url + "api/settings") == "{\"synthetic\":true}", "Settings use the explicitly isolated test save folder");
+                byte[] oldExport = { 4, 8, 48 }, newExport = { 4, 8, 91, 0 };
+                client.UploadData(url + "api/rmexport/Save03.rvdata2", oldExport);
+                client.UploadData(url + "api/rmexport/Save03.rvdata2", newExport);
+                string exportPath = Path.Combine(saves, "to_original", "Save03.rvdata2");
+                Check(File.ReadAllBytes(exportPath).SequenceEqual(newExport), "Original-save exports are written only into the isolated export folder");
+                Check(File.ReadAllBytes(exportPath + ".bak").SequenceEqual(oldExport), "A repeated export retains the previous generation as a backup");
+                foreach (string filename in new[] { "Save00.rvdata2", "Save17.rvdata2", "settings.json" })
+                {
+                    bool refused = false;
+                    try { client.UploadData(url + "api/rmexport/" + filename, newExport); }
+                    catch (WebException error) { refused = ((HttpWebResponse)error.Response).StatusCode == HttpStatusCode.BadRequest; }
+                    Check(refused, "Export refuses an invalid original slot: " + filename);
+                }
+                bool invalidBytes = false;
+                try { client.UploadData(url + "api/rmexport/Save03.rvdata2", Encoding.UTF8.GetBytes("{}")); }
+                catch (WebException error) { invalidBytes = ((HttpWebResponse)error.Response).StatusCode == HttpStatusCode.BadRequest; }
+                Check(invalidBytes && File.ReadAllBytes(exportPath).SequenceEqual(newExport), "Rejected export bytes leave the valid export untouched");
                 Check(File.Exists(Path.Combine(saves, "settings.json")) && Directory.GetFiles(game, "*", SearchOption.AllDirectories).Length == 3
                     && File.ReadAllBytes(Path.Combine(game, "Data", "System.rvdata2")).SequenceEqual(original)
                     && File.ReadAllBytes(Path.Combine(game, "Graphics", "тест.png")).SequenceEqual(art), "Backend writes no original game data");

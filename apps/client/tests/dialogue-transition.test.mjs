@@ -172,7 +172,7 @@ test('consecutive real event messages never expose the HUD, map, equipment or re
   }
   const second = frame(['Enter']); conversation(second);
   assert.equal(second.text, 'Second complete sentence.'); assert.equal(second.messageState, 'typing');
-  assert.equal(ui.msg.reveal, 2, 'the key that closed the first line cannot fast-forward the next message');
+  assert.equal(ui.msg.reveal, 1, 'the key that closed the first line cannot fast-forward the next message');
   waitInput(); conversation(frame(['Enter']));
   exploration(frame()); assert.equal(env.resumes, 1, 'mouse look resumes once when the event actually ends');
 });
@@ -197,7 +197,7 @@ test('owned VR dialogue keeps the wrist HUD visible and never applies desktop eq
   for (let i = 0; i < 3; i++) {
     vrDialogue(frame([], { logic: false })); assert.equal(map.interpreter.index, index);
   }
-  vrDialogue(frame()); assert.equal(ui.msg.lines[0], 'The second wrist conversation.'); assert.equal(ui.msg.reveal, 2);
+  vrDialogue(frame()); assert.equal(ui.msg.lines[0], 'The second wrist conversation.'); assert.equal(ui.msg.reveal, 1);
   input.btn.right[4] = false; input.btnPrev.right[4] = false; waitInput();
   input.btn.right[4] = true; vrDialogue(frame()); input.btnPrev.right[4] = true;
   const ended = frame(); assert.equal(ended.active, false); assert.equal(ended.hud, true); assert.equal(ended.mini, true);
@@ -227,7 +227,7 @@ test('inline message pauses and first-choice focus require distinct input withou
   assert.equal(ui.choice.index, 0); assert.equal(map.interpreter.branch[0], undefined);
   conversation(frame()); assert.equal(ui.choice.index, 0, 'passive input cannot consume the first answer');
   conversation(frame(['Enter'])); assert.equal(ui.msg, null); assert.equal(map.interpreter.branch[0], 0);
-  conversation(frame(['Enter'])); assert.equal(ui.msg.lines[0], 'You stayed.'); assert.equal(ui.msg.reveal, 2);
+  conversation(frame(['Enter'])); assert.equal(ui.msg.lines[0], 'You stayed.'); assert.equal(ui.msg.reveal, 1);
 });
 
 test('a common-event child and its parent share presentation until the whole interpreter tree ends', t => {
