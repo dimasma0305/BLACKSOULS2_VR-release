@@ -22,8 +22,8 @@ const CE = sets({ scene: COMMON_EVENTS.scene, death: COMMON_EVENTS.death, bonfir
 const NONE = new Set();
 
 const bs2 = () => builtinRules();
-// BLACK SOULS II's numbers that do not follow the switch (Break, co-op's common events and its YOU DIED - as before; whether
-// they should is the user's to say): while it is on, or while the database has the game's number of common events
+// BLACK SOULS II's numbers that do not follow the switch (Break, co-op's common events and its YOU DIED - as before):
+// while it is on, or while the database has the game's number of common events
 const bs2Always = () => bs2() || bs2CommonEvents();
 const w = (key, s) => bs2() && W[key].has(s.id);
 // an item or a skill (the two have numbers of their own)

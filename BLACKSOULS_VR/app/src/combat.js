@@ -10,11 +10,12 @@ import { $data } from './data.js';
 import { T } from './mapmesh.js';
 import { battleStartEffects } from './state.js';
 import { Interpreter } from './interpreter.js';
-import { resolveCircle, clearEdgeCache } from './collision.js';
+import { resolveCircle, clearEdgeCache, lineOfSight } from './collision.js';
 import { QuickRing } from './quickslots.js';
 import { DeskSwing } from './deskswing.js';
 import { WeaponLag } from './weaponlag.js';
 import { WeaponFx } from './weaponfx.js';
+import { BladeFx } from './bladefx.js';
 import { openFights } from './maphints.js';
 import { bossMoves } from './bossmoves.js';
 import { ActionEnemy, Battle, ENEMY_TURN, RUN_AGAIN, RUN_STAMINA, TURN_SECONDS } from './combat/common.js';
@@ -75,6 +76,8 @@ export class CombatSystem {
     this.skillArm = null;          // a weapon art waiting on the weapon (red): the next blow that lands is that skill
     this.disarmed = false;         // 무장해제: weapon and shield put away, the bare hands show and nothing they do hits
     this.weaponFx = new WeaponFx(this.root, () => this.glowTexture());
+    this.bladeFx = new BladeFx(this);      // the blade's afterimage as it cuts, sparks where it meets a wall - bladefx.js
+    this.slashing = false;                // (the blade is cutting this frame - attacks.js)
     this.fadingMarkers = [];
     this.waves = [];               // shockwaves running across the floor (a boss's quake / roar / wave)
     this.hazards = [];             // eruptions and pools a boss's move leaves on the floor for a while
@@ -128,6 +131,8 @@ export class CombatSystem {
     // chose goes back to what it was, as its win or lose branch would have put it
     const unfinished = [...[...this.symbols.values()].filter(s => s.engaged && s.interp).map(s => s.interp), ...this.detached.map(d => d.interp)];
     for (const it of unfinished) if (it && it.running() && it.battle && !it.battle.done && it.battleBgmBefore !== undefined) G.state.system.battleBgm = it.battleBgmBefore;
+    // (a fight that ends unfinished takes its own screen's tone and pictures with it too - music.js troopScreen)
+    if (!keepState) for (const b of this.battles) if (!b.done) this.troopScreenEnd(b);
     this.enemies = []; this.battles = []; this.symbols.clear(); this.projectiles = []; this.popups = []; this.fx = []; this.fadingMarkers = []; this.waves = [];
     // (the fights gone: what my own skills gave me for them goes too - fightState; a save being loaded keeps its own)
     if (this.fightStates && !keepState) { const a = G.state?.party?.leader(); for (const s of this.fightStates) if (a?.isState(s)) a.removeState(s); }
@@ -143,6 +148,7 @@ export class CombatSystem {
     if (this.music) { G.audio?.restore(this.music.saved); this.music = null; }
     G.screen?.clearAnims?.();
     this.playerDead = false; this.deathHandled = false;
+    this.bladeFx.reset();
     this.allies?.reset();
     clearEdgeCache();
   }
@@ -222,12 +228,12 @@ export class CombatSystem {
   }
 
   // ---- battle processing -----------------------------------------------------------
-  startBattle({ troopId, canEscape, canLose, event, interpreter }) {
+  startBattle({ troopId, canEscape, canLose, event, interpreter, battleBack = '' }) {
     // a fight begun while the last one's defeat is still being played out is fought standing: 그랑・기뇰's 재도전
     // starts it again from the same event (never idle in between), after its lose branch brought the party back
     if (this.playerDead && (G.state.party.leader()?.hp || 0) > 0) { this.playerDead = false; this.deathHandled = false; }
     const sym = event ? this.symbols.get(event) : null;
-    const battle = new Battle(this, { troopId, canEscape, canLose, event, interpreter, symbol: sym, private: !!sym?.private, hallKey: sym?.hallKey || null });
+    const battle = new Battle(this, { troopId, canEscape, canLose, event, interpreter, battleBack, symbol: sym, private: !!sym?.private, hallKey: sym?.hallKey || null });
     this.battles.push(battle);
     G.state.system.battleCount++;
     const members = battle.troop?.members || [];
@@ -238,7 +244,11 @@ export class CombatSystem {
     else if (event && event.characterName && Math.hypot(event.x - who.fx, event.y - who.fy) < 9) { ax = event.x; ay = event.y; }
     else {
       const f = by ? { x: by.d === 4 ? -1 : by.d === 6 ? 1 : 0, z: by.d === 8 ? -1 : by.d === 2 ? 1 : 0 } : G.player.forward2D();
-      ax = who.fx + f.x * 3.2; ay = who.fy + f.z * 3.2;
+      // (no farther ahead than the player can see that way: a fight begun facing a wall is laid before it, never in it -
+      // 병든 시계탑 ５'s 광조 접접, GitHub issue 9)
+      let d = 3.2;
+      while (d > 0.6 && !lineOfSight(who.fx, who.fy, who.fx + f.x * d, who.fy + f.z * d)) d -= 0.2;
+      ax = who.fx + f.x * d; ay = who.fy + f.z * d;
       [ax, ay] = resolveCircle(ax, ay, 0.45);
     }
     const sorted = members.map((m, i) => ({ m, i })).sort((a, b) => a.m.x - b.m.x);
@@ -252,12 +262,16 @@ export class CombatSystem {
       let e;
       if (own?.m === m && sym?.enemy) {
         e = sym.enemy; sym.enemy = null;
-        e.battle = battle; e.state = 'chase'; e.alertTime = 0.4;
+        e.battle = battle;
+        // (cut down before it noticed the player - the blow began the fight: it keeps falling, and the fight is won; it
+        // came up again as a body nothing could hit, the fight given up as fled - GitHub issue 9)
+        if (e.alive) { e.state = 'chase'; e.alertTime = 0.4; }
       } else {
         const lateral = (k - (sorted.length - 1) / 2) * 1.1;
         let fx = ax + Math.cos(toP + Math.PI / 2) * lateral - Math.cos(toP) * 0.4;
         let fy = ay + Math.sin(toP + Math.PI / 2) * lateral - Math.sin(toP) * 0.4;
         [fx, fy] = resolveCircle(fx, fy, 0.35);
+        if (!lineOfSight(ax, ay, fx, fy)) [fx, fy] = [ax, ay];       // (its spot beside the anchor is past a wall: the anchor)
         e = new ActionEnemy(this, battle, m.enemy_id, fx, fy, { hidden: m.hidden });
         e.alertTime = 0.8 + k * 0.3;
       }
@@ -464,13 +478,15 @@ export class CombatSystem {
     if (!paused && !this.playerDead) {
       this.updatePlayerAttack(dt);
       this.updateSymbols(dt);
-    } else this.weaponLag.settle();       // (held still meanwhile: straight in the hand, swung from there again)
+    } else { this.weaponLag.settle(); this.slashing = false; }       // (held still meanwhile: straight in the hand, swung from there again)
     // (PC: whatever took the hands this frame - a blow, a cast, a drink - has the guard down before any blow lands)
     if (this.guardUp && this.handsBusy()) this.updateGuard();
     this.updateWeaponGlow();
+    this.updateCrosshair(paused);         // (PC: the cross in the middle of the view while a weapon that shoots is held - gear.js)
     this.updateActorStates(dt, paused);
     this.updateGhost();
     this.updateWeaponFx(dt);
+    this.bladeFx.update(dt);
     if (this.spectating) this.setGhostly(true);       // (co-op: watching a fight fallen - what it holds stays a shade)
     // (a co-op guest: the host's world it stands in does not wait while this player is in its menu)
     const held = paused && !(G.coop?.phantom && !G.map.transferring);

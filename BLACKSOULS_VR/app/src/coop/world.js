@@ -540,24 +540,34 @@ export class WorldPart {
     const m = G.map.mapId, groups = G.combat.hallGroups();
     for (const p of this.guests()) {
       if (p.pose?.m !== m) continue;
-      const list = [];
-      if (p.hvm === m && p.hv?.size) for (const [key, g] of groups) if (p.hv.has(key)) for (const e of g.enemies) list.push([...this.enemyEntry(e, g.sym), key, r2(g.age)]);
+      const list = [], backs = [];
+      if (p.hvm === m && p.hv?.size) {
+        for (const [key, g] of groups) {
+          if (!p.hv.has(key)) continue;
+          for (const e of g.enemies) {
+            list.push([...this.enemyEntry(e, g.sym), key, r2(g.age)]);
+            const bb = this.battleBackOf(e);
+            if (bb) backs.push([e.netId, bb]);
+          }
+        }
+      }
       const k = JSON.stringify(list);
       if (k === p.henKey && !list.length) continue;
       p.henKey = k;
-      this.send({ t: 'hen', m, e: list }, p.id);
+      this.send({ t: 'hen', m, e: list, ...(backs.length ? { bb: backs } : {}) }, p.id);
     }
   }
   onHallEnemies(m, from) {
     const p = this.peers.get(from);
     if (!p || !this.ready() || m.m !== G.map.mapId || p.pose?.m !== m.m || !isList(m.e, 64)) return;
-    const list = [], seen = new Set(G.combat.hallKeysSeen());
+    const list = [], seen = new Set(G.combat.hallKeysSeen()), backs = this.battleBacksFrom(m.bb);
     for (const n of m.e) {
       if (!Array.isArray(n) || n.length !== 17) continue;
       const e = this.enemyFrom(n.slice(0, 15)), key = n[15], age = n[16];
       if (!e || typeof key !== 'string' || !HALL_KEY.test(key) || !isNum(age, 1e7) || age < 0) continue;
       if (!seen.has(key) || !this.followHall(key, from, age)) continue;
       e.hallKey = key;
+      e.bb = backs.get(e.id) || '';
       list.push(e);
     }
     G.combat.applyPuppets(list, from);

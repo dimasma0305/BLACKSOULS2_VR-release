@@ -201,8 +201,9 @@ export class ScreenFx {
   showPicture(params) { G.pictures?.show(params); }
   movePicture(params) { G.pictures?.move(params); }
   erasePicture(n) { G.pictures?.erase(n); }
-  setWeather() {}
-  effectHook() {}
+  // the weather, and the original scripts' own screen effects (the mist, the noise): atmosphere.js
+  setWeather(type, power, frames) { G.atmo?.setWeather(type, power, frames); }
+  effectHook(name, args) { G.atmo?.hook(name, args); }
   // being hit: the edges of the view flush red (setting 피격 붉은 테두리)
   hurtFlash(strength = 1) {
     if (G.settings.hitFlash === false) return;

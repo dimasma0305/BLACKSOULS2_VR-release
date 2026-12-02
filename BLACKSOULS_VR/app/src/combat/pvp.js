@@ -201,9 +201,11 @@ export class PvpPart {
   // coop.js onBounced): a light weapon bounces off it (BOUNCE_T)
   bounce() { if (this.weaponPace > 1 && !this.weapon?.userData.ranged && !this.playerDead) this.stagger(null, BOUNCE_T, false); }
   swingAtNpcs(hitTest) {
-    if (G.map.interpreter.running() || G.coop?.phantom) return;
+    // (not while a fight an event began is on - the NPC being killed is in it, or a boss's: the original's battle stops
+    // the map - nor at an event its fight hides; GitHub issue 9's second Pumpkin, the NPC made again)
+    if (G.map.interpreter.running() || G.coop?.phantom || this.eventFightOn()) return;
     for (const ev of G.map.eventList) {
-      if (!ev.page || ev.erased || ev.trigger !== 0 || ev.transparent || this.controlsEvent(ev)) continue;
+      if (!ev.page || ev.erased || ev.trigger !== 0 || ev.transparent || this.hidesEvent(ev)) continue;
       if (!this.hasKillChoice(ev)) continue;
       const c = ev.viewPos
         ? { x: ev.viewPos.x, z: ev.viewPos.z, r: 0.38, h: 1.75, y: ev.viewPos.y }
@@ -238,7 +240,7 @@ export class PvpPart {
   }
   startNpcKill(ev) {
     const m = G.map;
-    if (m.interpreter.running()) return;
+    if (m.interpreter.running() || this.eventInBattle(ev) || this.eventFightOn()) return;
     ev.lock?.();
     m.interpreter.setup(ev.list, ev.id);
     m.interpreter.killMode = true;   // skip the small talk and pick "살해한다" at the choice
@@ -294,7 +296,8 @@ export class PvpPart {
     const bow = kind === 'bow', magic = kind === 'magic';
     const from = this.muzzle();
     const ray = this.aimRay('right');
-    const dir = ray ? ray.dir : new THREE.Vector3(0, 0, -1).applyQuaternion(G.three.camera.getWorldQuaternion(new THREE.Quaternion()));
+    // (VR: where the hand points; PC: to what the cross in the middle of the view covers - gear.js deskShotDir)
+    const dir = ray ? ray.dir : this.deskShotDir(from);
     this.spawnProjectile(from, dir, { speed: bow ? 18 : 16, color: magic ? 0x6688ff : 0xffe0a0, owner: 'player', power: 0.9, homing: 0, breakSkill, one, usable: skill, volley,
       staff: magic && !skill ? STAFF_BURST : 0, ...(bow ? { mesh: this.arrowMesh(), align: true } : { style: magic ? 'arcane' : 'bullet', tint: magic ? 0x6688ff : null }) });
     // (a gun: the flash at its muzzle, as an enemy's has)

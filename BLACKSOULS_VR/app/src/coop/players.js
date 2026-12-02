@@ -245,7 +245,7 @@ export class PlayersPart {
     this.hostId = null;
     this.flags.clear();
     this.follow = null;
-    this.saying = null; this.pics.clear(); this.ownPics.clear(); this.fxOut.length = 0; this.arenaMsg = null; this.scrOf.clear(); this.lastMusic = null;
+    this.saying = null; this.pics.clear(); this.ownPics.clear(); this.fxOut.length = 0; this.arenaMsg = null; this.scrOf.clear(); G.atmo?.setRemote(null); this.lastMusic = null;
     this.bossBattle = null; this.bossStarter = null;
     this.bossCall = null; this.hostTrip = null; this.tripNow = null; this.callOpen = null;
     this.leadNow = new Map(); this.leadKey = '';

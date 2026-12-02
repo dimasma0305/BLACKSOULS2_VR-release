@@ -15,6 +15,7 @@ import { T } from './mapmesh.js';
 import { evalFormula } from './rubyexpr.js';
 import { resolveCircle, lineOfSight } from './collision.js';
 import { sheetInfo } from './sprites.js';
+import { worldFx } from './worldfx.js';
 
 // how each looks. book: the picture(s) its summoning book shows (Graphics/Pictures) - [name, metres to the side,
 // metres back], a group laid out as the book lays it out; battler: a battle picture of the same one; chip: a
@@ -206,7 +207,7 @@ class Ally {
     tex.anisotropy = 4;
     const geo = new THREE.PlaneGeometry(w, h);
     geo.translate(0, h / 2, 0);
-    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 });
+    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 }));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(side, 0, -back);
     this.body().add(mesh);
@@ -224,7 +225,7 @@ class Ally {
     tex.offset.set((index % cols) / cols, 1 - (Math.floor(index / cols) + 1) / rows);
     const geo = new THREE.PlaneGeometry(size, size);
     geo.translate(0, size / 2, 0);
-    const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 });
+    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 }));
     const mesh = new THREE.Mesh(geo, mat);
     this.body().add(mesh);
     this.parts.push({ mesh, mat });
@@ -244,7 +245,7 @@ class Ally {
     tex.repeat.set(info.fw / c.width, info.fh / c.height);
     const geo = new THREE.PlaneGeometry(w, h);
     geo.translate(0, h / 2, 0);
-    const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, emissive: 0x000000 });
+    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, emissive: 0x000000 }));
     const mesh = new THREE.Mesh(geo, mat);
     this.body().add(mesh);
     this.chip = { info, tex, index, w: c.width, h: c.height };

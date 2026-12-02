@@ -1,6 +1,6 @@
 // Co-op, the host's side: guests coming in and going, the world they are shown (switches, events, pictures, music), boss
 // fights with them in it, their blows and falls, everything the host decides for the session.
-import { NO_H_SWITCH, refOf } from '../coopguard.js';
+import { NO_H_SWITCH, battleBackOk, refOf } from '../coopguard.js';
 import { cleanName, isTag } from '../coopnet.js';
 import * as J from '../skilljudge.js';
 import { $data } from '../data.js';
@@ -206,7 +206,8 @@ export class HostPart {
     const s = G.screen, tone = s.toneTarget || s.tone, a = G.audio;
     const loop = l => (l?.name ? [l.name, Math.round(l.volume ?? 100), Math.round(l.pitch ?? 100)] : null);
     if (!this.lastMusic || !this.sceneOn()) this.lastMusic = { bgm: loop(a?.bgm), bgs: loop(a?.bgs) };
-    return { t: 'scr', tone: [tone.r, tone.g, tone.b, tone.gray].map(v => Math.round(v)), br: this.deathOn() ? 255 : Math.round(s.fadeTarget ?? 255), ...this.lastMusic };
+    return { t: 'scr', tone: [tone.r, tone.g, tone.b, tone.gray].map(v => Math.round(v)), br: this.deathOn() ? 255 : Math.round(s.fadeTarget ?? 255),
+      fx: G.atmo?.fxState() || [0, 0, 0, 0], ...this.lastMusic };          // (fx: the mist, the film noise, the weather - atmosphere.js)
   }
   // one of the scenes going on (inScene) - on the map's own interpreter, or a fight's
   sceneOn() { return this.running().some(it => inScene(it)); }
@@ -226,14 +227,21 @@ export class HostPart {
   // fight, 4 not to be aimed at, 8 a player of a stage play put on here - src/theater.js, 16 fading out, 32 a boss, 64 a
   // roaming boss whose fight has not begun - a guest's blow begins it only by the rules, 128 one of a boss fight that
   // guest did not join), groggy %, states, where a plain shot winding up aims (or null), how many times stronger a boss
-  // is for the players in its fight (bossScale; else 1), its place in its troop (-1: none) - a play draws some by it]
+  // is for the players in its fight (bossScale; else 1), its place in its troop (-1: none) - a play draws some by it].
+  // Beside them (bb): the battle back each one with no battle picture of its own is drawn as - [id, name]; and (sy) the
+  // event each roaming one not yet in its fight stands for - [id, event] -, for the guests' map in the corner (minimap.js;
+  // a copy of the game from before 2026-12-02 does not read it)
   sendEnemies() {
     if (!this.ready()) return;
-    const m = G.map.mapId, list = [], fights = [];
+    const m = G.map.mapId, list = [], fights = [], backs = [], roam = [];
     const syms = new Map([...G.combat.symbols.values()].filter(s => s.enemy).map(s => [s.enemy, s]));
     for (const e of G.combat.netEnemies()) {
-      list.push(this.enemyEntry(e, e.battle ? null : syms.get(e)));
+      const sym = e.battle ? null : syms.get(e);
+      list.push(this.enemyEntry(e, sym));
       fights.push(e.battle?.coopIn ? e.battle : null);
+      const bb = this.battleBackOf(e);
+      if (bb) backs.push([e.netId, bb]);
+      if (sym && !sym.engaged) roam.push([e.netId, sym.ev.id]);
     }
     for (const p of this.guests()) {
       if (p.pose?.m !== m) continue;
@@ -242,7 +250,7 @@ export class HostPart {
       const key = JSON.stringify(mine);
       if (key === p.enKey && !mine.length) continue;          // (nothing there, as last told)
       p.enKey = key;
-      this.send({ t: 'en', m, e: mine }, p.id);
+      this.send({ t: 'en', m, e: mine, ...(backs.length ? { bb: backs } : {}), ...(roam.length ? { sy: roam } : {}) }, p.id);
     }
   }
   enemyEntry(e, sym = null) {
@@ -254,6 +262,18 @@ export class HostPart {
     return [e.netId, e.b.enemyId, r2(e.fx), r2(e.fy), r2(e.lift || 0), r2(e.hover || 0), Math.round(e.b.hp), Math.round(e.b.mhp),
       st < 0 ? 1 : st, flags, gmax ? Math.round(100 * (e.grog ?? gmax) / gmax) : 100, e.b.states.slice(0, 32), aim, e.b.coopK || 1,
       isInt(e.memberIndex, 0, 63) ? e.memberIndex : -1];
+  }
+  // (a foe with no battle picture of its own: the battle back it is drawn as - combat/common.js build)
+  battleBackOf(e) { return !e.lookAs && !e.data?.battler_name ? e.battle?.battleBack || e.netBattleBack || '' : ''; }
+  // the battle backs sent beside the enemies (bb): only one the game's own events set (coopguard.js) - id -> name
+  battleBacksFrom(bb) {
+    const out = new Map();
+    if (!isList(bb, 200)) return out;
+    for (const x of bb) {
+      if (Array.isArray(x) && x.length === 2 && isInt(x[0], 1, Number.MAX_SAFE_INTEGER) && typeof x[1] === 'string' && x[1].length <= 80
+        && battleBackOk(x[1])) out.set(x[0], x[1]);
+    }
+    return out;
   }
   // an enemy as sent (enemyEntry): its fields checked - or null
   enemyFrom(n) {

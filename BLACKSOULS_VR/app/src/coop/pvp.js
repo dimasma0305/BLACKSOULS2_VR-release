@@ -4,6 +4,7 @@ import { resolveAudio } from '../assets.js';
 import { musicOk } from '../coopguard.js';
 import { $data } from '../data.js';
 import { G } from '../globals.js';
+import { mapTone } from '../scriptdata.js';
 import { T } from '../mapmesh.js';
 import { textColor } from '../ui.js';
 import { FOLLOW_GRACE, isInt, isList, isNum, now, nums, r3, waitFor } from './common.js';
@@ -171,7 +172,10 @@ export class PvpPart {
   // the host's enemies on this map: puppets of them (combat.js applyPuppets)
   onEnemies(m) {
     if (m.m !== G.map.mapId || !isList(m.e, 200) || !this.ready()) return;
-    const list = [];
+    const list = [], backs = this.battleBacksFrom(m.bb);
+    // (sy: the event each roaming one stands for - [id, event], an event of this map; none told: 0)
+    const roam = new Map();
+    if (isList(m.sy, 200)) for (const x of m.sy) { if (Array.isArray(x) && x.length === 2 && isInt(x[0], 1, Number.MAX_SAFE_INTEGER) && isInt(x[1], 1, 9999) && G.map.events[x[1]]) roam.set(x[0], x[1]); }
     for (const n of m.e) {
       const e = this.enemyFrom(n);
       if (!e) {
@@ -181,6 +185,8 @@ export class PvpPart {
         if (!this.badEnemyAt || now() - this.badEnemyAt > 5) { this.badEnemyAt = now(); console.warn('[coop] enemy entry not taken:', JSON.stringify(n).slice(0, 240)); }
         continue;
       }
+      e.bb = backs.get(e.id) || '';
+      e.ev = roam.get(e.id) || 0;
       list.push(e);
     }
     G.combat.applyPuppets(list);
@@ -194,11 +200,13 @@ export class PvpPart {
     const loop = (l, folder) => (l === null ? null : Array.isArray(l) && l.length === 3 && typeof l[0] === 'string' && l[0].length <= 80
       && isInt(l[1], 0, 100) && isInt(l[2], 50, 150) && resolveAudio(folder, l[0]) && musicOk(folder === 'Audio/BGM' ? 'bgm' : 'bgs', l[0])
       ? { name: l[0], volume: l[1], pitch: l[2] } : undefined);         // (music the game's maps and events play - coopguard.js)
-    const scr = { tone: t.slice(), bgm: loop(m.bgm, 'Audio/BGM'), bgs: loop(m.bgs, 'Audio/BGS'), br: isInt(m.br, 0, 255) ? m.br : 255 };
+    const scr = { tone: t.slice(), bgm: loop(m.bgm, 'Audio/BGM'), bgs: loop(m.bgs, 'Audio/BGS'), br: isInt(m.br, 0, 255) ? m.br : 255,
+      fx: Array.isArray(m.fx) && m.fx.length === 4 && m.fx.every(v => isNum(v, 9)) ? m.fx.slice() : null };     // (none: an older version's)
     this.scrOf.set(from, scr);
     if (from === this.authNow) this.applyScreen(scr);
   }
-  applyScreen({ tone: t, bgm, bgs }) {
+  applyScreen({ tone: t, bgm, bgs, fx }) {
+    G.atmo?.setRemote(fx || null);                          // (its mist, film noise and weather - atmosphere.js)
     const cur = G.screen.toneTarget || G.screen.tone;
     if ([cur.r, cur.g, cur.b, cur.gray].some((v, i) => Math.abs(v - t[i]) > 0.5)) G.screen.startTone({ red: t[0], green: t[1], blue: t[2], gray: t[3] }, 20);
     const a = G.audio;
@@ -229,7 +237,8 @@ export class PvpPart {
         if (!this.leadsNow && G.map.interpreter.running()) G.map.interpreter.clear();      // (a boss fight's scene of its own)
         if (this.leadsNow) for (const ev of G.map.eventList) ev.net = null;               // (its events are its own now)
         const scr = auth ? this.scrOf.get(auth) : null;
-        if (scr) this.applyScreen(scr); else s.startTone({ red: 0, green: 0, blue: 0, gray: 0 }, 20);
+        if (scr) this.applyScreen(scr);
+        else { s.startTone(mapTone(G.map.map?.note) || { red: 0, green: 0, blue: 0, gray: 0 }, 20); G.atmo?.setRemote(null); }
         G.combat.ownMapMonsters(this.leadsNow);
         console.info('[coop] this map is run by', auth === null ? 'this guest' : auth === this.hostId ? 'the host' : 'the guest ' + auth);
       }

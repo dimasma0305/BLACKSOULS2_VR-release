@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { $data } from '../data.js';
 import { G } from '../globals.js';
-import { difficultyRate, holdsPlace } from './common.js';
+import { battlerTexture, difficultyRate, holdsPlace } from './common.js';
 
 // (never made: its methods are CombatSystem's own - mixed into it in combat.js)
 export class MusicPart {
@@ -101,7 +101,44 @@ export class MusicPart {
     this.battleMusicEnd(battle.result);
     G.arena?.battleEnded(battle);
     G.theater?.battleEnded(battle);
+    this.troopScreenEnd(battle);                 // (after the play's curtain is down)
     G.coop?.onBossFightEnd?.(battle);           // (co-op: those watching it fallen are up again)
+  }
+  // VX Ace fights on a screen of their own ($game_troop.screen: the map's tone copied in, no pictures; the map's own as it
+  // was when the fight ends). Here a fight is on the map's screen, so what its events (its troop's pages, a skill's common
+  // event - interpreters marked troop) do to the tone and the pictures is noted as the map had it, the first time each is
+  // touched, and put back as the fight ends: 휘성의 비스트's white stays no longer than its fight, nor what a fight's
+  // events show over the field
+  troopScreen(interp, n) {
+    if (!(interp?.root || interp)?.troop) return;
+    const b = this.battleOf(interp);
+    if (!b || b.done) return;
+    const s = (b.mapScreen ||= { tone: null, pics: new Map() });
+    if (n === undefined) { s.tone ||= { ...(G.screen.toneTarget || G.screen.tone) }; return; }
+    if (s.pics.has(n)) return;
+    const p = G.pictures?.pics.get(n);
+    s.pics.set(n, p ? { ...p, target: p.target ? { ...p.target } : null } : null);
+  }
+  troopScreenEnd(b) {
+    const s = b.mapScreen;
+    if (!s) return;
+    b.mapScreen = null;
+    if (s.tone) G.screen.startTone({ red: s.tone.r, green: s.tone.g, blue: s.tone.b, gray: s.tone.gray }, 0);
+    for (const [n, old] of s.pics) {
+      if (old) { G.pictures.pics.set(n, old); G.pictures.dirty = true; }
+      else if (G.pictures?.pics.has(n)) { G.pictures.erase(n); G.coop?.onPicture?.(null, 235, [n]); }
+    }
+  }
+  // a fight's own event changing the battle back while it goes on (벨맨's second picture at half its HP): the foes drawn
+  // as it take the new one ("" - only as it falls: its own fall plays)
+  battleBackChanged(interp) {
+    const root = interp.root || interp, name = interp.params?.[0];
+    const b = this.battles.find(x => x.troopInterp === root && !x.done);
+    if (!b?.battleBack || !name || name === b.battleBack) return;
+    b.battleBack = name;
+    battlerTexture(name, 0, 'Graphics/Battlebacks1').then(t => {
+      for (const e of b.enemies) if (t && e.mat && !e.lookAs && !e.data?.battler_name) { e.mat.map = t.tex; e.mat.needsUpdate = true; }
+    });
   }
   // enemy conditions for conditional branch type 5
   // the battle a troop event belongs to (several fights can run at once)

@@ -12,6 +12,7 @@ import { FONT } from '../ui.js';
 import { getAdjust, resetAdjust, setAdjust } from '../weapons.js';
 import { userHoldsPlace } from '../userrules.js';
 import { builtinRules } from '../maphints.js';
+import { worldFx } from '../worldfx.js';
 
 G.weaponAdjust = { get: getAdjust, set: setAdjust, reset: resetAdjust };
 // items used by hand in VR: the herb bottles go to the mouth, the syringes (수혈액) into the body
@@ -41,7 +42,7 @@ export const BLOW_STAMINA = 0.1, BLOW_STAMINA_VR = 0.08, CHARGED_STAMINA = 0.2;
 // early - a blow or a stagger still ending, a shot not ready - is kept INPUT_BUFFER s and taken as soon as it can be
 export const PERFECT_STAMINA = 0.3, INPUT_BUFFER = 0.3;
 // run out - EMPTY_STAMINA or less left: too little for a blow, a dodge or a guard (the level they ask for) - none
-// comes back for EMPTY_WAIT s from that moment, a short pause (the user's wish, 2026-11-12)
+// comes back for EMPTY_WAIT s from that moment, a short pause
 export const EMPTY_STAMINA = 0.05, EMPTY_WAIT = 1.5;
 // a weapon's weight (weaponPace): what it does to 민첩 - 1 + its AGI / 200, or the square root of an AGI rate it puts on -
 // kept within PACE_MIN..PACE_MAX (1: a weapon that leaves AGI be, as before). A light one (above 1) swings quicker (PC:
@@ -51,8 +52,8 @@ export const PACE_MIN = 0.65, PACE_MAX = 1.35;
 // (PC) how fast one's blows come (blowRate - a blow takes DESK_SWING / (pace * rate)): a weapon that does nothing to 민첩 or
 // takes some (pace up to 1) at SLOWER_BLOWS of its pace, a light one (above 1: the daggers, claws, knuckles, saws...) at
 // LIGHT_BLOWS of its; a 민첩 buff (요정의 날개, 퀵 무브, 절영... two levels at most) quickens every weapon's BLOW_QUICKEN a level,
-// two bringing a plain or heavy one back to its old speed. VR: none of it - the arm sets the pace, a limit on it halves the fun
-// (the user's experience); the same one is hit again no sooner than HIT_AGAIN there (one swing passing through it is one blow)
+// two bringing a plain or heavy one back to its old speed. VR: none of it - the arm sets the pace
+// (no limit on it); the same one is hit again no sooner than HIT_AGAIN there (one swing passing through it is one blow)
 export const SLOWER_BLOWS = 0.8, LIGHT_BLOWS = 0.9, BLOW_QUICKEN = 1 / Math.sqrt(SLOWER_BLOWS), HIT_AGAIN = 0.45;
 export function blowRate(pace, agiBuff) {
   return (pace > 1 ? LIGHT_BLOWS : SLOWER_BLOWS) * BLOW_QUICKEN ** THREE.MathUtils.clamp(agiBuff || 0, 0, 2);
@@ -91,7 +92,7 @@ export const BREAK_WINDOW = 1.5, BREAK_WINDOW_BOSS = 0.8;
 // a turn of a skill's cool-down (<クールタイム:n>, script 141) for enemies and companions - as for the player (s)
 export const COOL_TURN = 1.5;
 // a boss's healing (수혈액, 소울의 빛, 재생...): never again within BOSS_HEAL_REST s, and when its pattern would
-// have it, only this often - far rarer than the original (the user's wish)
+// have it, only this often - far rarer than the original
 export const BOSS_HEAL_REST = 45, BOSS_HEAL_PASS = 0.3;
 // a skill's cool-down in turns (script 141), 0 for none
 export function coolTurns(s) {
@@ -120,7 +121,7 @@ export function turnWidth(a) { const c = Math.cos(a); return Math.sign(c || 1) *
 // stunned (+40% at 100%), never more than a tenth of the gauge in one attack. With no blow for 3 s it fills 5% a second.
 // Emptied, the enemy is broken as by a Break, and it is full again when the enemy gets up
 export const GROGGY = { k: 20, stun: 0.4, cap: 0.1, delay: 3, regen: 0.05 };
-// the one sound of a Break (or a groggy gauge) that lands - the user's choice: the game's own 金属 (1) at half pitch, from
+// the one sound of a Break (or a groggy gauge) that lands: the game's own 金属 (1) at half pitch, from
 // where it starts (its first 0.07 s are silent, twice that slowed down)
 export const BREAK_SE = { name: '金属 (1)', volume: 100, pitch: 50, from: 0.07 };
 export const STUN = 13;
@@ -247,10 +248,10 @@ export class EnemyBattler extends BattlerBase {
 
 // ------------------------------------------------------------------ textures
 export const battlerCache = new Map();
-export function battlerTexture(name, hue) {
-  const key = `${name}#${hue}`;
+export function battlerTexture(name, hue, folder = 'Graphics/Battlers') {
+  const key = `${folder}/${name}#${hue}`;
   if (!battlerCache.has(key)) {
-    battlerCache.set(key, loadCanvas('Graphics/Battlers', name, hue).then(c => {
+    battlerCache.set(key, loadCanvas(folder, name, hue).then(c => {
       if (!c) return null;
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -486,7 +487,7 @@ export function makeShieldMesh(large) {
 // those who hold their place in a fight, by their battle picture: they never walk, are never knocked back or pushed aside by the
 // crowd, and do what they do from where they stand (enemies.js: stationary). 허무의 소녀 메이벨: her every skill is a gesture -
 // staring, laughing, playing chess, spinning, yawning - or her parting line; she fights by the gods she calls up (troop 627) and
-// stands in the middle of her room the while, as in the original (the user's call, 2026-11-11). By the picture: the same in every
+// stands in the middle of her room the while, as in the original. By the picture: the same in every
 // language, and another game's enemy of that number is not touched. The player's own rule for an enemy (the rule editor -
 // userrules.js: holds its place, or does not) comes first
 export const HOLDS_PLACE = ['メイベル'];
@@ -516,6 +517,8 @@ export class ActionEnemy {
     if (opts.inPlay) { this.inPlay = true; this.memberIndex = opts.memberIndex; }
     // (a form gone up into the sky - bossmoves.js skyHold: drawn as the form it was, out of sight up there)
     this.lookAs = opts.lookAs || 0; this.sky = !!opts.lookAs;
+    // (a co-op guest's copy of a foe with no battle picture of its own: the battle back the host's fight set)
+    this.netBattleBack = opts.battleBack || '';
     this.group = new THREE.Group();
     sys.root.add(this.group);
     this.ready = this.build();
@@ -530,7 +533,10 @@ export class ActionEnemy {
     const d = this.data, id = this.b.enemyId;
     // (a stage play draws some bodies its own way - src/theater.js)
     const look = (this.lookAs && $data.enemies[this.lookAs]) || d;
-    const t = await (G.theater?.battlerTexture?.(this) || battlerTexture(look.battler_name, look.battler_hue));
+    // (one with no battle picture of its own: the battle back its event set just before the fight - the original draws
+    // 벨맨, 신의 괴어 so; c283)
+    const back = !this.lookAs && !look.battler_name && (this.battle?.battleBack || this.netBattleBack);
+    const t = await (G.theater?.battlerTexture?.(this) || (back ? battlerTexture(back, 0, 'Graphics/Battlebacks1') : battlerTexture(look.battler_name, look.battler_hue)));
     if (this.b.enemyId !== id) return;             // changed into something else meanwhile: that build is the one
     this.picW = t?.w || 0;
     let w = 1, h = 1.8;
@@ -548,7 +554,8 @@ export class ActionEnemy {
     this.hr = THREE.MathUtils.clamp(core, 0.25, 1.8) / T;
     const geo = new THREE.PlaneGeometry(w, h);
     geo.translate(0, h / 2, 0);
-    this.mat = new THREE.MeshLambertMaterial({ map: t?.tex || null, color: t ? 0xffffff : 0x884444, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide, emissive: 0x000000 });
+    // (standing in the map, it takes the map's fog picture and mist - worldFx)
+    this.mat = worldFx(new THREE.MeshLambertMaterial({ map: t?.tex || null, color: t ? 0xffffff : 0x884444, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide, emissive: 0x000000 }));
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.rotation.order = 'YXZ';              // (turned to the player, then leant - in its own plane, or toward them)
     this.group.add(this.mesh);

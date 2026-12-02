@@ -112,8 +112,10 @@ export async function buildMapMesh(grid, opts = {}) {
   return buildMeshes(M);              // the meshes, and what the game reads of the map (meshes.js)
 }
 
-// 2D top-down render (debug / minimap)
-export async function render2D(grid, scale = 1) {
+// 2D top-down render (debug / minimap). part: all of it - or what the original's screen draws under its characters
+// ('under') and over them ('over': the tiles flagged ☆ - RGSS3's Tilemap draws those at z 200, the others at z 0; a map
+// with none: null), for the characters to be drawn between (minimap.js)
+export async function render2D(grid, scale = 1, part = null) {
   const images = await loadTilesetImages(grid.tileset);
   const drawer = new TileDrawer(images, grid.flags);
   const c = document.createElement('canvas');
@@ -121,12 +123,20 @@ export async function render2D(grid, scale = 1) {
   const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = false;
   ctx.scale(scale, scale);
+  const over = part === 'over';
+  let drawn = 0;
+  const tile = (x, y, z, px, py) => {
+    const id = grid.tile(x, y, z);
+    if (!id || (part && !!(grid.flag(id) & F.STAR) !== over)) return;
+    drawer.draw(ctx, id, px, py);
+    drawn++;
+  };
   for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
     const px = x * TS, py = y * TS;
-    drawer.draw(ctx, grid.tile(x, y, 0), px, py);
-    drawer.draw(ctx, grid.tile(x, y, 1), px, py);
-    drawer.drawShadow(ctx, grid.shadow(x, y), px, py);
-    drawer.draw(ctx, grid.tile(x, y, 2), px, py);
+    tile(x, y, 0, px, py);
+    tile(x, y, 1, px, py);
+    if (!over) drawer.drawShadow(ctx, grid.shadow(x, y), px, py);
+    tile(x, y, 2, px, py);
   }
-  return c;
+  return over && !drawn ? null : c;
 }

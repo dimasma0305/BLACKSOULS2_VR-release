@@ -17,6 +17,8 @@ export class AttackPart {
   // (PC) how fast this player's blows come now (blowRate: the weapon's weight and the 민첩 buff on the player)
   blowRate() { return blowRate(this.weaponPace, G.state?.party?.leader()?.buffs?.[6]); }
   updatePlayerAttack(dt) {
+    // (slashing: the blade is cutting this frame - what leaves its afterimage and strikes sparks off the walls, bladefx.js)
+    this.slashing = false; this.slashSince = null;
     if (!this.weapon || this.gripAdjust || this.ready || this.held || this.disarmed || this.restrained || this.spectating) { this.charge = null; this.deskCharge = null; this.weaponLag.settle(); return; }
     const ranged = this.weapon.userData.ranged;
     if (G.vr) {
@@ -41,7 +43,9 @@ export class AttackPart {
         const [needSpeed, needTravel] = this.weapon.userData.unarmed ? [level[0] * 0.65, level[1] * 0.6] : level;
         if (speed > needSpeed && travel > needTravel) this.swingingUntil = G.time + 0.25;      // (attacking - super armor)
         if (speed > needSpeed && travel > needTravel && !this.staggered()) {
-          const power = THREE.MathUtils.clamp(0.6 + (speed - needSpeed) / 5, 0.6, 1.4) * (this.stamina > 0.1 ? 1 : 0.5);
+          // (the swing that counts: its afterimage from where this arc began - the frames the arc was measured over)
+          this.slashing = true; this.slashSince = hist[0].t;
+          const power =THREE.MathUtils.clamp(0.6 + (speed - needSpeed) / 5, 0.6, 1.4) * (this.stamina > 0.1 ? 1 : 0.5);
           const charge = this.charge?.level || 0, strong = speed > needSpeed * 1.5;
           let landed = false;
           for (const e of this.allTargets()) {
@@ -132,10 +136,10 @@ export class AttackPart {
       }
       // (any weapon but a fist: the blade where its blow - or the press, the charge's guard, or rest - has it now; a gun
       // or bow stays where it is held)
-      if (!this.weapon.userData.fist) {
-        this.deskSwing.update(this.weapon, dt, G.time, this.swing, this.swing ? Math.min(1, this.swing.t * this.weaponPace * this.blowRate() / DESK_SWING) : 0,
-          this.deskCharge != null ? this.chargeLevel() : null, this.deskBody());
-      }
+      const k = this.swing ? Math.min(1, this.swing.t * this.weaponPace * this.blowRate() / DESK_SWING) : 0;
+      if (!this.weapon.userData.fist) this.deskSwing.update(this.weapon, dt, G.time, this.swing, k, this.deskCharge != null ? this.chargeLevel() : null, this.deskBody());
+      // (a blade: through its cut, not drawn back or coming to rest; a fist: while its blow can land)
+      this.slashing = !!this.swing && (this.weapon.userData.fist ? k > 0.25 && k < 0.7 : this.deskSwing.cutting(this.swing, k));
     }
   }
   // charging a blow (VR: the trigger held): a rumble in the hand that grows, a tick and a rising sound when
@@ -504,7 +508,8 @@ export class AttackPart {
     if (ray) {
       dir = ray.dir;
       if (!from || from.distanceTo(ray.origin) > 0.45) from = ray.origin.clone().addScaledVector(dir, 0.12);
-    } else dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.three.camera.getWorldQuaternion(new THREE.Quaternion()));
+    } else if (from) dir = this.deskShotDir(from);          // (PC: to what the cross in the middle of the view covers - gear.js)
+    else dir = new THREE.Vector3(0, 0, -1).applyQuaternion(G.three.camera.getWorldQuaternion(new THREE.Quaternion()));
     if (!from) from = G.player.headWorld(new THREE.Vector3()).addScaledVector(dir, 0.4);
     // walk the shot: through every enemy on the line, until a wall / the floor
     const range = GUN_BREAK_RANGE, step = 0.15;

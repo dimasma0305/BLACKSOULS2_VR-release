@@ -7,12 +7,20 @@
 // a corner of the view, in front of everything. Its shape, turning, place, size, opacity and how much it shows are the
 // player's (menu → 설정 → 지도). Hidden while an event, a message or a menu holds the player - but in its own menu,
 // where it shows what the settings do.
+// On the tiles, the events in sight now, as the original's screen draws them (Sprite_Character): each one's picture as
+// it is now - the frame of its character sheet it faces and steps with, or its tile -, where it is now, as see-through
+// as it is; none that is out of sight (no page, erased, made unseen: what the world's sprites go by - sprites.js
+// characterHidden). In the screen's order: the tiles drawn under characters, the events below / as / above characters
+// (the lower on the screen in front), the tiles drawn over characters (☆) between the last two. A roaming monster
+// shown as its body: its event's picture where the body is (symbols.js bodiesForEvents). Not events, so not drawn: the
+// enemies of a fight, companions, other players.
 import * as THREE from 'three';
 import { G } from './globals.js';
 import { render2D, loadTilesetImages } from './mapmesh.js';
-import { loadImage } from './assets.js';
+import { loadImage, loadCanvas } from './assets.js';
 import { TS, TileDrawer } from './tiles.js';
 import { drawWindow } from './rmwindow.js';
+import { characterHidden, sheetInfo } from './sprites.js';
 
 const PX = 320;                            // its canvas, square
 const S = PX / 160;                        // canvas pixels per original pixel (a window of 160 x 160)
@@ -51,19 +59,22 @@ export class Minimap {
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     camera.add(this.mesh);
-    this.mapId = -1; this.picture = null; this.drawer = null; this.scale = 0.5; this.token = 0;
+    this.mapId = -1; this.picture = null; this.over = null; this.drawer = null; this.scale = 0.5; this.token = 0;
+    this.sheets = new Map();               // (the events' character sheets: name -> { canvas, info }; null: not read yet, or none)
+    this.bush = new WeakMap();             // (how deep each event stands in a bush - bushDepth)
     this.wait = 0;
     this.preview = false;                  // (its menu is open: shown over the menu)
   }
   hide() { this.mesh.visible = false; }
   // the map's own picture: its tiles at 16 pixels a tile (8 on a big map), over its floor picture (遠景床: tiled from the
-  // corner, as the game lays it) or a picture that loops under it (the sea round a ship)
+  // corner, as the game lays it) or a picture that loops under it (the sea round a ship). In two: what the original's
+  // screen draws under its characters, and (over) the tiles it draws over them - the events go between
   async build() {
     const m = G.map, grid = m.grid, map = m.map;
     const token = ++this.token;
-    this.mapId = m.mapId; this.picture = null; this.drawer = null;
+    this.mapId = m.mapId; this.picture = null; this.over = null; this.drawer = null;
     const scale = Math.max(8, Math.min(16, Math.floor(2048 / Math.max(grid.w, grid.h)))) / TS;
-    const tiles = await render2D(grid, scale);
+    const tiles = await render2D(grid, scale, 'under'), over = await render2D(grid, scale, 'over');
     const name = map.parallax_show ? map.parallax_name || '' : '';
     const under = name && (/^yuka/i.test(name) || map.parallax_loop_x || map.parallax_loop_y) ? await loadImage('Graphics/Parallaxes', name).catch(() => null) : null;
     const drawer = new TileDrawer(await loadTilesetImages(grid.tileset), grid.flags);
@@ -77,8 +88,76 @@ export class Minimap {
       for (let y = 0; y < c.height; y += h) for (let x = 0; x < c.width; x += w) g.drawImage(under, x, y, w, h);
     }
     g.drawImage(tiles, 0, 0);
-    this.picture = c; this.drawer = drawer; this.scale = scale;
+    this.picture = c; this.over = over; this.drawer = drawer; this.scale = scale;
     this.wait = 0;
+  }
+  // a character sheet of the events' pictures (the canvases the world's sprites are cut from - assets.js keeps them):
+  // null until it is read - the map is drawn again then -, and when there is none
+  sheet(name) {
+    const s = this.sheets.get(name);
+    if (s !== undefined) return s;
+    this.sheets.set(name, null);
+    loadCanvas('Graphics/Characters', name).then(c => { if (c) { this.sheets.set(name, { canvas: c, info: sheetInfo(name, c) }); this.wait = 0; } }).catch(() => {});
+    return null;
+  }
+  // how many pixels of a character's feet a bush hides (Game_CharacterBase#update_bush_depth): 8, standing as characters
+  // do (not below or above them) on a bush tile, not an object, not in a jump; walking, as it was until it arrives
+  bushDepth(ev, object, body) {
+    const m = G.map, cx = body ? m.wrapX(Math.round(body.fx)) : ev.x, cy = body ? m.wrapY(Math.round(body.fy)) : ev.y;
+    if (ev.priorityType !== 1 || object || (!body && ev.jumping()) || !m.grid.isBush(cx, cy)) { this.bush.delete(ev); return 0; }
+    if (body || !ev.moving()) this.bush.set(ev, 8);
+    return this.bush.get(ev) || 0;
+  }
+  // the events in sight now, each as the original's screen draws it (Sprite_Character, Game_CharacterBase#screen_x / y / z):
+  // a 32 x 32 tile on its cell, or a frame of its character sheet - the one it faces and steps with -, its foot's middle
+  // on the cell's bottom edge (a person's 4 pixels higher - shift_y; a jump higher). x, y: its cell's corner from the
+  // map's middle here, in tiles. Out of sight (the world's rule - sprites.js characterHidden): none - but a roaming
+  // monster shown as its body, whose event's picture goes where the body is (symbols.js bodiesForEvents). In the
+  // screen's order: by depth (below / as / above characters: 0 / 100 / 200), the lower on the screen in front, then the
+  // later event
+  eventsInSight(vx, vy, reach) {
+    const m = G.map, out = [], bodies = G.combat?.bodiesForEvents?.() || null;
+    for (const ev of m.eventList) {
+      const tile = ev.tileId > 0, name = tile ? '' : ev.characterName;
+      if (!tile && !name) continue;
+      const body = bodies?.get(ev) || null;
+      const x = m.nearX(body ? body.fx : ev.realX, vx - 0.5) - vx, y = m.nearY(body ? body.fy : ev.realY, vy - 0.5) - vy;
+      if (Math.abs(x) > reach + 8 || Math.abs(y) > reach + 8) continue;
+      if (!body && characterHidden(ev)) continue;
+      const sheet = tile ? null : this.sheet(name);
+      if (!tile && !sheet) continue;
+      const fw = tile ? TS : sheet.info.fw, fh = tile ? TS : sheet.info.fh;
+      // (the original's object_character?: a tile, or a sheet whose name begins with !)
+      const object = tile || name[0] === '!';
+      const up = (object ? 0 : 4) + (!body && ev.jumping() ? ev.jumpHeight() : 0);
+      const left = x + 0.5 - fw / TS / 2, bottom = y + 1 - up / TS;
+      if (left > reach || left + fw / TS < -reach || bottom < -reach || bottom - fh / TS > reach) continue;
+      const e = { ev, tile, z: ev.priorityType * 100, left, bottom, fw, fh, alpha: Math.max(0, Math.min(255, ev.opacity ?? 255)) / 255, add: ev.blendType === 1 };
+      if (!tile) {
+        const dir = body ? body.dir : ev.direction, pattern = body ? body.pattern : ev.pattern, i = sheet.info.single ? 0 : ev.characterIndex;
+        e.canvas = sheet.canvas;
+        e.sx = ((i % 4) * 3 + (pattern >= 0 && pattern < 3 ? pattern : 1)) * fw;
+        e.sy = (Math.floor(i / 4) * 4 + ([2, 4, 6, 8].includes(dir) ? (dir - 2) / 2 : 0)) * fh;
+        e.bush = Math.min(fh, this.bushDepth(ev, object, body));
+      }
+      if (e.alpha > 0) out.push(e);
+    }
+    return out.sort((a, b) => a.z - b.z || a.bottom - b.bottom || a.ev.id - b.ev.id);
+  }
+  drawEvent(ctx, e, ppt) {
+    ctx.save();
+    ctx.translate(e.left * ppt, (e.bottom - e.fh / TS) * ppt);
+    ctx.scale(ppt / TS, ppt / TS);
+    ctx.globalAlpha = e.alpha;
+    if (e.add) ctx.globalCompositeOperation = 'lighter';
+    if (e.tile) this.drawer.draw(ctx, e.ev.tileId, 0, 0);
+    else {
+      const top = e.fh - e.bush;
+      if (top > 0) ctx.drawImage(e.canvas, e.sx, e.sy, e.fw, top, 0, 0, e.fw, top);
+      // (the feet in a bush: half as plain - the sprite's bush_opacity, 128)
+      if (e.bush > 0) { ctx.globalAlpha = e.alpha * 128 / 255; ctx.drawImage(e.canvas, e.sx, e.sy + top, e.fw, e.bush, 0, top, e.fw, e.bush); }
+    }
+    ctx.restore();
   }
   // whether it shows now: turned on, in the game, the player free to move (or its own menu open)
   wanted() {
@@ -166,25 +245,24 @@ export class Minimap {
     ctx.fillStyle = '#000'; ctx.fill();
     ctx.translate(mid, mid);
     if (p.rotate) ctx.rotate(-Math.PI / 2 - look);      // (where the view looks: up)
-    ctx.imageSmoothingEnabled = ppt < src;
     const mw = m.grid.w, mh = m.grid.h;
     // (a looping map goes on round its edges)
-    for (const i of m.loopX ? [-1, 0, 1] : [0]) for (const j of m.loopY ? [-1, 0, 1] : [0]) {
-      ctx.drawImage(this.picture, (i * mw - vx) * ppt, (j * mh - vy) * ppt, mw * ppt, mh * ppt);
-    }
-    // events drawn with a tile (a door, a chest, a lever's bridge - as their page is now)
-    const reach = across * 0.75 + 1;
-    for (const ev of m.eventList) {
-      const id = ev.page?.graphic?.tile_id;
-      if (!id || ev.erased || !this.drawer) continue;
-      const ex = (ev.realX ?? ev.x) - vx, ey = (ev.realY ?? ev.y) - vy;
-      if (Math.abs(ex) > reach || Math.abs(ey) > reach) continue;
-      ctx.save();
-      ctx.translate(ex * ppt, ey * ppt);
-      ctx.scale(ppt / TS, ppt / TS);
-      this.drawer.draw(ctx, id, 0, 0);
-      ctx.restore();
-    }
+    const tiles = picture => {
+      ctx.imageSmoothingEnabled = ppt < src;
+      for (const i of m.loopX ? [-1, 0, 1] : [0]) for (const j of m.loopY ? [-1, 0, 1] : [0]) {
+        ctx.drawImage(picture, (i * mw - vx) * ppt, (j * mh - vy) * ppt, mw * ppt, mh * ppt);
+      }
+    };
+    tiles(this.picture);
+    // the events in sight (eventsInSight), in the screen's order: those below and as characters, the tiles drawn over
+    // characters, those above characters
+    const events = this.eventsInSight(vx, vy, across * 0.75 + 1);
+    ctx.imageSmoothingEnabled = ppt < TS;
+    let k = 0;
+    for (; k < events.length && events[k].z < 200; k++) this.drawEvent(ctx, events[k], ppt);
+    if (this.over) tiles(this.over);
+    ctx.imageSmoothingEnabled = ppt < TS;
+    for (; k < events.length; k++) this.drawEvent(ctx, events[k], ppt);
     // the player: an arrow where the view looks (turned with the map, it points up)
     const r = Math.max(7, ppt * 0.55);
     ctx.translate((cx - vx) * ppt, (cy - vy) * ppt);

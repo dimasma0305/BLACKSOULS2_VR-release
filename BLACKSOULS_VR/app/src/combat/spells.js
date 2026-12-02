@@ -473,7 +473,7 @@ export class SpellPart {
     if (actor.hp <= 0) this.playerFalls(e.battle);
   }
   // an enemy's spell turned back by the player (magic reflection - damage.js enemyStrikePlayer): with the original's
-  // reflection sound it flies back the way it came, straight on - not after its caster (the user's wish): the shot
+  // reflection sound it flies back the way it came, straight on - not after its caster: the shot
   // itself, turned round where it met the shield (거울의 대방패) or the player, back along its own line; else the spell's
   // own look, from the shield or the player's chest toward where its caster stands. The first enemy it meets takes it as
   // its caster's spell (areas.js, reflectLands); a wall stops it, and one that stepped aside it passes by

@@ -204,10 +204,75 @@ export function fontSettings(sources) {
   }
   return out;
 }
+// the tone a map is entered in, by the game's own script that sets it (RGSS3_自動色調 - Game_Map#setup: a tag in the map's
+// note, read as that script reads it, else its default): found by what it does - start_tone_change(Tone.new($1 ...)) on a
+// match against @map.note - never by its section's name or the tag's word (a translation may change both)
+function autoTone(live) {
+  if (!/start_tone_change\s*\(\s*Tone\.new\(\s*\$1/.test(live)) return null;
+  const m = /\/((?:\\.|[^/\n\\])+)\/([a-z]*)\s*=~\s*@map\.note/.exec(live);
+  if (!m) return null;
+  let re;
+  try { re = new RegExp(m[1], m[2].includes('i') ? 'i' : ''); } catch { return null; }
+  const d = /DEFAULT_TONE\s*=\s*\[\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*\]/.exec(live);
+  return { re, useDefault: !/USE_DEFAULT_TONE\s*=\s*false/.test(live), def: d ? d.slice(1, 5).map(Number) : [0, 0, 0, 0] };
+}
+// the tag that lets an event move by itself away from the screen too, by the game's own script for it (self_movable?: the
+// tag in the event's name or in its page's first comments - else only near the screen, as RPG Maker moves them): found
+// by what it does, its tag read from it (character.js updateSelfMovement); '' - no such script
+function uninhibitedTag(live) {
+  if (!/def\s+self_movable\?/.test(live) || !/near_the_screen\?/.test(live)) return '';
+  for (const m of live.matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*"([^"]+)"/gm)) if (live.includes(`include?(${m[1]})`)) return m[2];
+  return '';
+}
+// the weather a map is entered in, by the game's own script that sets it (RGSS3_自動天候 - Game_Map#setup: a tag in the map's
+// note, else its default): found by what it does - change_weather($1.to_sym ...) on a match against @map.note
+function autoWeather(live) {
+  if (!/change_weather\s*\(\s*\$1\.to_sym/.test(live)) return null;
+  const m = /\/((?:\\.|[^/\n\\])+)\/([a-z]*)\s*=~\s*@map\.note/.exec(live);
+  if (!m) return null;
+  let re;
+  try { re = new RegExp(m[1], m[2].includes('i') ? 'i' : ''); } catch { return null; }
+  const d = /DEFAULT_WEATHER\s*=\s*\[\s*:(\w+)\s*,\s*(\d+)\s*\]/.exec(live);
+  return { re, useDefault: !/USE_DEFAULT_WEATHER\s*=\s*false/.test(live), def: d ? [d[1], +d[2]] : ['none', 0] };
+}
+// the fog picture a map lies under, by the game's own script for it (BMSP マップフォグ - a Plane over the map showing a
+// picture of Graphics/Parallaxes, set by a line in the map's note): found by what it does - a pattern (MATCH) matched
+// against the note for a file, two speeds, a z, an opacity and a blend type, shown through Cache.parallax
+function mapFogNote(live) {
+  if (!/Cache\.parallax\(/.test(live) || !/Plane\.new/.test(live)) return null;
+  const m = /MATCH\s*=\s*\/((?:\\.|[^/\n\\])+)\/[a-z]*/.exec(live);
+  if (!m) return null;
+  try { const re = new RegExp(m[1]); return /\(.*\).*\(.*\).*\(.*\).*\(.*\).*\(.*\).*\(.*\)/.test(m[1]) ? { re } : null; } catch { return null; }
+}
+// a map's weather as that script gives it ({ type: 'none' | 'rain' | 'storm' | 'snow', power }), or null: no such script,
+// or it leaves the weather as it was (atmosphere.js)
+export function mapWeather(note) {
+  const t = G.scripts?.autoWeather;
+  if (!t) return null;
+  const m = t.re.exec(note || '');
+  if (m) return { type: String(m[1]), power: +m[2] || 0 };
+  return t.useDefault ? { type: t.def[0], power: t.def[1] } : null;
+}
+// a map's fog picture as that script reads it ({ file, xspd, yspd, z, alpha, blend }), or null: none (atmosphere.js)
+export function mapFogOf(note) {
+  const t = G.scripts?.mapFog;
+  const m = t && t.re.exec(note || '');
+  if (!m || !m[1]) return null;
+  return { file: m[1], xspd: +m[2] || 0, yspd: +m[3] || 0, z: +m[4] || 0, alpha: Math.max(0, Math.min(255, +m[5] || 0)), blend: Math.max(0, Math.min(2, +m[6] || 0)) };
+}
+// a map's tone as that script gives it ({ red, green, blue, gray }), or null: no such script, or it leaves the tone as it
+// was (main.js presentMap, a co-op guest's own map - coop/pvp.js)
+export function mapTone(note) {
+  const t = G.scripts?.autoTone;
+  if (!t) return null;
+  const m = t.re.exec(note || '');
+  if (m) return { red: +m[1], green: +m[2], blue: +m[3], gray: +(m[4] || 0) };
+  return t.useDefault ? { red: t.def[0], green: t.def[1], blue: t.def[2], gray: t.def[3] } : null;
+}
 // what the game's scripts set up, from their sections ([name, source] in the game's order)
 export function readScripts(entries) {
   const out = { names: {}, bonfires: [], symbols: {}, fontSize: 0, screen: null, sen: null, menuVar: null, synthesis: null, keep: null, difficulty: null,
-    partnerCommand: '', placeWindow: null, fonts: null, compose: null };
+    partnerCommand: '', placeWindow: null, fonts: null, compose: null, autoTone: null, uninhibitedTag: '', autoWeather: null, mapFog: null };
   const want = { name: 'ネームウィンドウ', bonfire: '篝火移動', symbol: 'シンボル' };
   // (each by its section's name as the game names it - else by what it holds: a translation may name the section otherwise,
   // and none of it was read - no bonfire to travel to, no speakers' names, the roaming monsters' own settings gone)
@@ -230,6 +295,10 @@ export function readScripts(entries) {
     out.keep = keeper(src) || out.keep;
     out.compose = composeShop(src) || out.compose;
     out.difficulty = difficulty(src) || out.difficulty;
+    out.autoTone = autoTone(live) || out.autoTone;
+    out.autoWeather = autoWeather(live) || out.autoWeather;
+    out.mapFog = mapFogNote(live) || out.mapFog;
+    out.uninhibitedTag = uninhibitedTag(live) || out.uninhibitedTag;
     menuParts(live, out);
     for (const k of Object.keys(want)) {
       if (name === want[k]) (byName[k] ||= []).push(src);

@@ -237,8 +237,37 @@ export function musicOk(kind, name) {
   return !!music[kind]?.has(name);
 }
 
+// ---- battle backs: a foe with no battle picture of its own is drawn as the battle back its fight's event set
+// (combat/common.js build) - one is taken only if the game's events set it (Change Battle Back, 283: the troops', the
+// common events', the events of the maps this player has been on - those left out aside)
+const backs = new Set(), backMaps = new Set();
+let backsKnown = false;
+function noteBacks(lists) {
+  for (const list of lists) {
+    const g = gating(list);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], n = c?.parameters?.[0];
+      if (c?.code === 283 && typeof n === 'string' && n && !g[i]) backs.add(n);
+    }
+  }
+}
+export function battleBackOk(name) {
+  if (!backsKnown) {
+    backsKnown = true;
+    const out = shutEvents();
+    noteBacks(($data.commonEvents || []).filter(ce => ce?.list && !out.has(ce.id)).map(ce => ce.list));
+    noteBacks(($data.troops || []).flatMap(t => (t?.pages || []).map(p => p?.list).filter(Boolean)));
+  }
+  const m = G.map?.mapId, raw = G.map?.map;
+  if (m && raw && !backMaps.has(m)) {
+    backMaps.add(m);
+    for (const [, ev] of raw.events || []) noteBacks((ev?.pages || []).map(p => p?.list).filter(Boolean));
+  }
+  return typeof name === 'string' && backs.has(name);
+}
+
 // (for the tests: the parts, to look at and to try out - leaveOut: a common event left out as the adult scenes are;
 // leaveOut(id, true): as one they call)
 const leaveOut = (id, called = false) => { shutEvents().add(id); if (!called) own.add(id); shared.clear(); };
 const takeBack = id => { shutEvents().delete(id); own.delete(id); shared.clear(); };
-export const guard = { shutEvents, hGated, refOf, musicOk, music, leaveOut, takeBack };
+export const guard = { shutEvents, hGated, refOf, musicOk, music, battleBackOk, leaveOut, takeBack };

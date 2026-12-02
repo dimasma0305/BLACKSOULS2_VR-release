@@ -144,7 +144,7 @@ export const MAP_HINTS = {
   274: { walkedTo: [[15, 10], [12, 9]], parallaxWalls: { back: [240, 93, 288, 100], front: [144, 435, 224, 90], backdrop: [93, 195] } },
   // 퀸・랜드 ３ (the theatre): the stage (rows 6-10, reached only through its door from ４) stands 0.9 m above the house, its front
   // row - kept off by a blocking tile, drawn as more stage with its front edge at its foot - more stage, as high as the rest of it
-  // (as 하얀 성시 ７－１１ BOSS ２'s; the user's wish: it stood 0.15 m over the stage, a step the original has not)
+  // (as 하얀 성시 ７－１１ BOSS ２'s; it stood 0.15 m over the stage before, a step the original has not)
   167: { floors: [[3, 6, 34, 10, 0.6, 0.6]], lips: [[3, 11, 34, 11, 0]] },
   // 퀸・랜드 ５ (her bedroom): the cabinets in a row along the west wall, each its own (they stood as one block of the wall,
   // the wall's own colour on its face); the bed in the alcove and its curtains the same (with the alcove behind it they
@@ -174,7 +174,7 @@ export const MAP_HINTS = {
   // The towers stand as tall as drawn (the clock whole, not cut at 6 tiles) and the two black doors under the clock are doorways
   159: { openSky: true, wallCap: 14, doorTops: [[41, 12], [52, 12]] },
   // 소녀의 악몽: the girls in their nightmare forms (도마뱀 빌, 도도, 그리피, 시부치...: twelve fights) roam and chase -
-  // they can be left behind through the exits (the user's choice; the nightmare's later bosses keep their arenas)
+  // they can be left behind through the exits (the nightmare's later bosses keep their arenas)
   49: { openFights: true },
   134: { flatPictures: [912] },   // 홍성 프릿셀 6: the croquet hoops - walked through in order to open a door
   // 홍성 프릿셀 7 (개방형 홀), behind the croquet door: the bridge the axes swing across, over the dark the hall's
@@ -194,9 +194,9 @@ export const MAP_HINTS = {
   373: { floors: LIBRARY_GALLERY, caps: LIBRARY_FRONT },
   // 하얀 성시 ７－１１ BOSS ２ (그랑・기뇰's theatre): the stage (rows 6-10) stands 0.9 m above the house; its front
   // row, kept off in the original by an invisible tile and drawn as more stage (its front edge drawn at its foot), is
-  // more stage - as high as the rest of it (the user's wish: it stood 0.15 m over the stage, a step the original has
-  // not), not a wall between the stage and the house. 그랑・기뇰's play is fought down in the house too (the user's
-  // wish): that row is a way down off the stage and back up for as long as the fight lasts
+  // more stage - as high as the rest of it (it stood 0.15 m over the stage before, a step the original has not), not
+  // a wall between the stage and the house. 그랑・기뇰's play is fought down in the house too: that row is a way down
+  // off the stage and back up for as long as the fight lasts
   374: { floors: [[3, 6, 31, 10, 0.6, 0.6]], lips: [[3, 11, 31, 11, 0]], fightWays: [[4, 11, 30, 11]] },
   // 하얀 성시 ３: the way up through the castle - from the snowy yard (rows 42-48) up four flights of stairs drawn on the floor (x4-5,
   // x18-19, x4-5 with a landing at rows 15-16) to three corridors, each a storey over the last: all of it lay flat. The walls
@@ -315,7 +315,7 @@ export function openSky(mapId) { return !!hintsOf(mapId)?.openSky; }
 export function wallCap(mapId) { return hintsOf(mapId)?.wallCap || 0; }
 export function doorTops(mapId) { return hintsOf(mapId)?.doorTops || null; }
 
-// Background pictures (parallaxes) not wrapped round the sky (sky.js) - the user's choice: 루트위지 시가지's stone
+// Background pictures (parallaxes) not wrapped round the sky (sky.js): 루트위지 시가지's stone
 // street and 도지슨교's town under clouds, the book of 도서관의 꿈 (also 하얀 성시 ７－１１ BOSS), cave rock
 // (도살장), flesh (무한음식), the clock face (병든 시계탑 1)
 export const NOT_SKY = new Set(['rad2', 'rad3', 'book02', 'firecave', 'monster39', 'ijigen']);

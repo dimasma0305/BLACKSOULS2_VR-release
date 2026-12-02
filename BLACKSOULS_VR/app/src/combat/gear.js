@@ -5,8 +5,38 @@ import { G } from '../globals.js';
 import { tr } from '../i18n.js';
 import { weaponSway } from '../weaponlag.js';
 import { buildIconModel, getAdjust, setAdjust } from '../weapons.js';
+import { T } from '../mapmesh.js';
 import { DESK_SHIELD_DOWN, DESK_SHIELD_UP, DODGE_STAMINA, EMPTY_STAMINA, EMPTY_WAIT, PITCH_AXIS, WTYPE, _shP, _shQ,
-  makeShieldMesh, makeWeaponMesh, shieldSpan, shotStyle, weaponPace } from './common.js';
+  makeShieldMesh, makeWeaponMesh, shieldSpan, shotStyle, tmpA, weaponPace } from './common.js';
+
+// (PC) aiming a weapon that shoots: how far the view's middle is followed for what the cross covers (m; past it a shot
+// leaving beside the view's middle lands as good as on it), and the cross - how big across at 1 m before the eyes
+const AIM_RANGE = 40, CROSS_SIZE = 0.045;
+const _aimO = new THREE.Vector3(), _aimD = new THREE.Vector3();
+// the cross: four short white strokes round a gap, edged dark so it shows on any ground
+function makeCrosshair() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  for (const [color, w] of [['rgba(0,0,0,0.8)', 9], ['rgba(255,255,255,1)', 4.5]]) {
+    ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'butt';
+    ctx.beginPath();
+    for (const [x0, y0, x1, y1] of [[32, 6, 32, 24], [32, 40, 32, 58], [6, 32, 24, 32], [40, 32, 58, 32]]) {
+      // (the dark edge a little longer than the stroke over it)
+      const e = w > 6 ? 2 : 0, dx = Math.sign(x1 - x0) * e, dy = Math.sign(y1 - y0) * e;
+      ctx.moveTo(x0 - dx, y0 - dy); ctx.lineTo(x1 + dx, y1 + dy);
+    }
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(CROSS_SIZE, CROSS_SIZE),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+  m.position.set(0, 0, -1);
+  m.renderOrder = 2988;                 // (over the world and what flies in it, under the status window and the menus)
+  m.name = 'crosshair';
+  return m;
+}
 
 // (never made: its methods are CombatSystem's own - mixed into it in combat.js)
 export class GearPart {
@@ -75,7 +105,9 @@ export class GearPart {
       this.weapon.rotation.set(0, 0, 0);
       this.weapon.position.set(0, 0, 0.03);
       if (!handPose(this.weapon, ws) && this.weapon.userData.ranged) this.weapon.userData.alignRay = 'right';
-      if (this.shotKind === 'gun') this.addLaser(this.weapon);
+      // (a weapon that shoots - a gun, a bow, 메리의 지팡이 its orb: the line it shoots along shown, as the shield-slot
+      // guns' is)
+      if (this.shotKind) this.addLaser(this.weapon);
       // (a blade swung after the hand as its weight has it; a gun or bow, aimed, and a fist held fast)
       this.weaponLag.reset(this.weapon, this.weaponSway());
     } else {
@@ -340,6 +372,49 @@ export class GearPart {
     if (!c) return null;
     c.ray.updateWorldMatrix(true, false);
     return { origin: new THREE.Vector3().setFromMatrixPosition(c.ray.matrixWorld), dir: new THREE.Vector3(0, 0, -1).transformDirection(c.ray.matrixWorld) };
+  }
+  // ---- (PC) aiming a weapon that shoots: no hand points it there - a small cross in the middle of the view shows where
+  // its shot goes, and the shot, leaving the muzzle low beside the view's middle, goes to what the cross covers
+  // is something held that shoots where the view's middle points: the weapon (a gun, a bow, 메리의 지팡이 - shotStyle), or
+  // a gun in the shield slot (its Gun Break)
+  deskAims() {
+    if (G.vr || this.disarmed || this.playerDead || this.spectating || this.gripAdjust) return false;
+    const w = this.weapon;
+    return (!!w && w.visible && !!this.shotKind) || (!!this.offGun && this.shieldOut);
+  }
+  // the cross, shown while such a thing is held and the game goes on (not over a menu, a message or a scene); setting 조준 십자선
+  updateCrosshair(paused) {
+    const on = !paused && G.settings.crosshair !== false && this.deskAims();
+    if (!on) { if (this.crosshair) this.crosshair.visible = false; return; }
+    this.crosshair ||= makeCrosshair();
+    if (this.crosshair.parent !== G.three.camera) G.three.camera.add(this.crosshair);
+    this.crosshair.visible = true;
+  }
+  // what the cross covers: the first thing a shot along the view's middle would meet - an enemy, a wall, the ground, the
+  // map's edge (judged as a shot in flight is: areas.js projectileStep) - or, nothing within AIM_RANGE, the point that far
+  viewAim(out = new THREE.Vector3()) {
+    const cam = G.three.camera;
+    cam.updateWorldMatrix(true, false);
+    const o = _aimO.setFromMatrixPosition(cam.matrixWorld), d = _aimD.set(0, 0, -1).transformDirection(cam.matrixWorld);
+    const g = G.map.grid, targets = this.allTargets();
+    const start = Math.round(o.x / T - 0.5) + Math.round(o.z / T - 0.5) * g.w;
+    for (let t = 0.6; t <= AIM_RANGE; t += 0.15) {
+      out.copy(o).addScaledVector(d, t);
+      const tx = out.x / T - 0.5, ty = out.z / T - 0.5, cx = Math.round(tx), cy = Math.round(ty);
+      if (!g.valid(cx, cy) || out.y < G.floorAt(tx, ty)) return out;
+      if (cx + cy * g.w !== start && out.y < (G.solidTopAt?.(cx, cy) ?? -Infinity) * T) return out;
+      for (const e of targets) {
+        const wp = e.worldPos(tmpA); wp.y += e.hover || 0;
+        if (Math.hypot(out.x - wp.x, out.z - wp.z) < e.hr * T + 0.1 && out.y > wp.y && out.y < wp.y + e.h) return out;
+      }
+    }
+    return out.copy(o).addScaledVector(d, AIM_RANGE);
+  }
+  // the way a shot leaving `from` goes to land on what the cross covers (that nearer than the muzzle - a wall right
+  // before the eyes: straight ahead, as the view looks)
+  deskShotDir(from) {
+    const to = this.viewAim().sub(from), d = new THREE.Vector3(0, 0, -1).transformDirection(G.three.camera.matrixWorld);
+    return to.dot(d) > 0.5 ? to.normalize() : d;
   }
   // a faint aiming laser out of the muzzle
   addLaser(holder) {

@@ -6,7 +6,7 @@
 //  - the troop takes its places upstage, across the stage as the original lays it out on its battle screen;
 //  - the curtain is the original's own pictures, hung as the stage's own curtain along its front edge: the picture as
 //    big as it always was in the middle, the rest of the opening - out to its side walls, up to its back wall's top -
-//    the same curtain's cloth, its folds standing as they hang (the user's wish - it came down before the player,
+//    the same curtain's cloth, its folds standing as they hang (before, it came down before the player,
 //    toward the act's lead; then the picture was stretched over the whole opening); while it is closed the act's new
 //    players take their places upstage behind it, and nobody moves - the original's battle waits for its events too;
 //  - the battle back is the act's scenery: a backdrop hung on the stage's back wall;
@@ -131,7 +131,7 @@ export class Theater {
     this.strings = new Map();        // enemy -> its string up to the machine
   }
   // a play: a troop whose own events open and close the curtain - BLACK SOULS II's (its common events 362-364, its
-  // pictures, its enemies): none with the launcher's switch for that game's own rules off (the user's wish - another game's
+  // pictures, its enemies): none with the launcher's switch for that game's own rules off (another game's
   // events of those numbers are something else), the fight then fought as any other
   isPlay(troop) {
     if (!troop || !builtinRules()) return false;

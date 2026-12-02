@@ -1,4 +1,4 @@
-// Boss fights close off the arena, like a Souls fog gate (the user's design):
+// Boss fights close off the arena, like a Souls fog gate:
 //  - while it lasts, the other events on the map are out of sight and out of reach - nothing can be talked to,
 //    touched or bumped (pieces of map pictures drawn with tiles - windows, statues - stay as they are; events
 //    that run by themselves keep running);

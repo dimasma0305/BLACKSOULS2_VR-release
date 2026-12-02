@@ -7,6 +7,7 @@ import { loadImage, pixelTexture } from '../assets.js';
 import { TS } from '../tiles.js';
 import { SLAB_THICKNESS, voxelGeometryOf } from '../weapons.js';
 import { T, makeBillboardMaterial } from './common.js';
+import { worldFx } from '../worldfx.js';
 
 export async function buildMeshes(M) {
   const { N4, OPEN_LEVEL, SOLID_LOW, SOLID_MASS, SOLID_RAIL, SOLID_VOID, animAtlas, baseH, bufs, clear, cliffTop,
@@ -36,14 +37,15 @@ export async function buildMeshes(M) {
     mat.customProgramCacheKey = () => 'map-backshaded';
     return mat;
   };
-  const matStatic = backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: staticTex }));
-  const matAnim = backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: animTex }));
-  const matBbStatic = makeBillboardMaterial({ ...matOpts, map: staticTex, side: THREE.DoubleSide });
-  const matBbAnim = makeBillboardMaterial({ ...matOpts, map: animTex, side: THREE.DoubleSide });
+  // (all of the map takes the original's fog picture and mist - worldFx)
+  const matStatic = worldFx(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: staticTex })));
+  const matAnim = worldFx(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: animTex })));
+  const matBbStatic = worldFx(makeBillboardMaterial({ ...matOpts, map: staticTex, side: THREE.DoubleSide }));
+  const matBbAnim = worldFx(makeBillboardMaterial({ ...matOpts, map: animTex, side: THREE.DoubleSide }));
   // the boxes of upright pictures: a side shows only from outside, so through a clear part of the near
   // side you see what is behind the box, not its far sides
-  const matObj = new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: staticTex });
-  const matObjAnim = new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: animTex });
+  const matObj = worldFx(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: staticTex }));
+  const matObjAnim = worldFx(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: animTex }));
   const meshes = [
     [bufs.static, matStatic], [bufs.anim, matAnim], [bufs.bbStatic, matBbStatic], [bufs.bbAnim, matBbAnim],
     [bufs.obj, matObj], [bufs.objAnim, matObjAnim],
@@ -77,7 +79,7 @@ export async function buildMeshes(M) {
     for (const g of geos) g.dispose();
     for (const g of byTile.values()) g?.dispose();
     if (merged) {
-      const mesh = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true }));
+      const mesh = new THREE.Mesh(merged, worldFx(new THREE.MeshLambertMaterial({ vertexColors: true })));
       mesh.matrixAutoUpdate = false;
       mesh.name = 'standing-pictures';
       group.add(mesh);
@@ -111,13 +113,13 @@ export async function buildMeshes(M) {
         const rx = (w * TS) / img.width, ry = (h * TS) / img.height;
         tex.repeat.set(rx, ry);
         tex.offset.set(0, Math.ceil(ry) - ry);          // (the drawing's top-left corner at the map's)
-        parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), new THREE.MeshLambertMaterial({ map: tex }));
+        parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), worldFx(new THREE.MeshLambertMaterial({ map: tex })));
         parallaxFloor.position.set(mw / 2, -0.02, mh / 2);
       } else {
         tex.wrapS = tex.wrapT = backdrop ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
         const grow = parKind === 'sky' || backdrop ? 3 : 1;   // sky far below / the sea seen from a height: reach past the map edges
         tex.repeat.set((w * TS) * grow / img.width, (h * TS) * grow / img.height);
-        const mat = new THREE.MeshLambertMaterial({ map: tex });
+        const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex }));
         if (parKind === 'water') mat.color.setRGB(0.75, 0.8, 0.85);
         parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw * grow, mh * grow), mat);
         parallaxFloor.position.set(mw / 2, openVoid ? OPEN_LEVEL * T : -0.03, mh / 2);

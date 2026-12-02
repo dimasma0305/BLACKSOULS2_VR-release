@@ -29,7 +29,7 @@ export class Interpreter {
   }
   clear() {
     this.killMode = false;
-    this.mapId = 0; this.eventId = 0; this.list = null; this.index = 0;
+    this.mapId = 0; this.eventId = 0; this.list = null; this.index = 0; this.battleBack = '';
     this.waitCount = 0; this.waitMode = ''; this.child = null; this.branch = {};
     this.indent = 0; this.params = null; this.choiceGroup = null; this.battle = null;
     this.battleBgmBefore = undefined;
@@ -640,6 +640,7 @@ export class Interpreter {
     return false;
   }
   c223() {
+    G.combat?.troopScreen?.(this);                // (a fight's: its own screen - combat/music.js)
     G.screen.startTone(this.params[0], this.params[1]);
     if (this.params[2]) this.wait(this.params[1]);
     return true;
@@ -658,8 +659,9 @@ export class Interpreter {
   }
   c230() { this.wait(this.params[0]); return true; }
   // (co-op: the guests in this world see the pictures too - coop.js onPicture)
-  c231() { G.screen.showPicture?.(this.params); G.coop?.onPicture?.(this, 231, this.params); return true; }
+  c231() { G.combat?.troopScreen?.(this, this.params[0]); G.screen.showPicture?.(this.params); G.coop?.onPicture?.(this, 231, this.params); return true; }
   c232() {
+    G.combat?.troopScreen?.(this, this.params[0]);
     G.screen.movePicture?.(this.params);
     G.coop?.onPicture?.(this, 232, this.params);
     if (this.params[11]) this.wait(this.params[10]);
@@ -667,7 +669,7 @@ export class Interpreter {
   }
   c233() { return true; }
   c234() { if (this.params[3]) this.wait(this.params[2]); return true; }
-  c235() { G.screen.erasePicture?.(this.params[0]); G.coop?.onPicture?.(this, 235, this.params); return true; }
+  c235() { G.combat?.troopScreen?.(this, this.params[0]); G.screen.erasePicture?.(this.params[0]); G.coop?.onPicture?.(this, 235, this.params); return true; }
   c236() {
     G.screen.setWeather?.(this.params[0], this.params[1], this.params[2]);
     if (this.params[3]) this.wait(this.params[2]);
@@ -695,7 +697,9 @@ export class Interpreter {
   c281() { return true; }
   c282() { G.map.changeTileset?.(this.params[0]); return true; }
   // Change Battle Back: the fight stands on the map itself; a stage play hangs it as the act's scenery (src/theater.js)
-  c283() { G.theater?.battleBack(this.params[0]); return true; }
+  // Change Battle Back: kept for the fight this run begins (a foe with no battle picture of its own is drawn as it -
+  // combat/common.js build), and told to a fight going on (its picture changing - combat/music.js battleBackChanged)
+  c283() { (this.root || this).battleBack = this.params[0] || ''; G.combat?.battleBackChanged?.(this); G.theater?.battleBack(this.params[0]); return true; }
   c284() { G.map.changeParallax?.(this.params[0]); return true; }
   c285() {
     const [varId, type, desig, px, py] = this.params;
@@ -725,7 +729,7 @@ export class Interpreter {
     if (p[0] === 2) troopId = G.combat?.randomEncounterTroop?.() || 0;
     if (!$data.troops[troopId]) { this.branch[this.indent] = 0; return true; }
     this.battle = G.combat.startBattle({
-      troopId, canEscape: p[2], canLose: p[3], event: this.event(), interpreter: this,
+      troopId, canEscape: p[2], canLose: p[3], event: this.event(), interpreter: this, battleBack: (this.root || this).battleBack || '',
     });
     // (the original fights it in a battle scene of its own, where the speed a scene left the player at - 린다메아's, slowed
     // to 2 by her blow - never shows: the player walks it at the speed it had as the event began; after it, the event's

@@ -1,14 +1,150 @@
-// Audio: BGM/BGS streamed with <audio>, SE/ME decoded with Web Audio (SE optionally positional).
+// Audio: BGM/BGS as RGSS3 plays them (an Ogg's loop points by Web Audio, any other file streamed with <audio>), SE/ME
+// decoded with Web Audio (SE optionally positional).
 import { G } from './globals.js';
 import { $data } from './data.js';
 import { resolveAudio, gameUrl } from './assets.js';
+
+// ---- BGM / BGS as RGSS3 plays them ----
+// An Ogg's LOOPSTART and LOOPLENGTH comments (sample positions) are its loop: played to LOOPSTART + LOOPLENGTH it goes
+// back to LOOPSTART - what comes before is heard once, what follows the end never (RPG Maker VX Ace's help, Resources:
+// OGG). Such a file is decoded and repeated by Web Audio at those points; any other streams through <audio>, repeated
+// whole. The file's loop from its Vorbis comment header, in s: { start, end } - or null
+export function oggLoopPoints(bytes) {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 65536));
+  const id = head.indexOf('\x01vorbis'), at = id < 0 ? -1 : head.indexOf('\x03vorbis', id);
+  if (at < 0 || bytes.length < id + 16) return null;
+  const rate = new DataView(bytes.buffer, bytes.byteOffset + id + 12, 4).getUint32(0, true);
+  const setup = head.indexOf('\x05vorbis', at), tags = head.slice(at, setup < 0 ? undefined : setup);
+  const s = /LOOPSTART=(\d+)/.exec(tags), l = /LOOPLENGTH=(\d+)/.exec(tags);
+  if (!rate || !s || !l || !(+l[1] > 0)) return null;
+  return { start: +s[1] / rate, end: (+s[1] + +l[1]) / rate };
+}
+// (decoded music is large: the last few files with loop points stay decoded; which files have none is remembered.
+// Only a file's start is read to know: one with none is let go there - its <audio> streams it at once - and one with
+// them is read on to its end)
+const DECODED = new Map(), NO_LOOP = new Set(), KEEP_DECODED = 3, HEAD_BYTES = 65536;
+async function readLooped(url) {
+  const r = await fetch(url);
+  if (!r.ok || !r.body) return null;
+  const reader = r.body.getReader(), parts = [];
+  let size = 0, points;
+  const bytes = () => { const b = new Uint8Array(size); let o = 0; for (const x of parts) { b.set(x, o); o += x.length; } return b; };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (value) { parts.push(value); size += value.length; }
+    if (points === undefined && (done || size >= HEAD_BYTES)) {
+      points = oggLoopPoints(bytes());
+      if (!points) { NO_LOOP.add(url); if (!done) reader.cancel().catch(() => {}); return null; }
+    }
+    if (done) return { bytes: bytes(), points };
+  }
+}
+function loopOf(ctx, url) {
+  if (NO_LOOP.has(url)) return Promise.resolve(null);
+  let p = DECODED.get(url);
+  if (p) DECODED.delete(url);
+  else {
+    const drop = () => { if (DECODED.get(url) === p) DECODED.delete(url); return null; };
+    p = readLooped(url).then(f => (f ? ctx.decodeAudioData(f.bytes.buffer).then(buffer => ({ buffer, ...f.points })) : drop())).catch(drop);
+  }
+  DECODED.set(url, p);
+  while (DECODED.size > KEEP_DECODED) DECODED.delete(DECODED.keys().next().value);
+  return p;
+}
+// A BGM or BGS playing - the few things of <audio>'s the rest of this file uses (volume, playbackRate, currentTime,
+// paused, play(), pause(), src = '' to let it go): played by Web Audio at the file's loop points (points) when it has
+// them, by <audio> (el) otherwise. Until an Ogg's comments are read, what is asked of it is kept for then
+class LoopTrack {
+  constructor(mgr, url, ogg, volume, rate) {
+    this.mgr = mgr; this._volume = volume; this._rate = rate; this._at = 0; this._paused = false; this.gone = false;
+    this.el = null; this.points = null; this.node = null; this.gain = null; this.t0 = 0;
+    if (!ogg) { this.useElement(url); return; }
+    loopOf(mgr.ensure(), url).then(points => {
+      if (this.gone) return;
+      if (!points) { this.useElement(url); return; }
+      this.points = points;
+      if (!this._paused) this.startNode();
+    });
+  }
+  useElement(url) {
+    const el = this.el = new Audio(url);
+    el.loop = true;
+    el.preservesPitch = false;
+    el.playbackRate = this._rate;
+    el.volume = this._volume;
+    if (this._at > 0) el.currentTime = this._at;
+    if (!this._paused) el.play().catch(() => {});
+  }
+  // (a place in the file, the loop's repeats folded back into it)
+  wrap(t) {
+    const p = this.points;
+    const end = p ? Math.min(p.end, p.buffer.duration) : 0;
+    return p && t >= end && end > p.start ? p.start + (t - p.start) % (end - p.start) : Math.max(0, t);
+  }
+  startNode() {
+    const ctx = this.mgr.ensure(), p = this.points;
+    if (!this.gain) { this.gain = ctx.createGain(); this.gain.connect(ctx.destination); }
+    this.gain.gain.value = this._volume;
+    const n = this.node = ctx.createBufferSource();
+    n.buffer = p.buffer;
+    n.loop = true; n.loopStart = p.start; n.loopEnd = Math.min(p.end, p.buffer.duration);
+    n.playbackRate.value = this._rate;
+    n.connect(this.gain);
+    this._at = this.wrap(this._at); this.t0 = ctx.currentTime;
+    n.start(0, this._at);
+  }
+  stopNode() {
+    if (!this.node) return;
+    this._at = this.currentTime;
+    try { this.node.stop(); } catch { /* */ }
+    this.node.disconnect(); this.node = null;
+  }
+  get volume() { return this._volume; }
+  set volume(v) { this._volume = v; if (this.el) this.el.volume = v; if (this.gain) this.gain.gain.value = v; }
+  get playbackRate() { return this._rate; }
+  set playbackRate(r) {
+    if (this.node) { this._at = this.currentTime; this.t0 = this.mgr.ctx.currentTime; this.node.playbackRate.value = r; }
+    this._rate = r;
+    if (this.el) this.el.playbackRate = r;
+  }
+  get currentTime() {
+    if (this.el) return this.el.currentTime;
+    return this.node ? this.wrap(this._at + (this.mgr.ctx.currentTime - this.t0) * this._rate) : this._at;
+  }
+  set currentTime(t) {
+    if (this.el) { this.el.currentTime = t; return; }
+    const on = !!this.node;
+    if (on) { try { this.node.stop(); } catch { /* */ } this.node.disconnect(); this.node = null; }
+    this._at = Math.max(0, t);
+    if (on) this.startNode();
+  }
+  get paused() { return this.el ? this.el.paused : this._paused; }
+  play() {
+    this._paused = false;
+    if (this.el) return this.el.play();
+    if (this.points && !this.node && !this.gone) this.startNode();
+    return Promise.resolve();
+  }
+  pause() { this._paused = true; if (this.el) this.el.pause(); this.stopNode(); }
+  get src() { return this.el ? this.el.src : ''; }
+  set src(v) {
+    if (v) return;
+    this.gone = true;
+    this.pause();
+    if (this.el) this.el.src = '';
+    this.gain?.disconnect();
+    this.gain = null; this.points = null;
+  }
+}
 
 export class AudioManager {
   constructor() {
     this.ctx = null;
     this.buffers = new Map();
     this.bgm = null; this.bgs = null; this.savedBgm = null;
-    this.master = 0.9;
+    // (?mute on the page's address: no sound at all - a developer's check in a browser pane beside other work. The tests'
+    // own browsers are started muted)
+    this.master = new URLSearchParams(location.search).has('mute') ? 0 : 0.9;
     this.seVoices = [];
   }
   ensure() {
@@ -32,14 +168,19 @@ export class AudioManager {
   makeLoop(folder, audio) {
     const path = resolveAudio(folder, audio.name);
     if (!path || /\.mid$/i.test(path)) return null;
-    const el = new Audio(gameUrl(path));
-    el.loop = true;
-    el.preservesPitch = false;
-    el.playbackRate = (audio.pitch || 100) / 100;
-    el.volume = Math.min(1, (audio.volume ?? 100) / 100 * this.master);
-    el.play().catch(() => {});
+    const el = new LoopTrack(this, gameUrl(path), /\.ogg$/i.test(path), Math.min(1, (audio.volume ?? 100) / 100 * this.master), (audio.pitch || 100) / 100);
     return { name: audio.name, volume: audio.volume, pitch: audio.pitch, el };
   }
+  // the same file asked for again (RGSS3's bgm_play / bgs_play; mkxp's audiostream.cpp the reference): at another
+  // volume it plays on at that one, at another pitch it starts over (as another file would)
+  sameLoop(l, audio) {
+    if (!l || l.name !== audio.name || (l.pitch || 100) !== (audio.pitch || 100)) return false;
+    this.stopRamp(l);
+    l.el.volume = Math.min(1, (audio.volume ?? 100) / 100 * this.master);
+    l.volume = audio.volume;
+    return true;
+  }
+  release(l) { this.stopRamp(l); l.el.pause(); l.el.src = ''; }
   // a volume ramp on a streamed loop, run by a timer (a page's animation frames stop while its window is not
   // shown - with the headset on the desktop window often is not, and a fading loop would never finish)
   ramp(el, to, seconds, done) {
@@ -67,17 +208,11 @@ export class AudioManager {
   }
   playBgm(audio) {
     if (!audio || !audio.name) { this.stopBgm(); return; }
-    if (this.bgm && this.bgm.name === audio.name) {
-      this.stopRamp(this.bgm);
-      this.bgm.el.volume = Math.min(1, (audio.volume ?? 100) / 100 * this.master);
-      this.bgm.el.playbackRate = (audio.pitch || 100) / 100;
-      this.bgm.volume = audio.volume; this.bgm.pitch = audio.pitch;
-      return;
-    }
+    if (this.sameLoop(this.bgm, audio)) return;
     if (this.bgm) this.fadeEl(this.bgm.el, 0.4);
     this.bgm = this.makeLoop('Audio/BGM', audio);
   }
-  stopBgm() { if (this.bgm) { this.stopRamp(this.bgm); this.bgm.el.pause(); this.bgm = null; } }
+  stopBgm() { if (this.bgm) { this.release(this.bgm); this.bgm = null; } }
   fadeOutBgm(sec) { if (this.bgm) { this.fadeEl(this.bgm.el, sec); this.bgm = null; } }
   saveBgm() { this.savedBgm = this.bgm ? { name: this.bgm.name, volume: this.bgm.volume, pitch: this.bgm.pitch, pos: this.bgm.el.currentTime } : null; }
   replayBgm() {
@@ -101,15 +236,11 @@ export class AudioManager {
   }
   playBgs(audio) {
     if (!audio || !audio.name) { this.stopBgs(); return; }
-    if (this.bgs && this.bgs.name === audio.name) {
-      this.stopRamp(this.bgs);
-      this.bgs.el.volume = Math.min(1, (audio.volume ?? 100) / 100 * this.master);
-      return;
-    }
+    if (this.sameLoop(this.bgs, audio)) return;
     if (this.bgs) this.fadeEl(this.bgs.el, 0.4);
     this.bgs = this.makeLoop('Audio/BGS', audio);
   }
-  stopBgs() { if (this.bgs) { this.stopRamp(this.bgs); this.bgs.el.pause(); this.bgs = null; } }
+  stopBgs() { if (this.bgs) { this.release(this.bgs); this.bgs = null; } }
   fadeOutBgs(sec) { if (this.bgs) { this.fadeEl(this.bgs.el, sec); this.bgs = null; } }
   autoplayMap(map) {
     if (map.autoplay_bgm) this.playBgm(map.bgm);
@@ -202,7 +333,7 @@ export class AudioManager {
 
 // what raising the shield sounds like (menu 전투·화면 설정 → 방패 드는 소리 - none unless one is chosen): the
 // game's own metal and cloth sounds, cut short
-// the shield coming up: a buckle's clink (RTP Equip3, cut short) - the one the user chose
+// the shield coming up: a buckle's clink (RTP Equip3, cut short)
 export const SHIELD_SOUND = [{ name: 'Equip3', volume: 80, pitch: 100, len: 0.35 }];
 export function seAt(name, volume = 90, pitch = 100) { return { name, volume, pitch }; }
 G.seAt = seAt;

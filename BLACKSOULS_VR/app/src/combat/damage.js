@@ -360,7 +360,7 @@ export class DamagePart {
     // a spell turned back (magic reflection - mirrorRates): what always reflects (겨울 마도사의 코트, 당밀의 반지, a
     // reflecting state) wherever the spell meets the player; the shield's own (거울의 대방패) only when the shield stops
     // it - a shot that meets it, a blow its guard holds, one only a perfect guard stops met just so - with the guard's
-    // cost or a perfect guard's reward (the user's wish: it reflected whether guarded or not). It flies back to its
+    // cost or a perfect guard's reward (before, it reflected whether guarded or not). It flies back to its
     // caster (reflectOntoEnemy)
     const mirror = e && skill?.hit_type === 2 ? this.mirrorRates(actor) : null;
     if (mirror && mirror.always > Math.random()) { this.reflectOntoEnemy(e, skill, { shot }); return; }

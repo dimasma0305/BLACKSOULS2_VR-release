@@ -4,7 +4,7 @@ import { PART_MOVES } from '../bossmoves.js';
 import { $data } from '../data.js';
 import { G } from '../globals.js';
 import { FloorMarker, MARK } from '../telegraph.js';
-import { ActionEnemy, GROGGY } from './common.js';
+import { ActionEnemy, GROGGY, battlerTexture } from './common.js';
 
 // (never made: its methods are CombatSystem's own - mixed into it in combat.js)
 export class CoopPart {
@@ -33,13 +33,23 @@ export class CoopPart {
       // came into the play, or into another place in it, is drawn anew)
       const inPlay = !!(n.flags & 8);
       if (e && (!!e.inPlay !== inPlay || (inPlay && e.memberIndex !== n.mi))) { e.remove(); e = null; }
+      // (a foe with no battle picture of its own, drawn as the battle back the host's fight set - n.bb: one coming to
+      // have one is drawn anew; another one later, its picture changed as the host's is - music.js battleBackChanged)
+      if (e && n.bb && n.bb !== e.netBattleBack) {
+        if (!e.netBattleBack) { e.remove(); e = null; }
+        else {
+          const bb = e.netBattleBack = n.bb, it = e;
+          battlerTexture(bb, 0, 'Graphics/Battlebacks1').then(t => { if (t && it.mat && it.netBattleBack === bb) { it.mat.map = t.tex; it.mat.needsUpdate = true; } });
+        }
+      }
       if (!e) {
-        e = new ActionEnemy(this, null, n.enemyId, n.fx, n.fy, { dormant: true, inPlay, memberIndex: n.mi, lookAs });
+        e = new ActionEnemy(this, null, n.enemyId, n.fx, n.fy, { dormant: true, inPlay, memberIndex: n.mi, lookAs, battleBack: n.bb });
         e.puppet = true; e.netId = n.id;
         if (src) { e.src = src; e.private = true; }
         this.puppets.set(keyOf(n.id), e);
       }
       if (src) e.hallKey = n.hallKey;
+      e.netEv = n.ev || 0;              // (roaming: the event it stands for there - symbols.js bodiesForEvents)
       e.netFlags = n.flags;
       e.netX = n.fx; e.netY = n.fy; e.hover = n.hover;
       if (!this.puppetMoves(e)) e.lift = n.lift;             // (a leap going on here lifts it itself)

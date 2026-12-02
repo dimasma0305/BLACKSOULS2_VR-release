@@ -29,6 +29,7 @@ export class EnemyPart {
           if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { e.fx = e.netX; e.fy = e.netY; }
           else { const k = 1 - Math.exp(-dt * 14); e.fx += dx * k; e.fy += dy * k; }
         }
+        if (!e.battle) this.fieldStep(e);              // (roaming: which way it walks, for the map in the corner)
         e.knock.x = 0; e.knock.y = 0;
         if (!paused && e.alive && e.state === 'windup' && e.plan) {
           e.timer = Math.max(0, e.timer - dt);
@@ -81,7 +82,9 @@ export class EnemyPart {
         e.knock.x *= 0.7; e.knock.y *= 0.7;
       }
       // visuals (hidden a moment by an animation - hideUntil - or floating over the floor - hover)
-      e.group.visible = e.state !== 'dead' && !e.hidden && !(e.hideUntil > G.time) && !e.offStage && !this.skyHidden(e);
+      // (fieldLook: drawn as its event's field picture, the body unseen - only while it roams: taken into its fight
+      // - combat.js startBattle - nothing sets that again, and the body stood unseen through the fight)
+      e.group.visible = e.state !== 'dead' && !e.hidden && !(e.hideUntil > G.time) && !e.offStage && !this.skyHidden(e) && !(e.fieldLook && !e.battle);
       const wp = e.worldPos(tmpA);
       e.group.position.copy(wp);
       e.group.position.y += e.hover || 0;

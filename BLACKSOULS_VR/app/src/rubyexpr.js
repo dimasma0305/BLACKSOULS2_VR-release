@@ -194,7 +194,8 @@ function buildHelpers() {
     word_keep_all: (a, w) => { for (const k of ['item', 'weapon', 'armor']) st().party.keepAll(k, a, String(w)); },
     get_region_id: () => G.map?.playerRegion() ?? 0,
   };
-  // visual-effect toggles from the original scripts: harmless no-ops (or mapped to fog/tone later)
+  // the original scripts' own screen effects: the drifting mist, the film noise and the flash of noise are shown
+  // (atmosphere.js hook); the others are not yet
   for (const n of ['brain_noise_start', 'brain_noise_stop', 'rich_fog_start', 'rich_fog_stop', 'rich_sunshine_start',
     'rich_sunshine_stop', 'start_noise', 'end_noise', 'start_fallen_leaves', 'end_fallen_leaves', 'start_signal',
     'end_signal', 'ancient_light', 'screen_noise_start', 'screen_noise_stop']) {

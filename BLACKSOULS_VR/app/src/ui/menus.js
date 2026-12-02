@@ -1,6 +1,7 @@
 // The UI's menus: the menu as the original's (items, skills, equipment, status, the oath), this version's own settings
 // (combat and display, the map in the corner, the spectator view), quick slots.
 import { $data } from '../data.js';
+import { WALL_VOLUMES, wallSample } from '../bladefx.js';
 import { G } from '../globals.js';
 import { tr } from '../i18n.js';
 import { MINIMAP_ZOOMS, minimapPlace } from '../minimap.js';
@@ -418,6 +419,11 @@ export class MenuPart {
       { text: tr('휘두르기 판정'), id: 'swing', right: SWING[s.swingLevel ?? 2], desc: tr('이 정도 세기로 휘둘러야 공격이 들어갑니다 (VR)') },
       { text: tr('무기 무게감'), id: 'weight', right: WEIGHT[s.weaponWeight ?? 2], desc: tr('무거운 무기일수록 세게 휘두르면 늦게 따라오고 멈춰도 더 나가며, 수평으로 들면 처집니다 · 가벼운 무기는 손에 딱 붙어 있습니다 (VR)') },
       { text: tr('이펙트 밝기'), id: 'fx', right: `${Math.round((s.fxBrightness ?? 0.5) * 100)}%`, desc: tr('번쩍임·빛·스킬 애니메이션의 밝기') },
+      { text: tr('무기 잔상'), id: 'bladeTrail', right: s.bladeTrail === false ? tr('끔') : tr('켬'), desc: tr('무기를 벨 때 지나간 자리에 잔상이 잠깐 남습니다 (PC: 베는 동안 · VR: 공격이 들어가는 세기로 휘두를 때)') },
+      { text: tr('벽 불꽃'), id: 'wallSparks', right: s.wallSparks === false ? tr('끔') : tr('켬'), desc: tr('휘두른 무기가 벽이나 바닥에 닿으면 불꽃이 튑니다') },
+      { text: tr('벽 타격 소리'), id: 'wallSound', right: s.wallSound === 0 ? tr('끔') : tr('켬'), desc: tr('휘두른 무기가 벽이나 바닥에 닿아 불꽃이 튈 때마다 나는 소리 (벽 불꽃이 켜져 있을 때만 납니다)') },
+      { text: tr('벽 타격 음량'), id: 'wallVolume', right: `${Math.round((s.wallVolume ?? 0.4) * 100)}%`, desc: tr('벽 타격 소리의 크기 · 바꿀 때마다 들려줍니다') },
+      { text: tr('조준 십자선'), id: 'crosshair', right: s.crosshair === false ? tr('끔') : tr('켬'), desc: tr('총·활처럼 쏘는 무기를 들면 화면 가운데에 십자선이 보입니다 · 쏜 것은 십자선이 가리키는 곳으로 갑니다 (PC)') },
       { text: tr('스킬 애니메이션'), id: 'anims', right: ANIMS[s.skillAnims || 'all'], desc: tr('원작 스킬·공격 애니메이션을 대상 위치에 재생합니다') },
       { text: tr('적이 벽 통과'), id: 'walls', right: s.enemyThroughWalls === false ? tr('끔') : tr('켬'), desc: tr('쫓아오는 적이 벽이나 소품에 끼지 않고 통과합니다') },
       { text: tr('쓰러뜨린 적 부활'), id: 'respawn', right: RESPAWN[s.respawn || 'map'], desc: tr('원작은 10초 뒤에 같은 자리에서 다시 나타납니다') },
@@ -428,6 +434,11 @@ export class MenuPart {
       { text: tr('강한 공격에 밀려남'), id: 'knock', right: s.hitKnockback === false ? tr('끔') : tr('켬'), desc: tr('보스의 돌진에 맞으면 밀려나고, 뛰어올라 내려찍는 공격에 맞으면 위로 튀어오릅니다 (멀미가 나면 끄세요)') },
       { text: tr('하늘 배경'), id: 'sky', right: s.sky === false ? tr('끔') : tr('켬'), desc: tr('야외 맵의 원작 배경 그림(하늘·바다·우주 등)을 하늘에 두릅니다 (끄면 하늘 색의 하늘)') },
       { text: tr('하늘 색'), id: 'skyColor', right: skyColorName(s.skyColor), desc: tr('원작 배경 그림이 없는 곳의 하늘 색 (원작: 검정)') },
+      { text: tr('맵 안개'), id: 'fxFog', right: s.fxFog === false ? tr('끔') : tr('켬'), desc: tr('원작 맵에 깔리는 안개·그늘·물빛을 보여 줍니다') },
+      { text: tr('날씨'), id: 'fxWeather', right: s.fxWeather === false ? tr('끔') : tr('켬'), desc: tr('원작 맵의 비·폭풍·눈이 주위에 내립니다') },
+      { text: tr('순간 노이즈 때 화면'), id: 'noiseView', right: s.noiseView === 'follow' ? tr('머리를 따라옴') : tr('멈춤 (원작)'), desc: tr('원작은 순간 노이즈 동안 화면이 그대로 멈춥니다 · 헤드셋에서 어지러우면 머리를 따라오게 바꾸세요 (게임은 어느 쪽이든 멈춥니다)') },
+      { text: tr('화면 노이즈'), id: 'fxNoise', right: s.fxNoise === false ? tr('끔') : tr('켬'), desc: tr('원작 연출의 필름 노이즈와 순간 노이즈를 눈앞에 보여 줍니다 (어지러우면 끄세요)') },
+      { text: tr('필드 몬스터 원작 그림'), id: 'fieldSprites', right: s.fieldSprites === true ? tr('켬') : tr('끔'), desc: tr('돌아다니는 몬스터가 전투가 시작되기 전에는 원작의 필드 그림으로 보입니다 (끄면 처음부터 전투 그림)') },
       { text: tr('행동 불가 상태이상'), id: 'restrain', right: s.restrainStates === true ? tr('켬') : tr('끔'), desc: tr('수면·스턴 등에 걸리면 원작처럼 그동안 움직이거나 공격할 수 없습니다 (끄면 움직일 수 있음)') },
     ];
     this.list.open(tr('전투·화면 설정'), items, {
@@ -436,6 +447,12 @@ export class MenuPart {
         if (it.id === 'swing') s.swingLevel = ((s.swingLevel ?? 2) + 1) % 4;
         if (it.id === 'weight') { s.weaponWeight = ((s.weaponWeight ?? 2) + 1) % 4; G.combat?.weaponLag.setSway(G.combat.weaponSway()); }
         if (it.id === 'fx') s.fxBrightness = cycle([0.25, 0.5, 0.75, 1], s.fxBrightness ?? 0.5);
+        if (it.id === 'bladeTrail') s.bladeTrail = s.bladeTrail === false;
+        if (it.id === 'wallSparks') s.wallSparks = s.wallSparks === false;
+        // (on or off; how loud - and what a blade dragged along a wall sounds like then)
+        if (it.id === 'wallSound') { s.wallSound = s.wallSound === 0 ? undefined : 0; wallSample(); }
+        if (it.id === 'wallVolume') { s.wallVolume = cycle(WALL_VOLUMES, s.wallVolume ?? 0.4); wallSample(); }
+        if (it.id === 'crosshair') s.crosshair = s.crosshair === false;
         if (it.id === 'anims') s.skillAnims = cycle(['all', 'skills', 'off'], s.skillAnims || 'all');
         if (it.id === 'walls') s.enemyThroughWalls = s.enemyThroughWalls === false;
         if (it.id === 'respawn') s.respawn = cycle(['map', 'slow', 'original'], s.respawn || 'map');
@@ -446,7 +463,12 @@ export class MenuPart {
         if (it.id === 'knock') s.hitKnockback = s.hitKnockback === false;
         if (it.id === 'sky') { s.sky = s.sky === false; G.sky?.refresh(); }
         if (it.id === 'skyColor') { this.showSkyColorMenu(0, i); return; }
+        if (it.id === 'fxFog') s.fxFog = s.fxFog === false;
+        if (it.id === 'fxWeather') s.fxWeather = s.fxWeather === false;
+        if (it.id === 'fxNoise') s.fxNoise = s.fxNoise === false;
+        if (it.id === 'noiseView') s.noiseView = s.noiseView === 'follow' ? undefined : 'follow';
         if (it.id === 'restrain') s.restrainStates = s.restrainStates !== true;
+        if (it.id === 'fieldSprites') s.fieldSprites = s.fieldSprites !== true;
         G.saveSettings?.();
         this.showOptionsMenu(i);
       },

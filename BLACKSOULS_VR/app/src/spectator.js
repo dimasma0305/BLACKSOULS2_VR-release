@@ -72,6 +72,7 @@ export class Spectator {
     r.toneMapping = this.main.toneMapping;
     r.toneMappingExposure = this.main.toneMappingExposure;
     r.outputColorSpace = this.main.outputColorSpace;
-    try { r.render(this.scene, this.cam); } catch (err) { console.warn('spectator render', err); this.stop(); }
+    // (through the atmosphere's drawing: bent in waves with the headset's picture while the flash of noise shows)
+    try { if (G.atmo) G.atmo.render(r, this.scene, this.cam); else r.render(this.scene, this.cam); } catch (err) { console.warn('spectator render', err); this.stop(); }
   }
 }

@@ -89,6 +89,11 @@ export class SymbolPart {
     }
   }
   controlsEvent(ev) { return this.symbols.has(ev) && this.isSymbolPage(ev); }
+  // a fight of the troop an event's list begins (its Battle Processing, by the troop's number) going on now
+  troopFightOn(list) {
+    const c = (list || []).find(x => x.code === 301 && x.parameters[0] === 0);
+    return !!c && this.battles.some(b => !b.done && b.troopId === c.parameters[1]);
+  }
   // an area's ordinary monster, roaming or not: it comes back once beaten (a page of its event turns its self switch
   // back off - the 원작 comeback of field enemies) - never a boss, whatever music it fights to (윈터벨's orcs, snow
   // tigers, invisible horses, winter knights... to 裏ボス; 리델 묘지's grave robbers to their own)
@@ -130,7 +135,42 @@ export class SymbolPart {
   }
   // the event that started a fight is replaced by the 3D enemies while it lasts; a beaten enemy's event
   // stays out of sight while its comeback is held
-  hidesEvent(ev) { return this.controlsEvent(ev) || this.eventInBattle(ev) || this.holdsPage(ev) || !!G.arena?.hides(ev) || this.sharesOpenFight(ev) || this.phantomHides(ev); }
+  // (setting 필드 몬스터 원작 그림, off by default: a roaming monster not yet in its fight drawn as its event's own picture
+  // where its body is - the body unseen; in its fight, its battle picture) - { fx, fy, dir, pattern } for sprites.js, or null
+  fieldLook(ev) {
+    if (G.settings?.fieldSprites !== true) return null;
+    const s = this.symbols.get(ev), e = s?.enemy;
+    if (!e || e.battle || s.engaged || !this.isSymbolPage(ev) || !(ev.characterName || ev.tileId > 0)) return null;
+    return { fx: e.fx, fy: e.fy, dir: e.fieldDir || ev.direction, pattern: e.fieldPattern ?? 1 };
+  }
+  hidesEvent(ev) { return (this.controlsEvent(ev) && !this.fieldLook(ev)) || this.eventInBattle(ev) || this.holdsPage(ev) || !!G.arena?.hides(ev) || this.sharesOpenFight(ev) || this.phantomHides(ev); }
+  // which way a roaming body walks and its step, from how it moved since the frame before (its event's picture drawn
+  // where it is - fieldLook, bodiesForEvents); a jump to the map's other side - a looping map - is no step
+  fieldStep(e) {
+    const mx = e.fx - (e.fieldX ?? e.fx), my = e.fy - (e.fieldY ?? e.fy), d = Math.hypot(mx, my), walks = d > 0.002 && d < 3;
+    if (walks) { e.fieldDir = Math.abs(mx) > Math.abs(my) ? (mx > 0 ? 6 : 4) : (my > 0 ? 2 : 8); e.fieldWalk = (e.fieldWalk || 0) + d; }
+    e.fieldPattern = walks ? [0, 1, 2, 1][Math.floor((e.fieldWalk || 0) * 4) % 4] : 1;
+    e.fieldX = e.fx; e.fieldY = e.fy;
+  }
+  // the roaming monsters whose bodies stand for their events now - not in a fight, the body in sight (or, setting 필드
+  // 몬스터 원작 그림, its event's picture where the body is) -, for the map in the corner (minimap.js draws the event's own
+  // picture where the body is): event -> { fx, fy, dir, pattern }. This game's own (symbols) and, where another runs the
+  // map, that one's as sent (puppets: by the event told beside them - coop 'en' sy -, a hallucination seen with another
+  // by its key, 'event:page')
+  bodiesForEvents() {
+    const out = new Map();
+    const seen = e => !!e?.mesh && !e.battle && e.state !== 'dead' && e.state !== 'dying' && (e.group.visible || !!e.fieldLook);
+    const pose = (e, ev) => ({ fx: e.fx, fy: e.fy, dir: e.fieldDir || ev.direction, pattern: e.fieldPattern ?? 1 });
+    for (const [ev, s] of this.symbols) {
+      if (!s.engaged && seen(s.enemy) && this.isSymbolPage(ev) && !G.arena?.hides(ev)) out.set(ev, pose(s.enemy, ev));
+    }
+    for (const e of this.puppets.values()) {
+      if (!seen(e)) continue;
+      const ev = G.map.events[e.netEv || (e.hallKey ? parseInt(e.hallKey, 10) : 0)];
+      if (ev && !out.has(ev)) out.set(ev, pose(e, ev));
+    }
+    return out;
+  }
   // a co-op phantom does not meet the host world's roaming monsters of its own where another runs the map (they are that
   // one's there - its puppets); on a map it leads it meets them as in its own game (ownMapMonsters) - in the developer's
   // world the same: the one running the map runs its monsters
@@ -279,14 +319,18 @@ export class SymbolPart {
     for (const [ev, s] of this.symbols) {
       const e = s.enemy;
       if (e) e.offStage = !e.battle && this.sharesOpenFight(ev);
+      // (drawn as its field picture - fieldLook: which way it walks and its step, from how its body moved)
+      if (e) { e.fieldLook = !!this.fieldLook(ev); this.fieldStep(e); }
       if (!e || e.battle || !e.mesh || G.arena?.hides(ev) || e.offStage) continue;
       const set = this.symbolSetting(ev);
-      const dist = Math.hypot(e.fx - pc.fx, e.fy - pc.fy);
-      const range = (G.input.running() && this.canRun() ? set.dashRange : set.range) * 1.3 + 0.5;
+      // (as the original's symbol script - reaction?: the steps between them on the grid, across plus down, within its
+      // reaction distance - its dash distance while the player dashes and moves; GitHub issue 9)
+      const steps = Math.abs(Math.round(G.map.nearX(e.fx, pc.fx)) - Math.round(pc.fx)) + Math.abs(Math.round(G.map.nearY(e.fy, pc.fy)) - Math.round(pc.fy));
+      const reach = G.input.running() && this.canRun() && (G.player?.velocity?.length() || 0) > 0.01 ? set.dashRange : set.range;
       // (stealthed - 안 보이는 후추, 보이지 않는 몸 - the map's monsters do not notice the player; a boss still does)
       const hidden = G.state.system.stealthSteps > 0 && !this.symbolIsBoss(s);
       const down = this.spectating || !!G.coop?.respawning;      // (co-op: watching a fight fallen, or on its way back)
-      if (!s.engaged && !hidden && !down && dist < range && lineOfSight(e.fx, e.fy, pc.fx, pc.fy) && !G.map.interpreter.running() && !this.waitsForOpenFight(ev)) {
+      if (!s.engaged && !hidden && !down && steps <= reach && lineOfSight(e.fx, e.fy, pc.fx, pc.fy) && !G.map.interpreter.running() && !this.waitsForOpenFight(ev)) {
         if (this.leadBoss(s)) { G.coop.askBossStart([ev], 'touch'); continue; }
         this.engage(ev);
         e.alertTime = 0.5;
@@ -297,8 +341,8 @@ export class SymbolPart {
         }
         continue;
       }
-      // idle wander around home
-      if (set.idleMode === 0) {
+      // idle wander around home (as the original moves it: only near the screen, unless the game's script lets it anywhere)
+      if (set.idleMode === 0 && (ev.uninhibited || ev.nearTheScreen?.() !== false)) {
         if (!s.wander || s.wander.t <= 0) {
           const a = Math.random() * Math.PI * 2, r = Math.random() * 2.2;
           s.wander = { x: s.homeX + Math.cos(a) * r, y: s.homeY + Math.sin(a) * r, t: 2 + Math.random() * 3 };

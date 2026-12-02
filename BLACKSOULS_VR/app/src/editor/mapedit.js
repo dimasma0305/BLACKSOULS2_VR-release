@@ -588,8 +588,8 @@ function renderSel() {
 $('frameSel').onclick = () => frameSel();
 $('clearSel').onclick = () => setSels([]);
 
-// the maps as RPG Maker VX Ace's map tree (MapInfos: each under its parent, in the tree's own order - the user's wish: the list
-// was flat, each with its path): a parent folded or unfolded by its triangle - at first as the original's editor left it
+// the maps as RPG Maker VX Ace's map tree (MapInfos: each under its parent, in the tree's own order - the list
+// was flat before, each with its path): a parent folded or unfolded by its triangle - at first as the original's editor left it
 // (expanded), then as the player left it here (kept in this browser); a map opened is unfolded down to. A search shows every
 // map it finds, with its path, instead
 const TREE = { kids: new Map(), open: new Set() };

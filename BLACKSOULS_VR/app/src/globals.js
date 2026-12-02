@@ -25,6 +25,14 @@ export const G = {
     breakRule: 'original',   // Break: 'original' (the enemy's rate; most open up only while charging / guarding) | 'easy'
     hitFlash: true,          // being hit: the edges of the view flush red
     hitShake: true,          // being hit: the view is knocked a little (it can make some people sick in a headset)
+    // crosshair: false - (PC) no cross in the middle of the view while a weapon that shoots is held - a gun, a bow, 메리의 지팡이 (combat/gear.js updateCrosshair)
+    // (bladefx.js: on unless turned off) bladeTrail: the afterimage a cutting blade leaves; wallSparks: sparks where it meets a wall or the ground
+    // wallSound: 0 - no sound at the sprays of sparks off a wall (anything else: bladefx.js WALL_SOUND is heard at every one);
+    // wallVolume: how loud, of that sound's own volume (0.2 .. 1; not set: 0.4)
+    // (the original's screen effects - atmosphere.js: on unless turned off) fxFog: the maps' fog pictures (not the 'darkness'
+    // ones: those shade the original's screen rim only) and the drifting mist; fxWeather: rain, storm, snow; fxNoise: the film noise and the flash of noise.
+    // noiseView: 'follow' - a headset's view goes on following the head while the flash of noise holds the game still
+    // (not set: the picture stands still with it, as the original's screen)
   },
   frame: 0,          // logic frame counter (60 Hz)
   time: 0,           // seconds since start

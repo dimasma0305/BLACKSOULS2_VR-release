@@ -15,6 +15,7 @@ import { Input } from './input.js';
 import { UI, loadUiAssets, FONT } from './ui.js';
 import { AudioManager } from './audio.js';
 import { ScreenFx } from './screen.js';
+import { Atmosphere } from './atmosphere.js';
 import { CombatSystem } from './combat.js';
 import { BossArena } from './arena.js';
 import { Theater } from './theater.js';
@@ -23,7 +24,7 @@ import { CharacterSprite, layoutTilePictures } from './sprites.js';
 import { Poke } from './poke.js';
 import { Sky } from './sky.js';
 import { BalloonIcon } from './balloons.js';
-import { loadScriptData } from './scriptdata.js';
+import { loadScriptData, mapTone } from './scriptdata.js';
 import { loadGameFonts } from './fonts.js';
 import { buildMapView } from './mapbuild.js';
 import { clearEdgeCache } from './collision.js';
@@ -56,7 +57,7 @@ renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
 document.getElementById('app').appendChild(renderer.domElement);
 
-// how far the view reaches: the camera's far plane. The distance fog lies only at its end (the user's wish, 2026-11-11:
+// how far the view reaches: the camera's far plane. The distance fog lies only at its end (since 2026-11-11:
 // the close fog before - 9-36 m indoors, 16-70 m outdoors - felt stuffy): a map clear all through, and what lies further
 // off fades into the sky's colour (sky.js) instead of being cut off where the camera stops
 const VIEW_FAR = 300, FOG_FROM = 200;
@@ -130,6 +131,7 @@ G.input = new Input(renderer, renderer.domElement);
 G.input.setupXR(scene, rig);
 G.audio = new AudioManager();
 G.screen = new ScreenFx(camera);
+G.atmo = new Atmosphere(scene, camera);  // (the original's fog pictures, mist, weather and noise - atmosphere.js)
 G.ui = new UI(scene, camera, rig);
 G.pictures = new PictureLayer(G.ui, camera);
 G.player = new Player(rig, camera);
@@ -221,10 +223,6 @@ function clearMapView() {
   view.sprites = [];
   G.poke?.reset();
 }
-function toneFromNote(note) {
-  const m = /<色調\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)(?:,\s*(-?\d+))?>/.exec(note || '');
-  return m ? { red: +m[1], green: +m[2], blue: +m[3], gray: +(m[4] || 0) } : null;
-}
 // seeds: where the player arrives (the cells walkable from there decide which wall tops are solid);
 // rebuild: the same map again, the old view kept until the new one is ready (and dropped if a transfer
 // came first); open: cells to build as open floor (the dark a boss fight opened - arena.js)
@@ -276,11 +274,12 @@ async function presentMap(seeds = [], rebuild = false, open = null) {
   view.mapInfo = mapInfo;
   for (const ev of G.map.eventList) view.sprites.push(new CharacterSprite(ev, scene, mapInfo));
   // lighting / atmosphere per map
-  const tone = toneFromNote(G.map.map.note);
-  const dark = tone ? Math.max(0, -(tone.red + tone.green + tone.blue) / 3) : 0;
-  hemi.intensity = THREE.MathUtils.clamp(1.35 - dark / 120, 0.55, 1.35);
+  // the map's own tone as the game's script sets it as a map is entered (scriptdata.js mapTone - 루트위지 시가지's dusk, 이름
+  // 없는 숲's grey: GitHub issue 9 - the light no longer dimmed for it besides: the tone darkens the view, as the original's)
+  hemi.intensity = 1.35;
   G.sky.setMap(G.map.map);                 // (its background picture round the sky - sky.js)
-  if (!rebuild) G.screen.startTone({ red: 0, green: 0, blue: 0, gray: 0 }, 0);
+  if (!rebuild) G.screen.startTone(mapTone(G.map.map.note) || { red: 0, green: 0, blue: 0, gray: 0 }, 0);
+  if (!rebuild) G.atmo.enterMap(G.map.map, G.map.mapId);      // (and its weather and its fog picture - atmosphere.js)
 }
 
 // the view again with the dark round a boss fight opened up (or closed again: null) - arena.js
@@ -613,7 +612,7 @@ async function showTitle() {
   const vrSlots = await listVrSaves();
   const auto = vrSlots.find(s => s.slot === 0);
   const items = [];
-  // (the user's order: this game's own saves, a community server's, the original's - in, then out -, a new game)
+  // (in this order: this game's own saves, a community server's, the original's - in, then out -, a new game)
   if (auto) items.push({ text: tr('이어하기 (VR 오토세이브)'), id: 'continue', desc: `${auto.meta.map || ''}  ${metaDate(auto.meta)}` });
   items.push({ text: tr('VR 세이브 불러오기'), id: 'vr', enabled: vrSlots.some(s => s.slot > 0) });
   // (a community-server save played on here, in the game itself - saved as its own saves from then on)
@@ -821,7 +820,7 @@ function updateLoopView(head) {
 function frameBody() {
   if (renderer.xr.isPresenting) { const rt = renderer.getRenderTarget(); if (rt?.isXRRenderTarget) xrTarget = rt; }
   const dt = Math.min(clock.getDelta(), 0.1);
-  G.time += dt;
+  if (!G.atmo.holding()) G.time += dt;          // (the flash of noise: the original's game stands still for its frames - atmosphere.js)
   G.input.update();
   for (const w of frameWaiters.splice(0)) { if (--w.n <= 0) w.r(); else frameWaiters.push(w); }
 
@@ -858,16 +857,22 @@ function frameBody() {
       if (!away) acc += dt;
       let steps = 0;
       while (acc >= STEP && steps < 4) {
-        for (const ev of m.eventList) { ev.prevRealX = ev.realX; ev.prevRealY = ev.realY; }
-        m.update();
-        G.combat.updateLogic();
-        G.screen.updateLogic();
-        G.frame++;
+        // (the flash of noise: the original's game stands still while it lasts - only its frames are counted)
+        if (G.atmo.holding()) G.atmo.tickHold();
+        else {
+          for (const ev of m.eventList) { ev.prevRealX = ev.realX; ev.prevRealY = ev.realY; }
+          m.update();
+          G.combat.updateLogic();
+          G.screen.updateLogic();
+          G.atmo.updateLogic();
+          G.frame++;
+        }
         G.state.system.playFrames++;
         acc -= STEP; steps++;
       }
       if (steps === 4) acc = 0;
-      if (!away) {
+      const held = G.atmo.holding();          // (nobody moves, nothing is struck: the player neither)
+      if (!away && !held) {
         G.player.update(dt);
         checkReach();
         G.combat.update(dt);
@@ -886,7 +891,7 @@ function frameBody() {
       G.sky.update();
       updatePlayerBalloon(head);
       G.chat.update(head);                   // (my own chat line over my head)
-      markers.update(dt, head);
+      markers.update(held ? 0 : dt, head);
       view.mesh?.update(G.time);             // (gone when this frame took the player into the world: built again next)
       torch.position.set(head.x, head.y + 0.2, head.z);
       G.coop.update(dt, head);               // (last: a visit that ends here sends the player elsewhere at once)
@@ -897,12 +902,13 @@ function frameBody() {
     G.screen.apply();
     G.ui.update(dt);
   }
+  G.atmo.frame(dt, mode === 'game' && !!G.map?.grid && !!view.mesh);
   G.minimap.update(dt, mode === 'game' && !!view.mesh);
   G.voice.update();
   G.audio.updateListener(camera);
   G.input.endFrame();
   G.screen.beginShake(G.three?.rig, dt);
-  renderer.render(scene, camera);
+  G.atmo.render(renderer, scene, camera);        // (as ever; bent in waves while the flash of noise shows - atmosphere.js)
   spectator.render();
   G.screen.endShake(G.three?.rig);
 }
