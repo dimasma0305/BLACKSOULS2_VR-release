@@ -8,8 +8,9 @@
 
 const HUB_PROTO = 1;
 // the co-op server this game goes with (coop_server.py SERVER_VERSION): an older one lacks the newer rules and defaults -
-// the co-op menu says so (Coop.serverOld)
-export const SERVER_VERSION = 4;
+// the co-op menu says so (Coop.serverOld). (5: it says how many are on it before the PIN - probeServer -, lets nobody
+// in without a name nor two players under one name, and keeps their names - keepsNames, rename)
+export const SERVER_VERSION = 5;
 // HubLink: the co-op server lets in only those who know its PIN - proved, not sent: the server gives a one-time
 // challenge and gets back its HMAC with the PIN - tells who is there (and who is the host), and passes each message
 // on to one player or to all. A host on the server's own PC needs no PIN.
@@ -17,7 +18,7 @@ export const SERVER_VERSION = 4;
 // tags it makes of their keys (the key itself goes no further) - what the host sends one away or bans one by.
 export class HubLink {
   constructor(url, { role, pin = '', key = '', name = '', bans = null }) {
-    this.onmessage = null; this.onclose = null; this.onpeer = null; this.onrules = null;
+    this.onmessage = null; this.onclose = null; this.onpeer = null; this.onrules = null; this.onname = null;
     this.role = role; this.open = false; this.ended = false; this.id = null; this.hostId = null; this.rules = null; this.pin = null;
     this.key = key; this.name = name; this.bans = bans; this.tag = '';
     this.info = new Map();       // the others: id -> { name, tag } as the server tells them
@@ -43,6 +44,7 @@ export class HubLink {
       this.pin = typeof m.pin === 'string' && /^\d{4,12}$/.test(m.pin) ? m.pin : null;   // (told to the host only)
       this.tag = isTag(m.tag) ? m.tag : '';
       for (const p of m.peers.slice(0, 16)) this.peer(p, true);
+      if (this.renamed) { this.renamed = false; this.rename(this.name); }     // (its name changed as it was coming in)
       if (this.role === 'host' && this.bans) this.setBans(this.bans);     // (this host's list of the banned)
     } else if (m.t === 'rules' && this.open) {
       // (the host changed them in its co-op menu)
@@ -51,7 +53,8 @@ export class HubLink {
     } else if (m.t === 'pin' && this.open && this.role === 'host' && typeof m.pin === 'string' && /^\d{4,12}$/.test(m.pin)) {
       this.pin = m.pin;                          // (this host changed it: the server took it)
       this.onrules?.(this.rules);
-    } else if (m.t === 'peer' && this.open) this.peer(m, m.on === true);
+    } else if (m.t === 'name' && this.open) this.onname?.(m.ok === 1, cleanName(m.name));      // (its answer to rename)
+    else if (m.t === 'peer' && this.open) this.peer(m, m.on === true);
     else if (m.t === 'msg' && this.open && typeof m.from === 'string' && typeof m.data === 'string') this.onmessage?.(m.data, m.from);
     else if (m.t === 'deny') this.close(`denied ${typeof m.why === 'string' ? m.why.slice(0, 20) : ''}`.trim());
   }
@@ -65,6 +68,10 @@ export class HubLink {
   send(text, to = null) {
     if (this.open && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'msg', to, data: text }));
   }
+  // the names the server tells are its players' names (version 5 on): it lets no two in under one name, and one changed
+  // here goes through it (rename) - an older server only passes on what each one said as it came
+  get keepsNames() { return this.serverVersion >= 5; }
+  rename(name) { return renameOn(this, name); }
   // (host) new rules for this server's worlds: the server takes them and tells everyone (here at once as well)
   setRules(rules) {
     if (this.role !== 'host' || !this.open || !this.ruled || this.ws.readyState !== 1) return false;
@@ -107,10 +114,14 @@ export class HubLink {
 // ('vote', 'voteno', 'voted', 'cycle'), its rules ('rules') and whether this player proved its admin PIN ('admin').
 // tell() sends what it takes itself ('at', 'wf', 'seed', 'lock', 'unlock', 'vote', 'ballot', 'admin', 'rules')
 export const WORLD_VERSION = 2;          // (world_server.py WORLD_VERSION - 2: the rules, the admin)
+// (world_server.py SERVER_BUILD, which it says with its challenge and its 'ready' - sb. Unlike the version above, a game
+// of another build comes in all the same; an older server - it says none - the co-op menu names as one to replace.
+// 1: how many are on it told before the PIN, nobody without a name, no two players of one name, their names kept)
+export const WORLD_BUILD = 1;
 const WORLD_MSGS = new Set(['wf', 'world', 'lead', 'roster', 'lockok', 'lockno', 'seeded', 'vote', 'voteno', 'voted', 'cycle', 'rules', 'admin']);
 export class WorldLink {
   constructor(url, { pin = '', key = '', name = '', fp = '' }) {
-    this.onmessage = null; this.onclose = null; this.onpeer = null; this.onworld = null; this.onrules = null;
+    this.onmessage = null; this.onclose = null; this.onpeer = null; this.onworld = null; this.onrules = null; this.onname = null;
     this.role = 'world'; this.open = false; this.ended = false; this.id = null; this.hostId = null; this.tag = '';
     this.key = key; this.name = name; this.fp = fp; this.max = 16;
     this.info = new Map();       // the others: id -> { name, tag } as the server tells them
@@ -134,13 +145,16 @@ export class WorldLink {
       this.open = true;
       this.tag = isTag(m.tag) ? m.tag : '';
       this.serverVersion = Number.isInteger(m.sv) ? m.sv : 0;
+      this.serverBuild = Number.isInteger(m.sb) ? m.sb : 0;          // (an older server says none)
       this.max = Number.isInteger(m.max) && m.max >= 2 && m.max <= 16 ? m.max : 16;
       // (how the admin key is made from the admin PIN: the server's salt, its rounds)
       this.adminSalt = typeof m.as === 'string' && /^[0-9a-f]{32}$/.test(m.as) ? m.as : '';
       this.adminRounds = Number.isInteger(m.ar) && m.ar >= 10000 && m.ar <= 2000000 ? m.ar : 0;
       for (const p of (Array.isArray(m.peers) ? m.peers : []).slice(0, 32)) this.peer(p, true);
+      if (this.renamed) { this.renamed = false; this.rename(this.name); }     // (its name changed as it was coming in)
       this.onworld?.({ t: 'ready', world: m.world ?? null, roster: m.roster, leads: m.leads, rules: m.rules });
-    } else if (m.t === 'peer' && this.open) this.peer(m, m.on === true);
+    } else if (m.t === 'name' && this.open) this.onname?.(m.ok === 1, cleanName(m.name));      // (its answer to rename)
+    else if (m.t === 'peer' && this.open) this.peer(m, m.on === true);
     else if (m.t === 'msg' && this.open && typeof m.from === 'string' && typeof m.data === 'string') this.onmessage?.(m.data, m.from);
     else if (m.t === 'deny') this.close(`denied ${typeof m.why === 'string' ? m.why.slice(0, 20) : ''}`.trim());
     else if (this.open && WORLD_MSGS.has(m.t)) this.onworld?.(m);
@@ -151,6 +165,9 @@ export class WorldLink {
     else this.info.delete(p.id);
     this.onpeer?.(p.id, 'world', on);
   }
+  // (as a co-op server's - HubLink: from build 1 the names the server tells are its players' names)
+  get keepsNames() { return this.serverBuild >= 1; }
+  rename(name) { return renameOn(this, name); }
   // scoped: to those on this player's map only (what only they could see - its pose, its look, its shots)
   send(text, to = null, fast = false, scoped = false) {
     if (this.open && this.ws.readyState === 1) this.ws.send(JSON.stringify(scoped && to === null ? { t: 'msg', to, data: text, m: 1 } : { t: 'msg', to, data: text }));
@@ -183,14 +200,66 @@ export class WorldLink {
     this.onclose?.(why);
   }
 }
-// a player's tag (12 hex digits), and its name as it is shown: English letters, digits, space, - and _ (the
-// keyboard types no others), 16 at most
+// a player's tag (12 hex digits), and its name as it is shown: English letters, digits, space, - and _ (the keyboard
+// types no others), 16 at most - no space before or after it (nor after the cut to its length), runs of spaces one
+// space; one with no letter or digit in it (signs and spaces only) is no name ('' - coop_server.py clean_name)
 export const isTag = s => typeof s === 'string' && /^[0-9a-f]{12}$/.test(s);
 export const NAME_LEN = 16;
 export const NAME_CHAR = /^[A-Za-z0-9 _-]$/;
 export function cleanName(s) {
+  const name = typedName(s);
+  return /[A-Za-z0-9]/.test(name) ? name : '';
+}
+// (what the name keyboard gives when done - the hero's own name too, Name Input 303, which may be anything it types: a
+// player's name is that with a letter or digit in it - cleanName)
+export function typedName(s) {
   if (typeof s !== 'string') return '';
   return [...s].filter(c => NAME_CHAR.test(c)).join('').replace(/ {2,}/g, ' ').trim().slice(0, NAME_LEN).trim();
+}
+// what makes two names one name on a server: their letters and digits alone - capitals, spaces, - and _ aside (Alice,
+// alice, A l i c e, Alice_ and A-lice are one name: nobody passes for another by a sign - coop_server.py name_key; the
+// server lets no two players in under one name)
+export const nameKey = s => cleanName(s).replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+// (HubLink / WorldLink rename) this player's name, changed while on the server: the server takes it unless another there
+// goes by it, and answers (onname: ok, and the name it has for this player now); the others hear it from the server.
+// Not said to an older server - it closes on a message it does not know
+function renameOn(link, name) {
+  if (link.ended || !link.ws) return false;
+  link.name = name;
+  if (!link.open) { link.renamed = true; return false; }            // (not in yet: said as it comes in)
+  if (!link.keepsNames || link.ws.readyState !== 1) return false;
+  link.ws.send(JSON.stringify({ t: 'name', name }));
+  return true;
+}
+// Is that server up, and how many are on it: what the co-op menu's server lists show beside each server's name before
+// anyone goes in. The servers say it with the challenge they open with (coop_server.py from version 5, world_server.py
+// from build 1: n on it now, max at most) - before any PIN. This only listens: nothing is sent (no name, no key, no
+// proof - no try at the PIN is made, so nothing is counted against this address), and the connection is closed as soon
+// as the answer is heard. Resolves to { on: true, n, max }; { on: true } for an older server (it answers, with no
+// numbers); { on: false } when nothing answered within wait ms
+export function probeServer(url, wait = 3000) {
+  return new Promise(resolve => {
+    let ws = null, done = false;
+    const end = st => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (ws) { ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(); } catch { /* */ } }
+      resolve(st);
+    };
+    const timer = setTimeout(() => end({ on: false }), wait);
+    try { ws = new WebSocket(url); } catch { end({ on: false }); return; }
+    ws.onmessage = e => {
+      let m = null;
+      try { m = typeof e.data === 'string' && e.data.length <= 4096 ? JSON.parse(e.data) : null; } catch { /* */ }
+      // (what a co-op or community server says first: its challenge - an older one, to an address it shut out, 'deny')
+      if (!m || typeof m !== 'object' || (m.t !== 'challenge' && m.t !== 'deny')) { end({ on: false }); return; }
+      const counted = m.t === 'challenge' && Number.isInteger(m.n) && Number.isInteger(m.max) && m.max >= 1 && m.max <= 64 && m.n >= 0 && m.n <= 64;
+      end(counted ? { on: true, n: m.n, max: m.max } : { on: true });
+    };
+    ws.onclose = () => end({ on: false });
+    ws.onerror = () => end({ on: false });
+  });
 }
 // the rules of a server's worlds (coop_server.json, or as its host set them), taken as far as they make sense
 export function takeRules(r) {

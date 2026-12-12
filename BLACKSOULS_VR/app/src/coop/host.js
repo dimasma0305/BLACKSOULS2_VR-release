@@ -230,10 +230,13 @@ export class HostPart {
   // is for the players in its fight (bossScale; else 1), its place in its troop (-1: none) - a play draws some by it].
   // Beside them (bb): the battle back each one with no battle picture of its own is drawn as - [id, name]; and (sy) the
   // event each roaming one not yet in its fight stands for - [id, event] -, for the guests' map in the corner (minimap.js;
-  // a copy of the game from before 2026-12-02 does not read it)
+  // a copy of the game from before 2026-12-02 does not read it). And (rs) the rooms of a stage play this player runs here,
+  // and the one lying now - theater.js netSets: every player on the map stands on the same ground; and (th) how that play's
+  // stage is dressed now - its curtain, its scenery (theater.js netStaging): everyone on the map sees it so
   sendEnemies() {
     if (!this.ready()) return;
-    const m = G.map.mapId, list = [], fights = [], backs = [], roam = [];
+    const m = G.map.mapId, list = [], fights = [], backs = [], roam = [], rs = G.theater?.netSets?.() || null, th = G.theater?.netStaging?.() || null;
+    const rsKey = (rs ? JSON.stringify(rs) : '') + (th ? JSON.stringify(th) : '');
     const syms = new Map([...G.combat.symbols.values()].filter(s => s.enemy).map(s => [s.enemy, s]));
     for (const e of G.combat.netEnemies()) {
       const sym = e.battle ? null : syms.get(e);
@@ -247,10 +250,10 @@ export class HostPart {
       if (p.pose?.m !== m) continue;
       // (out of its boss fight: never in it, or watching it fallen)
       const mine = list.map((n, i) => (fights[i] && (!fights[i].coopIn.has(p.id) || fights[i].coopDead?.has(p.id)) ? n.map((v, k) => (k === 9 ? v | 128 : v)) : n));
-      const key = JSON.stringify(mine);
+      const key = JSON.stringify(mine) + rsKey;
       if (key === p.enKey && !mine.length) continue;          // (nothing there, as last told)
       p.enKey = key;
-      this.send({ t: 'en', m, e: mine, ...(backs.length ? { bb: backs } : {}), ...(roam.length ? { sy: roam } : {}) }, p.id);
+      this.send({ t: 'en', m, e: mine, ...(backs.length ? { bb: backs } : {}), ...(roam.length ? { sy: roam } : {}), ...(rs ? { rs } : {}), ...(th ? { th } : {}) }, p.id);
     }
   }
   enemyEntry(e, sym = null) {
@@ -275,6 +278,36 @@ export class HostPart {
     }
     return out;
   }
+  // the rooms of a stage play told beside the enemies (rs - theater.js netSets), checked field by field: { p, s } - or
+  // null (none told, or not as it should be: no rooms). Only maps that are such rooms
+  setsFrom(rs) {
+    const th = G.theater;
+    if (!rs || typeof rs !== 'object' || !th?.isSetMap || !isList(rs.p, 8) || !rs.p.length || !rs.p.every(x => isInt(x, 1, 9999) && th.isSetMap(x))) return null;
+    const s = rs.s;
+    // (a ninth: the quarter turns it lies by - none told: none, as before 2026-12-12)
+    if (s !== null && !(Array.isArray(s) && (s.length === 8 || (s.length === 9 && isInt(s[8], 0, 3))) && rs.p.includes(s[0]) && isInt(s[1], -999, 999) && isInt(s[2], -999, 999) && isNum(s[3], 100)
+      && isNum(s[4], 1e4) && isNum(s[5], 1e4) && (s[6] === 1 || s[6] === -1) && isInt(s[7], 0, 1e9))) return null;
+    return { p: rs.p.slice(), s: s ? s.slice() : null };
+  }
+  // how a stage play's stage is dressed, told beside the enemies (th - theater.js netStaging), checked field by field:
+  // { g, c, b } - or null (none told, or not as it should be: nothing shown). The stage inside this map; the curtain's
+  // picture one of the play's curtain pictures, the scenery a battle back the game's own events set (coopguard.js)
+  stagingFrom(th) {
+    const g = G.map?.grid, T = G.theater;
+    if (!th || typeof th !== 'object' || !g || !T?.curtainOk) return null;
+    const s = th.g;
+    if (!Array.isArray(s) || s.length !== 5 || !isInt(s[0], 0, g.w - 1) || !isInt(s[1], s[0], g.w - 1) || !isInt(s[2], 0, g.h - 1) || !isInt(s[3], s[2], g.h - 1)
+      || !['n', 's', 'w', 'e'].includes(s[4])) return null;
+    if (typeof th.c !== 'string' || th.c.length > 8 || (th.c && !T.curtainOk(th.c))) return null;
+    if (typeof th.b !== 'string' || th.b.length > 80 || (th.b && !battleBackOk(th.b))) return null;
+    return { g: s.slice(), c: th.c, b: th.b };
+  }
+  // every other player on this map can stand in a stage play's rooms (each says so in its look - rs; a copy of the game
+  // from before 2026-12-11 says nothing): only then are they laid (theater.js setsOn)
+  allTakeSets() { const m = G.map?.mapId; return [...this.peers.values()].every(p => p.pose?.m !== m || p.takesSets === true); }
+  // ... and in a room laid turned (its look's rt; a copy from before 2026-12-12 says nothing: with one here the rooms
+  // are laid as they were until then, to the map's north - theater.js roomTurn)
+  allTakeTurns() { const m = G.map?.mapId; return [...this.peers.values()].every(p => p.pose?.m !== m || p.takesTurns === true); }
   // an enemy as sent (enemyEntry): its fields checked - or null
   enemyFrom(n) {
     const [id, enemyId, fx, fy, lift, hover, hp, mhp, st, flags, grog, states, aim, k, mi] = Array.isArray(n) ? n : [];

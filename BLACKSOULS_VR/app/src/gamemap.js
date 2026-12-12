@@ -210,6 +210,8 @@ export class GameMap {
   }
   // tile passability for a character, including region rules
   passableFor(ch, x, y, d) {
+    const set = G.terrain?.setAt(x, y);          // (a stage set lying there: its ground - stageset.js)
+    if (set) return set.passable(x, y, d);
     const g = this.grid;
     const r = g.region(x, y);
     if (ch.isPlayer) {
@@ -219,7 +221,11 @@ export class GameMap {
     return g.passable(x, y, d, this.tilesAt(x, y));
   }
   // can one stand on this cell (the dark or a way a boss arena opened counts, what it shut does not - arena.js)
-  walkable(x, y) { return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y)) && !G.arena?.shuts?.(x, y); }
+  walkable(x, y) {
+    const set = G.terrain?.setAt(x, y);          // (a stage set lying there: its floor)
+    if (set) return set.walkable(x, y);
+    return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y)) && !G.arena?.shuts?.(x, y);
+  }
   // used by the free-moving player collision: can the player cross from (x,y) in direction d?
   playerEdgePassable(x, y, d) {
     const dx = d === 4 ? -1 : d === 6 ? 1 : 0, dy = d === 8 ? -1 : d === 2 ? 1 : 0;
@@ -227,6 +233,9 @@ export class GameMap {
     const x2 = this.wrapX(x + dx), y2 = this.wrapY(y + dy);
     const g = this.grid;
     if (!g.valid(x2, y2)) return false;
+    // (a stage set on either side - stageset.js: its own edges on its side; the map's side, a cell one can stand on)
+    const sa = G.terrain?.setAt(x, y), sb = G.terrain?.setAt(x2, y2);
+    if (sa || sb) return (sa ? sa.passable(x, y, d) : G.terrain.standable(x, y)) && (sb ? sb.passable(x2, y2, 10 - d) : G.terrain.standable(x2, y2));
     if (this.blockedCells?.has(x2 + y2 * g.w)) return false;
     if (G.arena?.blocksCell(x2, y2)) return false;      // a way out walled with fog during a boss fight
     if (G.arena?.shuts?.(x2, y2)) return false;         // (beyond the ways a boss fight opened: a solid block - arena.js)

@@ -2,7 +2,7 @@
 // striking, being knocked back, standing in the player's way.
 import * as THREE from 'three';
 import { BALLOON_SIZE, BalloonIcon } from '../balloons.js';
-import { lineOfSight, nextStep, resolveCircle } from '../collision.js';
+import { lineOfSight, resolveCircle } from '../collision.js';
 import * as J from '../skilljudge.js';
 import { $data } from '../data.js';
 import { G } from '../globals.js';
@@ -25,8 +25,9 @@ export class EnemyPart {
       // air and a charge carry it on their own meanwhile)
       if (e.puppet) {
         if (!this.puppetMoves(e)) {
-          const dx = e.netX - e.fx, dy = e.netY - e.fy;
-          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { e.fx = e.netX; e.fy = e.netY; }
+          // (on a map that goes round - or the theatre under a room that does, stageset.js: toward its nearest copy)
+          const dx = G.map.nearX(e.netX, e.fx) - e.fx, dy = G.map.nearY(e.netY, e.fy) - e.fy;
+          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { e.fx += dx; e.fy += dy; }
           else { const k = 1 - Math.exp(-dt * 14); e.fx += dx * k; e.fy += dy * k; }
         }
         if (!e.battle) this.fieldStep(e);              // (roaming: which way it walks, for the map in the corner)
@@ -314,15 +315,8 @@ export class EnemyPart {
         // move: keep some distance for ranged attackers (one that holds its place - a stage machine hanging over
         // the stage, a prison floating in it - stays where the play put it)
         const keep = this.preferredRange(e);
-        if (!e.stationary && (distM > reach - 0.2 || (keep && distM > keep))) {
-          e.pathTimer -= dt;
-          let tx = pc.fx, ty = pc.fy;
-          if (!this.throughWalls() && !lineOfSight(e.fx, e.fy, pc.fx, pc.fy)) {
-            if (e.pathTimer <= 0 || !e.path) { e.path = nextStep(e.fx, e.fy, pc.fx, pc.fy, 30); e.pathTimer = 0.4; }
-            if (e.path) { tx = e.path.x; ty = e.path.y; }
-          } else e.path = null;
-          this.moveEnemyToward(e, tx, ty, speed * dt / T);
-        }
+        // (straight at the player, through walls and props - symbols.js moveEnemyToward)
+        if (!e.stationary && (distM > reach - 0.2 || (keep && distM > keep))) this.moveEnemyToward(e, pc.fx, pc.fy, speed * dt / T);
         break;
       }
       case 'windup': {

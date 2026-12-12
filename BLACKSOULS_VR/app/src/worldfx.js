@@ -28,6 +28,12 @@ export const FX = {
   // xy: 1 / the sheets' size (m); z: 1 / the distance (m) from which the mist is as thick as it gets
   bsVeilScale: { value: new THREE.Vector3(1, 1, 0.25) },
   bsVeilMap: { value: blank },
+  // a stage set spreading over the map in a circle (theater.js - 그랑・기뇰's acts): xy the circle's middle on the floor
+  // (world x, z), z its radius (m); w 0: no set - 1: the set inside the circle, the map outside - -1: the other way
+  // round (the map coming back from the middle). Of the two sides (worldSide) each is drawn only where it is
+  bsRing: { value: new THREE.Vector4(0, 0, 0, 0) },
+  // the set is cut off where the map it lies over ends (world x0, z0, x1, z1)
+  bsRingBox: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) },
 };
 export const BLANK_TEXTURE = blank;
 
@@ -53,6 +59,8 @@ C.fog_pars_fragment += `
 	uniform vec4 bsVeilUv[ 3 ];
 	uniform vec3 bsVeilScale;
 	uniform sampler2D bsVeilMap;
+	uniform vec4 bsRing;
+	uniform vec4 bsRingBox;
 #endif
 `;
 C.fog_fragment += `
@@ -72,24 +80,59 @@ C.fog_fragment += `
 		for ( int i = 0; i < 3; i ++ ) bsKeep *= 1.0 - texture2D( bsVeilMap, bsFloor * bsVeilScale.xy + bsVeilUv[ i ].xy ).a * bsVeilUv[ i ].z;
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, bsVeil.rgb, ( 1.0 - bsKeep ) * bsVeil.w * min( 1.0, length( vBsView ) * bsVeilScale.z ) );
 	}
+	// A stage set's circle (bsRing): each side drawn only on its own side of it - nothing else marks its edge (a line of
+	// light ran along it at first, my own addition: the user found it ugly, 2026-12-11). Last of all: no picture is read after the
+	// pixel is given up. (A material's shader takes as long to compile with these lines as without - 20-75 ms in the
+	// test browser, 2026-12-11)
+	#if defined( BS_SIDE_MAP ) || defined( BS_SIDE_SET )
+	{
+		// (how far past the circle's edge on the side that is not this one's: above 0 - not drawn)
+		float bsOut = ( distance( bsAt.xz, bsRing.xy ) - bsRing.z ) * bsRing.w;
+		#ifdef BS_SIDE_SET
+		float bsCut = max( bsOut, max( max( bsRingBox.x - bsAt.x, bsAt.x - bsRingBox.z ), max( bsRingBox.y - bsAt.z, bsAt.z - bsRingBox.w ) ) );
+		#else
+		float bsCut = - bsOut * abs( bsRing.w ) - ( 1.0 - abs( bsRing.w ) );
+		#endif
+		if ( bsCut > 0.0 ) discard;
+	}
+	#endif
 #endif
 `;
 
 // this material is of the world the original draws under its fog sheets (its own changes to the shader, if it makes any,
 // stay: set them before this)
-const TAKES = Symbol('worldFx');
-export function worldFx(mat) {
+// side 'map': it is of the map itself (its ground and walls, the events standing on it) - where a stage set spreads over
+// the map (bsRing) it is drawn only on the map's side of the circle; what moves over either (monsters, companions, the
+// sky) has no side and is drawn wherever it is
+const TAKES = Symbol('worldFx'), SIDE = Symbol('worldSide');
+const SIDES = { map: 'BS_SIDE_MAP', set: 'BS_SIDE_SET' };
+export function worldFx(mat, side = null) {
   if (!mat || mat[TAKES]) return mat;
   mat[TAKES] = true;
   const has = k => Object.prototype.hasOwnProperty.call(mat, k);
   const own = has('onBeforeCompile') ? mat.onBeforeCompile : null;
   const key = has('customProgramCacheKey') ? String(mat.customProgramCacheKey()) : own ? own.toString() : '';
   mat.defines = { ...(mat.defines || {}), BS_WORLD_FX: '' };
+  if (SIDES[side]) { mat.defines[SIDES[side]] = ''; mat[SIDE] = side; }
   mat.onBeforeCompile = (shader, renderer) => {
     own?.(shader, renderer);
     Object.assign(shader.uniforms, FX);
   };
-  mat.customProgramCacheKey = () => 'worldfx|' + key;
+  mat.customProgramCacheKey = () => `worldfx|${mat[SIDE] || ''}|${key}`;
   mat.needsUpdate = true;
   return mat;
+}
+// everything under an object that is of the map: of that side from now on (a map built to be a stage set: 'set')
+export function worldSide(root, side) {
+  const seen = new Set();
+  root.traverse(o => {
+    for (const mat of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) {
+      if (seen.has(mat) || !mat[TAKES] || !mat[SIDE] || mat[SIDE] === side) continue;
+      seen.add(mat);
+      delete mat.defines[SIDES[mat[SIDE]]];
+      mat.defines[SIDES[side]] = '';
+      mat[SIDE] = side;
+      mat.needsUpdate = true;
+    }
+  });
 }

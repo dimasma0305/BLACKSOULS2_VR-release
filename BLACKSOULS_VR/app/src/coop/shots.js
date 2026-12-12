@@ -21,9 +21,13 @@ export class ShotPart {
     if (!this.canSee(from)) return;
     const look = checkLook(m), p = look && this.peerFor(from, true);
     if (!p) return;
+    // (its name: on a server that keeps its players' names - no two there under one - the server's word, not its own)
+    if (this.link?.keepsNames) look.nm = this.link.info.get(from)?.name || '';
     p.name = look.nm;
     p.pvp = look.pv;                    // (the developer's world: its own PvP on)
     p.hv = new Set(look.hv || []); p.hvm = look.hm;      // (the hallucinations it sees there - shared with those who see them too)
+    p.takesSets = look.rs;              // (it can stand in a stage play's rooms - theater.js netSets; a copy from before 2026-12-11: no)
+    p.takesTurns = look.rt;             // (... and in one laid turned - theater.js roomTurn; a copy from before 2026-12-12: no)
     this.avatarOf(p).setLook(look);
   }
   onPose(m, from) {
@@ -141,7 +145,7 @@ export class ShotPart {
     // (while one of the scenes plays: as it looked before it - a scene's own looks stay this player's)
     if (!this.sceneOn()) this.lookChr = [leader?.characterName || '', leader?.characterIndex || 0];
     // (vc: its voice setting - the marks by its name: voicemarks.js)
-    const look = { t: 'look', chr: this.lookChr || ['', 0], R: item(specs.weapon), L: item(specs.offhand), U, nm: this.myName(), vc: voiceCode(G.voice?.mode) };
+    const look = { t: 'look', chr: this.lookChr || ['', 0], R: item(specs.weapon), L: item(specs.offhand), U, nm: this.myName(), vc: voiceCode(G.voice?.mode), rs: 1, rt: 1 };
     if (this.role === 'world' && this.myPvp) look.pv = 1;            // (its own PvP on: a red PVP over its name)
     if (this.role === 'world') { const hv = G.combat?.hallKeysSeen?.() || []; if (hv.length) { look.hv = hv; look.hm = G.map.mapId; } }
     return look;

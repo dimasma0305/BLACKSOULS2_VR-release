@@ -1,11 +1,16 @@
 // The UI's co-op menus (coop.js): joining a boss fight, the session and its rules, the players, names, the banned, chat and
 // voice, the servers met before and the community servers, the game's keyboards and number input for them.
-import { NAME_LEN, cleanName } from '../coopnet.js';
+import { NAME_LEN, cleanName, typedName } from '../coopnet.js';
 import { mapName } from '../data.js';
 import { G } from '../globals.js';
 import { tr } from '../i18n.js';
 import { itemData } from '../state.js';
 import { BOSS_ASK, VOICE_LABEL, WORLD_PORT, clipText } from './common.js';
+
+// A server list's rows say beside each server's name whether it is up and how many are on it (watchServers): asked as
+// the list comes up and every STATUS_EVERY s while it stays; no answer within STATUS_WAIT s is a server that is down;
+// what was heard less than STATUS_KEEP s ago is shown at once when a list comes up again
+const STATUS_EVERY = 10, STATUS_WAIT = 3, STATUS_KEEP = 30;
 
 // (never made: its methods are UI's own - mixed into it in ui.js)
 export class CoopMenuPart {
@@ -54,9 +59,10 @@ export class CoopMenuPart {
     if (!c.active) {
       // (the community servers: those this game came with - devserver.json, always here -, then those this player added:
       // its IP, port and PIN - anyone may run one, community_server.cmd)
-      c.devServers.forEach((s, i) => { if (s) items.push({ text: tr('커뮤니티 서버 {n}', { n: i + 1 }), id: 'dev', dev: i, desc: tr('모두가 함께하는 하나의 세계') }); });
+      // (each one's row says beside its name whether it is up and how many are on it - watchServers)
+      c.devServers.forEach((s, i) => { if (s) items.push({ text: tr('커뮤니티 서버 {n}', { n: i + 1 }), id: 'dev', dev: i, probe: s, desc: tr('모두가 함께하는 하나의 세계') }); });
       const added = this.communityServers();
-      for (const s of added) items.push({ text: tr('커뮤니티 서버 {n}', { n: `${s.ip}:${s.port}` }), id: 'dev', dev: s, desc: tr('모두가 함께하는 하나의 세계') });
+      for (const s of added) items.push({ text: tr('커뮤니티 서버 {n}', { n: `${s.ip}:${s.port}` }), id: 'dev', dev: s, probe: s, desc: tr('모두가 함께하는 하나의 세계') });
       items.push({ text: tr('커뮤니티 서버 추가 (IP·포트·PIN 입력)'), id: 'dev-add', desc: tr('다른 사람이 켠 커뮤니티 서버로 들어갑니다') });
       if (added.length) items.push({ text: tr('추가한 커뮤니티 서버 목록 비우기'), id: 'dev-clear' });
       items.push({ text: tr('내 세계 열기 (이 PC의 협력 서버)'), id: 'host-here', desc: tr('이 PC에서 협력 서버(coop_server)를 켜 두면 친구가 이 세계에 올 수 있습니다') });
@@ -99,6 +105,7 @@ export class CoopMenuPart {
       items.splice(1, 0, c.role === 'world' ? { text: tr('커뮤니티 서버가 예전 버전입니다'), id: 'server-old', desc: tr('서버의 world_server.py와 coop_server.py를 이 게임의 것으로 바꾸고 다시 켜 주세요') }
         : { text: tr('협력 서버가 예전 버전입니다'), id: 'server-old', desc: tr('서버의 coop_server.py를 이 게임의 것으로 바꾸고 다시 켜 주세요') });
     }
+    this.watchServers(items);
     this.list.open(tr('협력'), items, {
       index,
       onSelect: (i, it) => {
@@ -107,7 +114,7 @@ export class CoopMenuPart {
         else if (it.id === 'dev-clear') { G.settings.communityServers = []; G.saveSettings?.(); this.showCoopMenu(); }
         else if (it.id === 'world-start') this.showWorldStart();
         else if (it.id === 'members') this.showCoopMembers();
-        else if (it.id === 'host-here') this.coopNameFirst().then(ok => { if (ok) { c.openWorld({ local: true, port: G.settings.coopPort || G.coop.defaultPort }); this.closeMenu(); } });
+        else if (it.id === 'host-here') this.coopNameFirst().then(ok => { if (ok) this.coopConnect('host', { local: true, port: G.settings.coopPort || G.coop.defaultPort }); });
         else if (it.id === 'visit') this.coopNameFirst().then(ok => { if (ok) this.showCoopServers('visit'); });
         else if (it.id === 'host-there') this.coopNameFirst().then(ok => { if (ok) this.showCoopServers('host'); });
         else if (it.id === 'players') this.showCoopPlayers();
@@ -315,20 +322,28 @@ export class CoopMenuPart {
     const n = G.coop.bans().length;
     return { text: tr('차단 목록 ({n}명)', { n }), id: 'bans', desc: tr('내 세계에 들어올 수 없는 사람 (고르면 차단 풀기)'), enabled: n > 0 };
   }
-  // (an old game's hero may have no English name yet: the name the others will see, first)
+  // (an old game's hero may have no English name yet: the name the others will see, first.) Nobody goes onto a server
+  // without a name (the servers let none in - 'noname': who is who is plain to all, the user 2026-12-11): asked here before
+  // every way onto one; none given - cancelled, or one of signs only - there is no going, and the menu's first line says why
   async coopNameFirst() {
     const c = G.coop;
     if (c.hasName()) return true;
     const v = await this.askText(tr('내 이름 (다른 플레이어에게 보임)'), '', NAME_LEN);
     if (!this.menuOpen) return false;
-    if (v === null || !c.setMyName(v)) { this.showCoopMenu(0); return false; }
+    if (v === null || !c.setMyName(v)) {
+      if (v !== null) G.audio?.playSystemSe(3);
+      c.lastError = v !== null && !cleanName(v) ? 'bad name' : 'denied noname';
+      this.showCoopMenu(0);
+      return false;
+    }
     return true;
   }
   async changeCoopName(index) {
     const c = G.coop;
     const v = await this.askText(tr('내 이름'), c.hasName() ? c.myName() : '', NAME_LEN);
     if (!this.menuOpen) return;
-    if (v !== null && !c.setMyName(v)) G.audio?.playSystemSe(3);
+    // (not taken: another on this server goes by it - setMyName says so -, or it has no letter or digit)
+    if (v !== null && !c.setMyName(v)) { G.audio?.playSystemSe(3); if (!cleanName(v)) this.toast(this.coopNote('bad name')); }
     this.showCoopMenu(index);
   }
   // (host) the guests in this world - each one sent away, or banned
@@ -395,6 +410,9 @@ export class CoopMenuPart {
     if (why === 'version') return tr('VR 모드 버전이 서로 다릅니다 (모두 같은 버전으로 업데이트하세요)');
     if (why === 'game') return tr('게임 판본(버전·번역)이 서로 다릅니다');
     if (why === 'denied blocked') return tr('PIN을 여러 번 틀려 이 주소가 잠시(10분) 막혔습니다');
+    if (why === 'denied name') return tr('이 서버에 같은 이름의 플레이어가 이미 있습니다. 이름을 바꿔 주세요.');
+    if (why === 'denied noname') return tr('이름을 먼저 정해 주세요 (메뉴 → 협력 → 내 이름)');
+    if (why === 'bad name') return tr('이름에는 영어 글자나 숫자가 하나 이상 있어야 합니다');
     if (why === 'server closed') return tr('서버와의 연결이 끊겼습니다');
     if (why === 'denied kicked' || why === 'kicked') return tr('호스트가 내보냈습니다');
     if (why === 'denied banned' || why === 'banned') return tr('그 세계의 호스트가 차단했습니다');
@@ -475,13 +493,57 @@ export class CoopMenuPart {
     const rows = G.chat.log.map(e => ({ text: G.chat.lineOf(e), desc: new Date(e.t).toLocaleTimeString() }));
     this.list.open(tr('채팅 기록'), rows, { index: rows.length - 1, onSelect: () => {}, onCancel: () => this.showChatMenu(1) });
   }
+  // Before going in: the rows of a list that name a server one could go into (it.probe: the server) say beside its name
+  // whether it is up and how many are on it - "확인 중" until it answers, "온라인 3/8" (on it now / at most; "온라인" alone
+  // for a server from before it told the numbers), "오프라인" when nothing answered. Asked as the list comes up and again
+  // while it stays (coop.js askServer: nothing is sent to the server - no name, key or PIN -, and it answers before any PIN)
+  serverStatus(st) {
+    if (!st) return tr('확인 중');
+    if (!st.on) return tr('오프라인');
+    return st.max ? tr('온라인 {n}/{max}', { n: st.n, max: st.max }) : tr('온라인');
+  }
+  watchServers(items) {
+    clearInterval(this.statusTimer);
+    this.statusTimer = null;
+    const rows = items.filter(it => it.probe);
+    if (!rows.length) return;
+    const heard = (this.serverHeard ||= new Map()), asking = (this.serverAsking ||= new Map());
+    const key = s => `${s.ip}:${s.port}`, age = st => (performance.now() - st.at) / 1000;
+    const shown = () => this.list.visible && this.list.items === items;
+    const ask = again => {
+      for (const it of rows) {
+        const k = key(it.probe), st = heard.get(k);
+        if (!again && st && age(st) < 2) continue;           // (heard just now: the list was only drawn anew)
+        // (one question to a server at a time, whichever lists wait for its answer)
+        let q = asking.get(k);
+        if (!q) {
+          q = G.coop.askServer(it.probe, STATUS_WAIT * 1000).then(a => { asking.delete(k); const s = { ...a, at: performance.now() }; heard.set(k, s); return s; });
+          asking.set(k, q);
+        }
+        q.then(s => {
+          const text = this.serverStatus(s);
+          if (it.right === text) return;
+          it.right = text;
+          if (shown()) this.list.draw();
+        });
+      }
+    };
+    for (const it of rows) { const st = heard.get(key(it.probe)); it.right = this.serverStatus(st && age(st) < STATUS_KEEP ? st : null); }
+    ask(false);
+    const timer = this.statusTimer = setInterval(() => {
+      if (shown()) { ask(true); return; }
+      clearInterval(timer);                                  // (the list is gone: no more asking)
+      if (this.statusTimer === timer) this.statusTimer = null;
+    }, STATUS_EVERY * 1000);
+  }
   // the servers met before (settings), and a new one
   showCoopServers(mode) {
     const list = Array.isArray(G.settings.coopServers) ? G.settings.coopServers : [];
     const usable = list.filter(s => mode !== 'host' || s.hostPin);
-    const items = usable.map(s => ({ text: `${s.ip}:${s.port}`, id: 'go', server: s, desc: mode === 'host' ? tr('호스트 PIN으로 이 서버에 내 세계를 엽니다') : tr('이 서버로 들어갑니다') }));
+    const items = usable.map(s => ({ text: `${s.ip}:${s.port}`, id: 'go', server: s, probe: s, desc: mode === 'host' ? tr('호스트 PIN으로 이 서버에 내 세계를 엽니다') : tr('이 서버로 들어갑니다') }));
     items.push({ text: tr('새 서버 추가 (IP·포트·PIN 입력)'), id: 'add' });
     if (list.length) items.push({ text: tr('목록 비우기'), id: 'clear' });
+    this.watchServers(items);
     this.list.open(mode === 'host' ? tr('내 세계를 열 서버') : tr('들어갈 서버'), items, {
       onSelect: (i, it) => {
         if (it.id === 'go') this.coopConnect(mode, it.server);
@@ -492,8 +554,8 @@ export class CoopMenuPart {
     });
   }
   coopConnect(mode, server) {
-    if (mode === 'host') G.coop.openWorld(server); else G.coop.visit(server);
-    this.closeMenu();
+    // (not begun - no name: back in the co-op menu, whose first line says why)
+    if (mode === 'host' ? G.coop.openWorld(server) : G.coop.visit(server)) this.closeMenu(); else this.showCoopMenu(0);
   }
   // a new server, in the game's own number input: its IP (four groups of three digits), port and PIN (and, to host
   // on it, its host PIN); it goes to the top of the list
@@ -574,7 +636,7 @@ export class CoopMenuPart {
   openNameInput(actor, max) {
     this.sceneOpen = 'name';
     this.placeRoot(true);
-    this.keyboard.open(tr('이름'), cleanName(actor.name), Math.max(1, Math.min(NAME_LEN, (max || 8) * 2)), {
+    this.keyboard.open(tr('이름'), typedName(actor.name), Math.max(1, Math.min(NAME_LEN, (max || 8) * 2)), {
       onDone: v => { actor.name = v; G.coop?.setMyName(v); this.keyboard.close(); this.sceneOpen = null; },
     });
   }

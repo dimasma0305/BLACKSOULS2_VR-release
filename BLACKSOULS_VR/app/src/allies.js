@@ -600,7 +600,7 @@ class Ally {
     let dmg = G.combat.computeDamage(e ? e.b : a, a, skill, 1);
     // (it chose to guard - unless the blow goes through a guard, script 170)
     if ((this.guardUntil || 0) > G.time && dmg > 0 && !G.combat.ignoresGuard(e?.b, skill)) dmg = dmg / (2 * Math.max(0.5, a.grd ?? 1));
-    dmg = Math.round(dmg * (G.settings.difficulty ?? 1));
+    dmg = Math.round(dmg);
     const p = this.worldPos(new THREE.Vector3());
     G.combat.popup(new THREE.Vector3(p.x, p.y + this.h * 0.8, p.z), String(dmg), dmg > 0 ? '#ff8080' : '#9a9a9a');
     this.hurt = 0.3;

@@ -447,7 +447,6 @@ export class GameEvent extends GameCharacter {
     // escaped monster comes back as in its own game: what that switches is the host's world's too, coop.js recording)
     if (G.coop?.phantom) {
       if (!G.coop.leadsNow) { this.followNet(); return; }
-      if (G.combat?.holdsPage?.(this)) return;
       super.update();
       if (this.interpreter && G.combat?.comebackPage?.(this)) {
         if (!this.interpreter.running()) this.interpreter.setup(this.list, this.id);
@@ -456,7 +455,6 @@ export class GameEvent extends GameCharacter {
       }
       return;
     }
-    if (G.combat?.holdsPage?.(this)) return;          // a beaten enemy waiting to come back (hidden, frozen)
     super.update();
     if (this.trigger === 3 && !this.starting && !this.empty() && !G.map.interpreter.running()) this.start();
     if (!this.interpreter) return;

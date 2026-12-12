@@ -1,4 +1,6 @@
-// Held model adjustment (the menu's 손에 든 모델): the hold pose set by hand (grip adjust mode), size, mirror, reset.
+// Held model adjustment (the menu's 손에 든 모델): the hold pose set by hand (grip adjust mode), mirror, reset.
+// (Its size is not set here any more - the user, 2026-12-11: "무기 크기 조정 ... 그런 치트성 설정들 빼버려": a bigger blade
+// reaches further. Every item is held at its own size - weapons.js getAdjust.)
 import { $data } from '../data.js';
 import { G } from '../globals.js';
 import { tr } from '../i18n.js';
@@ -9,7 +11,7 @@ import { composeMats } from './common.js';
 
 // (never made: its methods are UI's own - mixed into it in ui.js)
 export class HeldPart {
-  // ---- held model adjustment: the hold pose is set by hand (grip adjust mode), size / mirror here ----
+  // ---- held model adjustment: the hold pose is set by hand (grip adjust mode), mirror here ----
   showAdjust(index = 0) {
     const specs = G.combat?.heldSpecs?.() || {};
     const target = this.adjTarget === 'offhand' && specs.offhand ? 'offhand' : 'weapon';
@@ -20,9 +22,7 @@ export class HeldPart {
       { text: tr('손으로 위치 잡기 (VR)'), id: 'grab', enabled: G.vr && !!(specs.weapon || specs.offhand),
         desc: tr('그립을 눌렀다 떼면 그 자리에 놓이고, 다시 쥐면 그 자세로 고정됩니다') },
       { text: tr('대상: {hand}', { hand: handName }), id: 'target', icon: spec?.item.icon_index, right: spec ? spec.item.name.trim() : tr('(장비 없음)'), enabled: !!specs.offhand || target === 'offhand',
-        desc: tr('아래 크기·반전·기본값이 적용될 손') },
-      { text: tr('크기 −10%'), id: 'sc-', enabled: !!adj, right: adj ? `${Math.round(adj.scale * 100)}%` : '' },
-      { text: tr('크기 +10%'), id: 'sc+', enabled: !!adj },
+        desc: tr('아래 반전·기본값이 적용될 손') },
       { text: tr('좌우 반전'), id: 'flip', enabled: !!adj, right: adj ? (adj.flip ? tr('켬') : tr('끔')) : '' },
       { text: tr('기본값으로 (잡은 자세도 초기화)'), id: 'reset', enabled: !!adj },
     ];
@@ -33,8 +33,6 @@ export class HeldPart {
         if (it.id === 'grab') { this.closeMenu(); G.combat.startGripAdjust(); return; }
         if (it.id === 'target') { this.adjTarget = target === 'offhand' ? 'weapon' : 'offhand'; this.showAdjust(1); return; }
         if (!adj) return;
-        if (it.id === 'sc-') adj.scale = Math.max(0.3, +(adj.scale - 0.1).toFixed(2));
-        if (it.id === 'sc+') adj.scale = Math.min(3, +(adj.scale + 0.1).toFixed(2));
         if (it.id === 'flip') { adj.flip = !adj.flip; delete adj.grip; }
         if (it.id === 'reset') G.weaponAdjust.reset(spec.key);
         else G.weaponAdjust.set(spec.key, adj);

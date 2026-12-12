@@ -203,12 +203,12 @@ export class GearPart {
   // or down - to the camera's: what is held still at the side (deskswing.js DESK_REST, DESK_SHIELD_DOWN) stays there as
   // one looks about
   deskBody() { return (this._deskBody ||= new THREE.Quaternion()).setFromAxisAngle(PITCH_AXIS, -(G.player?.pitch || 0)); }
-  // (VR) how the blade in hand is swung after the hand (weaponlag.js weaponSway - by its weight, length and the setting
-  // 무기 무게감); a gun, bow or fist held fast (null)
+  // (VR) how the blade in hand is swung after the hand (weaponlag.js weaponSway - by its weight and length); a gun, bow
+  // or fist held fast (null)
   weaponSway() {
     const w = this.weapon;
     if (!G.vr || !w || w.userData.ranged || w.userData.fist) return null;
-    return weaponSway(this.weaponPace, w.userData.length, G.settings.weaponWeight ?? 2);
+    return weaponSway(this.weaponPace, w.userData.length);
   }
   // 무장해제 (VR: right stick click, PC: H): the weapon and shield go away with the sound of gear coming off,
   // the bare hands show, and nothing the hands do hits - no swing, Break, shot or weapon art, so no one is cut
@@ -382,9 +382,10 @@ export class GearPart {
     const w = this.weapon;
     return (!!w && w.visible && !!this.shotKind) || (!!this.offGun && this.shieldOut);
   }
-  // the cross, shown while such a thing is held and the game goes on (not over a menu, a message or a scene); setting 조준 십자선
+  // the cross, shown while such a thing is held and the game goes on (not over a menu, a message or a scene). (Always:
+  // the setting 조준 십자선 went on 2026-12-11 - the user: on, no setting)
   updateCrosshair(paused) {
-    const on = !paused && G.settings.crosshair !== false && this.deskAims();
+    const on = !paused && this.deskAims();
     if (!on) { if (this.crosshair) this.crosshair.visible = false; return; }
     this.crosshair ||= makeCrosshair();
     if (this.crosshair.parent !== G.three.camera) G.three.camera.add(this.crosshair);

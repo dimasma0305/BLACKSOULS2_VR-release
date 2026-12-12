@@ -84,7 +84,6 @@ export class CombatSystem {
     this.music = null;             // map BGM/BGS saved while battle music plays
     this.sideInterps = [];         // common events run by enemy skills (as a battle would run them)
     this.detached = [];            // event fights moved off the map's interpreter: {interp, battle, ev}
-    this.defeated = new Map();     // event -> time its enemy was beaten on this visit (respawn hold)
   }
   get inCombat() { return this.battles.some(b => !b.done); }
   // a fight an event started (a boss, a '살해한다' fight...) - not a roaming monster's own, unless it is a boss of a map
@@ -144,7 +143,6 @@ export class CombatSystem {
     this.detached = [];
     this.sideInterps = [];
     this.carried = carried;
-    this.defeated.clear();
     if (this.music) { G.audio?.restore(this.music.saved); this.music = null; }
     G.screen?.clearAnims?.();
     this.playerDead = false; this.deathHandled = false;

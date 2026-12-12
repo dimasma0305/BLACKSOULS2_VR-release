@@ -132,7 +132,7 @@ export class PvpPart {
     if (G.player.invuln > 0) { G.audio?.playSystemSe(18); G.input.haptic('left', 0.2, 30); G.input.haptic('right', 0.2, 30); return 'dodge'; }
     let dmg = 0;
     try { dmg = this.withGuardBuff(actor, () => this.computeDamage(by, actor, skill, mult)); } catch (e) { console.warn('[coop] pvp damage', e); }
-    dmg = Math.round(dmg * G.settings.difficulty);
+    dmg = Math.round(dmg);
     const ep = from || head;
     let how = 'hit';
     if (this.isBlocking(ep) && G.time - (this.guardRaisedAt ?? -99) <= PERFECT_GUARD) {

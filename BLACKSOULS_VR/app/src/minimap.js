@@ -246,21 +246,65 @@ export class Minimap {
     ctx.translate(mid, mid);
     if (p.rotate) ctx.rotate(-Math.PI / 2 - look);      // (where the view looks: up)
     const mw = m.grid.w, mh = m.grid.h;
-    // (a looping map goes on round its edges)
+    // (a looping map goes on round its edges - drawn about the copy of it the view's middle is over: the player walks on
+    // past the edge, their place keeps counting)
     const tiles = picture => {
       ctx.imageSmoothingEnabled = ppt < src;
+      const kx = m.loopX ? Math.floor(vx / mw) : 0, ky = m.loopY ? Math.floor(vy / mh) : 0;
       for (const i of m.loopX ? [-1, 0, 1] : [0]) for (const j of m.loopY ? [-1, 0, 1] : [0]) {
-        ctx.drawImage(picture, (i * mw - vx) * ppt, (j * mh - vy) * ppt, mw * ppt, mh * ppt);
+        ctx.drawImage(picture, ((kx + i) * mw - vx) * ppt, ((ky + j) * mh - vy) * ppt, mw * ppt, mh * ppt);
       }
     };
     tiles(this.picture);
+    // a stage set lying over the map (stageset.js - a play's act in another room): that room's own picture on its side
+    // of the circle, within the map's edges (moved with it - ground.box); a set that goes round: on round its edges, as
+    // far as its own map goes the other way
+    const ground = G.terrain, set = ground?.set;
+    const setPart = picture => {
+      if (!set || !picture) return;
+      const round = set.loopX || set.loopY, far = 1e5;
+      const R = (Number.isFinite(ground.r) ? ground.r : 1e4) * ppt;
+      const [x0, y0, w0, h0] = round ? [-far, -far, far * 2, far * 2] : [(ground.box[0] - vx) * ppt, (ground.box[1] - vy) * ppt, ground.box[2] * ppt, ground.box[3] * ppt];
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0, y0, w0, h0); ctx.clip();
+      ctx.beginPath();
+      if (ground.dir < 0) ctx.rect(x0, y0, w0, h0);
+      ctx.arc((ground.cx + 0.5 - vx) * ppt, (ground.cy + 0.5 - vy) * ppt, R, 0, Math.PI * 2);
+      ctx.clip(ground.dir < 0 ? 'evenodd' : 'nonzero');
+      if (picture === set.picture) { ctx.fillStyle = '#000'; ctx.fillRect(x0, y0, w0, h0); }
+      ctx.imageSmoothingEnabled = ppt < TS * set.scale;
+      const sw = set.grid.w, sh = set.grid.h;
+      // (drawn in its own axes, turned as it lies - about the middle of its first cell, which is on the map's cell (ox, oy))
+      ctx.translate((set.ox + 0.5 - vx) * ppt, (set.oy + 0.5 - vy) * ppt);
+      ctx.rotate((set.rot || 0) * Math.PI / 2);
+      ctx.translate(-0.5 * ppt, -0.5 * ppt);
+      // (going round: the copy of it the view's middle is over and one more each way, counted along its own axes)
+      const [lx, ly] = set.loc(vx - 0.5, vy - 0.5, false);
+      const kx = set.loopX ? Math.floor((lx + 0.5) / sw) : 0, ky = set.loopY ? Math.floor((ly + 0.5) / sh) : 0;
+      // (going round, its floor picture runs on from copy to copy, as on its ground - stageset.js roll: laid from its
+      // first copy's corner at the picture's own size, its tiles over that copy by copy)
+      if (round && picture === set.picture && set.back && set.tiles) {
+        const pattern = ctx.createPattern(set.back, 'repeat');
+        pattern.setTransform(new DOMMatrix().scale(ppt / TS));
+        ctx.fillStyle = pattern;
+        ctx.fillRect((set.loopX ? kx - 1 : 0) * sw * ppt, (set.loopY ? ky - 1 : 0) * sh * ppt, (set.loopX ? 3 : 1) * sw * ppt, (set.loopY ? 3 : 1) * sh * ppt);
+        picture = set.tiles;
+      }
+      for (const i of set.loopX ? [-1, 0, 1] : [0]) for (const j of set.loopY ? [-1, 0, 1] : [0]) {
+        ctx.drawImage(picture, (kx + i) * sw * ppt, (ky + j) * sh * ppt, sw * ppt, sh * ppt);
+      }
+      ctx.restore();
+    };
+    setPart(set?.picture);
     // the events in sight (eventsInSight), in the screen's order: those below and as characters, the tiles drawn over
     // characters, those above characters
     const events = this.eventsInSight(vx, vy, across * 0.75 + 1);
     ctx.imageSmoothingEnabled = ppt < TS;
     let k = 0;
     for (; k < events.length && events[k].z < 200; k++) this.drawEvent(ctx, events[k], ppt);
-    if (this.over) tiles(this.over);
+    // (the map's own tiles drawn over characters: not where a set has wholly covered it)
+    if (this.over && !(set && !ground.moving && ground.dir > 0)) tiles(this.over);
+    setPart(set?.over);
     ctx.imageSmoothingEnabled = ppt < TS;
     for (; k < events.length; k++) this.drawEvent(ctx, events[k], ppt);
     // the player: an arrow where the view looks (turned with the map, it points up)

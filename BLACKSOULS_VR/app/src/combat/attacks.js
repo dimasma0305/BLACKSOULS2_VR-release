@@ -9,7 +9,7 @@ import { G } from '../globals.js';
 import { Interpreter } from '../interpreter.js';
 import { T } from '../mapmesh.js';
 import { BLOW_STAMINA, BLOW_STAMINA_VR, BREAK_WINDOW, BREAK_WINDOW_BOSS, CHARGED_STAMINA, DESK_SWING, ENEMY_TURN,
-  GUN_BREAK_RANGE, GUN_PARRY, HIT_AGAIN, INPUT_BUFFER, SWING_LEVELS, blowRate, bodyRelative, fxk, tmpA, tmpB } from './common.js';
+  GUN_BREAK_RANGE, GUN_PARRY, HIT_AGAIN, INPUT_BUFFER, SWING_NEED, blowRate, bodyRelative, fxk, tmpA, tmpB } from './common.js';
 
 // (never made: its methods are CombatSystem's own - mixed into it in combat.js)
 export class AttackPart {
@@ -19,7 +19,7 @@ export class AttackPart {
   updatePlayerAttack(dt) {
     // (slashing: the blade is cutting this frame - what leaves its afterimage and strikes sparks off the walls, bladefx.js)
     this.slashing = false; this.slashSince = null;
-    if (!this.weapon || this.gripAdjust || this.ready || this.held || this.disarmed || this.restrained || this.spectating) { this.charge = null; this.deskCharge = null; this.weaponLag.settle(); return; }
+    if (!this.weapon || this.gripAdjust || this.ready || this.held || this.disarmed || this.spectating) { this.charge = null; this.deskCharge = null; this.weaponLag.settle(); return; }
     const ranged = this.weapon.userData.ranged;
     if (G.vr) {
       // swing detection (the blade where its weight has it: weaponlag.js)
@@ -38,9 +38,8 @@ export class AttackPart {
       if (this.hasPrev) {
         const speed = rel.distanceTo(this.prevRel) / Math.max(dt, 1e-3);
         const travel = rel.distanceTo(hist[0].p);
-        const level = SWING_LEVELS[G.settings.swingLevel ?? 2] || SWING_LEVELS[2];
         // a fist moves slower and shorter than a blade's tip
-        const [needSpeed, needTravel] = this.weapon.userData.unarmed ? [level[0] * 0.65, level[1] * 0.6] : level;
+        const [needSpeed, needTravel] = this.weapon.userData.unarmed ? [SWING_NEED[0] * 0.65, SWING_NEED[1] * 0.6] : SWING_NEED;
         if (speed > needSpeed && travel > needTravel) this.swingingUntil = G.time + 0.25;      // (attacking - super armor)
         if (speed > needSpeed && travel > needTravel && !this.staggered()) {
           // (the swing that counts: its afterimage from where this arc began - the frames the arc was measured over)
@@ -179,12 +178,10 @@ export class AttackPart {
   breakImmune(e, stateId = 8) { return e.b.stateResist(stateId) || e.b.stateRate(stateId) === 0; }
   // Break's chance like the original: the skill's rate x the enemy's Break rate. Most enemies (rate 0.01 or
   // less) only open up while charging (x10000: 힘 모으기, 파고들기, 영창 ...) or guarding (x1000).
-  // Setting 브레이크 판정 'easy': any attack wind-up works unless the enemy is immune.
+  // (No setting: the 'easy' rule - any attack wind-up - went on 2026-12-11, the user: cheat-like)
   breakRoll(e, stateId = 8, value = 1) {
     if (e.state === 'stagger' || this.inDuel(e)) return 0;
-    const chance = e.b.stateResist(stateId) ? 0 : THREE.MathUtils.clamp(value * this.breakRate(e, stateId), 0, 1);
-    if ((G.settings.breakRule || 'original') !== 'easy' || chance <= 0) return chance;
-    return e.state === 'windup' || e.state === 'guard' || chance >= 0.5 ? 1 : 0.001;
+    return e.b.stateResist(stateId) ? 0 : THREE.MathUtils.clamp(value * this.breakRate(e, stateId), 0, 1);
   }
   // a state that lets Break in (charging up, guarding, a counter stance: x10 ... x10000 on Break) does so only for
   // BREAK_WINDOW s from when it came; it stays on (its other effects - the stronger blow it charges for - stay)

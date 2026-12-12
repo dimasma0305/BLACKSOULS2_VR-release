@@ -672,8 +672,8 @@ export const bossMoves = {
     }
     G.input.haptic('left', 0.6, 300); G.input.haptic('right', 0.6, 300);
   },
-  // the fall due: down hard, the blow as they land (the state goes with it); not up there - with 강한 공격에 밀려남 off -
-  // it lands where they stand
+  // the fall due: down hard, the blow as they land (the state goes with it); not up there (the wind never took them
+  // up), it lands where they stand
   liftFall(d) {
     const actor = G.state.party.leader(), info = this.liftInfo();
     const land = () => {

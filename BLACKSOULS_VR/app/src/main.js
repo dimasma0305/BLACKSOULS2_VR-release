@@ -262,8 +262,9 @@ async function presentMap(seeds = [], rebuild = false, open = null) {
     }
     view.loop = { copies, w: W, h: H };
   }
-  G.floorAt = (fx, fy) => mesh.floorAt(G.map.wrapFX(fx), G.map.wrapFY(fy)) * T;
-  G.solidTopAt = (x, y) => mesh.solidTopAt(G.map.wrapX(x), G.map.wrapY(y));
+  // (a cell a stage set lies on - stageset.js: that set's ground)
+  G.floorAt = (fx, fy) => { const s = G.terrain?.setAt(Math.round(fx), Math.round(fy)); return s ? s.floorAt(fx, fy) : mesh.floorAt(G.map.wrapFX(fx), G.map.wrapFY(fy)) * T; };
+  G.solidTopAt = (x, y) => { const s = G.terrain?.setAt(x, y); return s ? s.solidTopAt(x, y) : mesh.solidTopAt(G.map.wrapX(x), G.map.wrapY(y)); };
   markers.build(ana.exits);
   // events
   const mapInfo = {
@@ -321,7 +322,8 @@ G.onMapTilesChanged = () => {
 let reseeding = false;
 function checkReach() {
   const p = G.map.playerChar;
-  if (reseeding || transferBusy || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
+  // (not while a stage set lies over the map - stageset.js: the ground under the player is that set's, not this map's tops)
+  if (reseeding || transferBusy || G.terrain?.set || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
   reseeding = true;
   presentMap([...(view.seeds || []), [p.x, p.y]], true).catch(e => console.error('map rebuild failed', e)).finally(() => { reseeding = false; });
 }
@@ -962,9 +964,11 @@ if (new URLSearchParams(location.search).has('timer')) {
       await showTitle();
     }
     // debug: co-op between two windows of this browser (?coop=host / ?coop=join, &room= to pair them) - coop.js
-    // (or through a co-op server: &hub=address:port&pin=..&hostpin=..)
+    // (or through a co-op server: &hub=address:port&pin=..&hostpin=.. - and &name=: this window's player, as nobody goes
+    // onto a server without a name)
     if (['host', 'join'].includes(p.get('coop'))) {
       const role = p.get('coop') === 'host' ? 'host' : 'guest', room = (p.get('room') || 'dev').slice(0, 40);
+      if (p.get('name')) G.coop.setMyName(p.get('name'), false);
       const hub = /^([0-9.]{7,15}):(\d{1,5})$/.exec(p.get('hub') || '');
       if (hub) {
         // (a host PIN given: hosting as from another PC, with it)

@@ -30,6 +30,14 @@ The host may send a player away (kick) or ban it, from its co-op menu. A player 
 the random key its game keeps (the key itself is never passed on) - the host keeps its own list of the banned and tells
 it to the server it opens its world on; a ban also shuts that player's address out until the server stops (never this
 PC's own).
+Everyone here has a name (English letters, digits, space, - and _; at least one letter or digit - one with none is not
+let in, 'noname'), and no two are here under one name at once - the same by their letters and digits, capitals, spaces
+and signs aside (Alice = alice = A l i c e = Alice_ = A-lice: nobody passes for another): the one coming second is
+told so ('name'), and comes in once its name is another; a name changed while here ('name') is taken on the same terms.
+Names are looked at among those here at that moment and nowhere else - none is kept for anyone, nothing is remembered
+once a player has left; one whose line died without a word is asked first whether it is there at all (clear_dead).
+Before any PIN the server says how many are on it and how many may be - the game's server lists show it beside the
+server's name - and nothing else (no names, no addresses).
 
 Safety: it opens this one port only (nothing of the game, its files or saves is reachable through it), speaks only
 this small protocol (WebSocket, checked byte by byte, size and rate limited - what one player makes it send out, and
@@ -68,24 +76,72 @@ BAN = 600                            # ... ban it for this long
 PER_ADDRESS = 8                      # connections at once from one address (players behind one router: as many as may play)
 # why one could not come in, as the window says it
 REFUSED = {'bad': '접속이 잘못됨', 'pin': 'PIN이 틀림', 'version': 'VR 모드(또는 서버) 버전이 다름', 'banned': '차단된 사람',
-           'full': '인원이 다 참', 'game': '게임 판본(버전·번역)이 다름', 'blocked': 'PIN을 여러 번 틀려 잠시 막힌 주소'}
+           'full': '인원이 다 참', 'game': '게임 판본(버전·번역)이 다름', 'blocked': 'PIN을 여러 번 틀려 잠시 막힌 주소',
+           'name': '같은 이름의 플레이어가 이미 있음', 'noname': '이름이 없음'}
 MAX_CONNECTIONS = 32
 PING_EVERY = 20                      # s between the server's pings (a browser answers them by itself)
 IDLE = 60                            # s without a word from a player (not even a pong): its connection is dead
+PROBE = 3                            # s a player gone quiet is given to answer when a newcomer asks for its name (clear_dead)
 MAX_BANS = 200                       # tags in a host's list of the banned
 NAME_LEN = 16                        # characters of a player's name
 ORIGIN_OK = ('http://localhost', 'http://127.0.0.1')   # the game's page is served by each player's own launcher
 
 
-NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-')
+NAME_LETTERS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')
+NAME_CHARS = NAME_LETTERS | set(' _-')
 
 
 def clean_name(s):
     """A player's name as it says it - English letters, digits, space, - and _ (what the game's keyboard types),
-    short; '' for none."""
+    short: no space before or after it (nor after the cut to its length), runs of spaces one space; '' for none -
+    and one with no letter or digit in it (signs and spaces only) is none."""
     if not isinstance(s, str):
         return ''
-    return ' '.join(''.join(c for c in s if c in NAME_CHARS).split())[:NAME_LEN].strip()
+    name = ' '.join(''.join(c for c in s if c in NAME_CHARS).split())[:NAME_LEN].strip()
+    return name if any(c in NAME_LETTERS for c in name) else ''
+
+
+def name_key(name):
+    """What makes two names the same name: their letters and digits alone - capitals, spaces, - and _ aside (Alice,
+    alice, A l i c e, Alice_ and A-lice are one name: nobody passes for another by a sign)."""
+    return ''.join(c for c in name if c in NAME_LETTERS).lower()
+
+
+def name_taken(players, name):
+    """Whether one of those players - those on the server at this moment, nobody else - goes by that name. (Nobody is
+    here without a name - 'noname'.) No name belongs to anyone: it is free again the moment its player has left (the
+    user, 2026-12-11: names are checked against who is connected right then, nothing is kept)."""
+    k = name_key(name)
+    return bool(k) and any(name_key(p.name) == k for p in players)
+
+
+async def clear_dead(players, name):
+    """Before a newcomer is refused that name: is whoever goes by it here at all? A line that died without a word (a PC
+    asleep, the Wi-Fi gone) is found out only by its silence, after IDLE - and until then its player would stand in the
+    list, keeping its name from anyone, itself coming back as likely as not. So one not heard from for PROBE seconds is
+    pinged and given PROBE seconds: no answer (a browser answers a ping by itself), and its connection is ended - it
+    leaves the list as anyone who leaves does. One that is there has been heard (it sends all the time) or answers at
+    once: nothing happens to it, and the newcomer is refused without a wait."""
+    k = name_key(name)
+    asked = time.monotonic()
+    quiet = [p for p in list(players.values()) if k and name_key(p.name) == k and not p.dropping and asked - p.heard > PROBE]
+    if not quiet:
+        return
+    for p in quiet:
+        p.put(frame(9))
+    for _ in range(PROBE * 20):          # (every one of them heard: no more waiting - one that is there answers at once)
+        if all(p.heard >= asked or players.get(p.id) is not p for p in quiet):
+            break
+        await asyncio.sleep(0.05)
+    dead = [p for p in quiet if p.heard < asked and players.get(p.id) is p]
+    for p in dead:
+        say(f'응답 없는 연결을 끊음 (그 이름으로 들어오려는 사람이 있음): {p.name} {p.id}', 'no answer: its dead connection is dropped (its name was asked for)')
+        p.cut = True
+        p.writer.transport.abort()
+    for _ in range(40):                  # (each leaves by its own connection's end, as ever: a moment)
+        if not any(players.get(p.id) is p for p in dead):
+            break
+        await asyncio.sleep(0.05)
 
 
 def tag_of(key):
@@ -107,8 +163,10 @@ def say(ko, en=''):
 RULE_FLAGS = ('guestStartsBoss', 'pvp', 'guestRespawn', 'bossSpectate', 'statSync', 'guestsFollow', 'bossScale')   # the yes / no rules
 RULE_ON = ('statSync', 'guestsFollow', 'bossScale', 'guestRespawn', 'bossSpectate')                                 # (those on unless set off)
 RULES_VERSION = 2      # 2: guestRespawn and bossSpectate on by default - a coop_server.json from before gets them on, once
-SERVER_VERSION = 4     # told to every player that comes in ('ready' sv): a game finds an older server by it and says so
-                       # (4: a random join PIN at first, the host's changes kept, traffic and memory limits)
+SERVER_VERSION = 5     # told to every player that comes in ('ready' sv): a game finds an older server by it and says so
+                       # (4: a random join PIN at first, the host's changes kept, traffic and memory limits;
+                       #  5: how many are on it told before the PIN - the game's server lists -, nobody without a
+                       #  name, no two players of one name - by its letters and digits)
 
 
 def load_config(args):
@@ -176,9 +234,9 @@ def frame(opcode, payload=b''):
     return head + payload
 
 
-async def read_message(reader, writer, idle=None):
+async def read_message(reader, writer, idle=None, heard=None):
     """The next text message (str); answers pings, raises Closed on a close or anything out of order - or when
-    nothing at all (not even a pong) came for idle seconds."""
+    nothing at all (not even a pong) came for idle seconds. heard: called at every frame that comes, a pong too."""
     parts, size = [], 0
     while True:
         b1, b2 = await (asyncio.wait_for(reader.readexactly(2), idle) if idle else reader.readexactly(2))
@@ -198,6 +256,8 @@ async def read_message(reader, writer, idle=None):
         if n:
             key = (mask * (n // 4 + 1))[:n]
             data = (int.from_bytes(data, 'big') ^ int.from_bytes(key, 'big')).to_bytes(n, 'big')
+        if heard:
+            heard()
         if opcode == 8:
             raise Closed('closed')
         if opcode == 9:
@@ -252,6 +312,7 @@ class Player:
         self.hub, self.id, self.role, self.address, self.writer = hub, pid, role, address, writer
         self.name, self.tag = name, tag
         self.dropping = False
+        self.heard = time.monotonic()    # when anything last came from it (a pong too) - clear_dead
         self.cut = False                 # (let go for being too slow: nothing more goes to it)
         self.queue = asyncio.Queue(SEND_QUEUE)
         self.queued = 0                  # bytes waiting in it
@@ -290,6 +351,9 @@ class Player:
                 await self.writer.drain()
         except (ConnectionError, asyncio.CancelledError, OSError):
             pass
+
+    def hears(self):
+        self.heard = time.monotonic()
 
     async def ping(self):
         """A ping now and then: a connection gone dead without a word (a dropped line) is found out by its silence."""
@@ -408,6 +472,20 @@ class Hub:
                 say(f'차단 목록에 있어 내보냄: {p.name or "?"} [{p.tag}]', 'on the ban list: sent away')
                 p.drop('banned')
 
+    def rename(self, player, name):
+        """A player's name changed while it is here (its co-op menu): taken unless it is none (no letter or digit in
+        it - clean_name), or another here goes by it - the player hears which, and the name it has here now; the others
+        hear its name anew."""
+        name = clean_name(name)
+        ok = bool(name) and not name_taken([p for p in self.players.values() if p is not player], name)
+        if ok and name != player.name:
+            say(f'이름 바꿈: {player.name or "?"} -> {name} [{player.tag or "-"}] {player.id}', 'renamed')
+            player.name = name
+            for p in self.players.values():
+                if p is not player:
+                    p.send({'t': 'peer', **player.info(), 'on': True})
+        player.send({'t': 'name', 'ok': 1 if ok else 0, 'name': player.name})
+
     def note_fail(self, address, loopback=False):
         if loopback:                      # (this PC itself is never shut out of its own server)
             return
@@ -431,22 +509,30 @@ class Hub:
         player = None
         try:
             await asyncio.wait_for(handshake(reader, writer), AUTH_WAIT)
+            nonce = secrets.token_hex(16)
+            # (with the challenge: how many are on this server and how many may be - what a game's server list shows
+            # beside its name before anyone comes in. One that only looks ends there: it sends nothing, so no try at the
+            # PIN is made and nothing is counted against its address)
+            writer.write(frame(1, json.dumps({'t': 'challenge', 'nonce': nonce, 'v': VERSION, 'sv': SERVER_VERSION,
+                                              'n': len(self.players), 'max': self.cfg['maxPlayers']}).encode()))
+            await writer.drain()
+            auth = json.loads(await asyncio.wait_for(read_message(reader, writer), AUTH_WAIT))
             if self.banned.get(address, 0) > time.monotonic():
-                # (shut out for a while - a few wrong PINs from this address: told so; it heard only that the server did
-                # not answer, and so did everyone else behind the same router)
+                # (shut out for a while - a few wrong PINs from this address: told so as it tries to come in, its proof
+                # not looked at; it heard only that the server did not answer, and so did everyone else behind the same
+                # router)
                 say(f'들어오지 못함: ({address}) - {REFUSED["blocked"]}', 'refused: blocked (wrong PINs)')
                 writer.write(frame(1, json.dumps({'t': 'deny', 'why': 'blocked'}).encode()))
                 await writer.drain()
                 return
-            nonce = secrets.token_hex(16)
-            writer.write(frame(1, json.dumps({'t': 'challenge', 'nonce': nonce, 'v': VERSION}).encode()))
-            await writer.drain()
-            auth = json.loads(await asyncio.wait_for(read_message(reader, writer), AUTH_WAIT))
             role = auth.get('role') if isinstance(auth, dict) else None
             proof = auth.get('proof') if isinstance(auth, dict) else None
             name = clean_name(auth.get('name')) if isinstance(auth, dict) else ''
             tag = tag_of(auth.get('key')) if isinstance(auth, dict) else ''
             why = None
+            # (the host whose place a host coming back takes is in nobody's way - not for the room, not for its name)
+            full = lambda: len(self.players) - (1 if role == 'host' and self.host() else 0) >= self.cfg['maxPlayers']
+            taken = lambda: name_taken([p for p in self.players.values() if not (role == 'host' and p.role == 'host')], name)
             if role not in ('host', 'guest') or not isinstance(proof, str) or len(proof) > 128:
                 why = 'bad'
             elif not (role == 'host' and loopback and not self.local_pin) and not hmac.compare_digest(
@@ -455,8 +541,14 @@ class Hub:
                 self.note_fail(address, loopback)
             elif role == 'guest' and ((tag and tag in self.ban_tags) or address in self.ban_addresses.values()):
                 why = 'banned'
-            elif len(self.players) - (1 if role == 'host' and self.host() else 0) >= self.cfg['maxPlayers']:      # (a host coming back takes its old place)
+            elif not name:
+                why = 'noname'           # (nobody is here without a name - the host neither: who is who is plain to all)
+            elif full():
                 why = 'full'
+            elif taken():
+                # (among those here now. Is whoever has it here at all? - clear_dead; that took a moment: asked again)
+                await clear_dead(self.players, name)
+                why = 'full' if full() else 'name' if taken() else None
             if why:
                 # (said here too: whoever runs the server sees why one could not come in - it heard only the buzzer)
                 say(f'들어오지 못함: {name or "?"} [{tag or "-"}] ({address}) - {REFUSED.get(why, why)}', f'refused: {why}')
@@ -484,7 +576,7 @@ class Hub:
             say(f'접속: {"호스트" if role == "host" else "게스트"} {name or "?"} [{tag or "-"}] {pid} ({address}) - 지금 {len(self.players)}명',
                 f'joined: {role} {pid}, {len(self.players)} now')
             while True:
-                text = await read_message(reader, writer, IDLE)
+                text = await read_message(reader, writer, IDLE, player.hears)
                 try:
                     m = json.loads(text)
                 except ValueError:
@@ -493,6 +585,9 @@ class Hub:
                 if player.over_rate(len(text) * (max(1, len(self.players) - 1) if to is None else 1)):
                     say(f'너무 많이 보내서 끊음: {pid}', 'dropped (flooding)')
                     break
+                if isinstance(m, dict) and m.get('t') == 'name':
+                    self.rename(player, m.get('name'))
+                    continue
                 if isinstance(m, dict) and m.get('t') in ('rules', 'pin', 'kick', 'ban', 'bans'):
                     if role == 'host':           # (only the host sets the rules and the PIN, or sends one away; anyone else's word is not taken)
                         if m['t'] == 'rules':

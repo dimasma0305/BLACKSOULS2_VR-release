@@ -12,6 +12,7 @@ import { $data } from '../data.js';
 import { G } from '../globals.js';
 import { runningInterpreter } from '../interpreter.js';
 import { T } from '../mapmesh.js';
+import { ownScale } from '../weapons.js';
 
 export const PROTO = 11;
 export const MAX_PLAYERS = 4;         // the host and up to three in its world (unless the server's rules say more)
@@ -197,7 +198,8 @@ export function checkItem(s) {
   if (!['right', 'left'].includes(s.hand) || typeof s.large !== 'boolean' || (s.sz !== undefined && (!isNum(s.sz, 2) || s.sz < 0))) return undefined;
   const a = s.adj;
   if (!a || !isNum(a.rot, 720) || !isNum(a.offset, 100) || !isNum(a.scale, 10) || a.scale <= 0 || typeof a.flip !== 'boolean') return undefined;
-  return { icon: s.icon, kind: s.kind, wtype: s.wtype, hand: s.hand, large: s.large, sz: s.sz || 0, adj: { rot: a.rot, offset: a.offset, scale: a.scale, flip: a.flip } };
+  // (its size: the item's own here, whatever that game says - a copy from before 2026-12-11 could set it)
+  return { icon: s.icon, kind: s.kind, wtype: s.wtype, hand: s.hand, large: s.large, sz: s.sz || 0, adj: { rot: a.rot, offset: a.offset, scale: ownScale(s.kind, s.hand, s.icon), flip: a.flip } };
 }
 // what a hand holds ready or in hand instead (Coop.lookMsg U)
 export function checkUse(u) {
@@ -219,7 +221,7 @@ export function checkLook(m) {
   const hv = Array.isArray(m.hv) && m.hv.length <= 64 && m.hv.every(k => typeof k === 'string' && HALL_KEY.test(k)) && isInt(m.hm, 1, 9999) ? m.hv : null;
   // (its voice setting - 0 off, 1 listen only, 2 talk too -, for the marks by its name; -1: an older version telling none)
   const vc = [0, 1, 2].includes(m.vc) ? m.vc : -1;
-  return { chr: [name, c[1]], R, L, U, nm: cleanName(m.nm), pv: m.pv === 1, hv, hm: hv ? m.hm : 0, vc };
+  return { chr: [name, c[1]], R, L, U, nm: cleanName(m.nm), pv: m.pv === 1, hv, hm: hv ? m.hm : 0, vc, rs: m.rs === 1, rt: m.rt === 1 };
 }
 // a place and turn in the world: x, y, z, then a quaternion
 export const checkXf = a => (a === undefined || a === 0 ? null : nums(a, 7, 1e5) ? a : undefined);

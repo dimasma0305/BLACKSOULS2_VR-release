@@ -386,7 +386,7 @@ export class DamagePart {
       if (sub) { sub.takeHit(e, skill); return; }
     }
     let dmg = this.withGuardBuff(actor, () => this.computeDamage(e ? e.b : actor, actor, skill, mult));
-    dmg = Math.round(dmg * G.settings.difficulty);
+    dmg = Math.round(dmg);
     // a share of the HP / MP the skill takes away besides (HP / MP recovery with a minus - 조커 -100%, 하얀 충격
     // -99%, 황산 -25%, 톱니바퀴 MP -8%: VX Ace's item_effect_recover_hp, by the target's recovery rate); no guard
     // lessens it, a perfect guard still stops it
@@ -395,7 +395,7 @@ export class DamagePart {
       if (ef.code === 11 && (ef.value1 < 0 || ef.value2 < 0)) share += -(actor.mhp * ef.value1 + ef.value2) * actor.rec;
       if (ef.code === 12 && (ef.value1 < 0 || ef.value2 < 0)) mpShare += -(actor.mmp * ef.value1 + ef.value2) * actor.rec;
     }
-    share = Math.floor(share * G.settings.difficulty * mult);
+    share = Math.floor(share * mult);
     let blocked = false, perfect = false;
     // (parry: a blow no plain guard stops - a heavy one, or one through a guard - which a perfect guard still does)
     const guarded = shieldHit || ((blockable || parry) && this.isBlocking(ep));
@@ -424,7 +424,7 @@ export class DamagePart {
     }
     if (perfect) return;                              // (nothing got through)
     dmg += share;
-    if (mpShare > 0) actor.mp = Math.max(0, actor.mp - Math.floor(mpShare * G.settings.difficulty));
+    if (mpShare > 0) actor.mp = Math.max(0, actor.mp - Math.floor(mpShare));
     if (dmg > 0) {
       if (blocked) G.screen.hurtFlash(0.3);            // some of it still got through the guard
       if (e && this.skillLook(skill) === 'drain') this.drainStream(e, head, skill);
@@ -528,7 +528,7 @@ export class DamagePart {
   // Break cannot guard (its parry: fireGunBreak). PC: never with the hands busy otherwise (handsBusy) - held through
   // that, it comes up after it the same way
   updateGuard() {
-    const held = G.input.block() && !this.playerDead && !this.gripAdjust && !this.disarmed && !this.restrained && !this.noGuard();
+    const held = G.input.block() && !this.playerDead && !this.gripAdjust && !this.disarmed && !this.noGuard();
     const want = held && !this.handsBusy() && !this.staggered();      // (staggered - PvP: nor then; held, it comes up after)
     if (want && !this.guardUp && G.time >= (this.guardDownAt ?? -99) + GUARD_COOLDOWN) {
       this.guardUp = true;

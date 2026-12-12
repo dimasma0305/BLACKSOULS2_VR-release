@@ -1,6 +1,6 @@
 // Co-op's players: who runs a map (where the host stands; on a map the host is not on, one of the guests there), who this
 // player is to the others (its name, its look), and the rule statSync - a guest's own numbers, its level's and what it grew.
-import { HubLink, LocalLink, LocalSignal, RtcLink, cleanName, isTag, takeRules } from '../coopnet.js';
+import { HubLink, LocalLink, LocalSignal, RtcLink, cleanName, isTag, nameKey, probeServer, takeRules } from '../coopnet.js';
 import { G } from '../globals.js';
 import { DEFAULT_RULES, LEAD_TIE, MAX_TEXT, SCOPED, WORLD_RULES, isInt, isList, isNum, now, r2,
   serverUrl } from './common.js';
@@ -78,13 +78,53 @@ export class PlayersPart {
   // the tag is made here
   myName() { return cleanName(G.settings.coopName) || cleanName(G.state?.actor(1)?.name) || '?'; }
   hasName() { return this.myName() !== '?'; }
-  setMyName(name) {
+  // (keep false - a dev link's &name=: this window's only, not kept with the settings, which two windows of one
+  // browser share)
+  setMyName(name, keep = true) {
     const n = cleanName(name);
     if (!n) return false;
+    // (on a server: another there goes by that name - this player's stays as it was, and why is said; the server has the
+    // last word - onNameAnswer)
+    if (this.nameTaken(n)) { G.ui?.toast?.(G.ui.coopNote('denied name')); return false; }
+    const was = cleanName(G.settings.coopName);
     G.settings.coopName = n;
-    G.saveSettings?.();
+    if (keep) G.saveSettings?.();
+    if (this.link?.rename?.(n)) this.nameWas = was;
     return true;
   }
+  // No two players on one server under one name - the same by their letters and digits; capitals, spaces, - and _ aside
+  // (coopnet.js nameKey; coop_server.py / world_server.py: the one coming second is not let in, 'denied name' - the
+  // co-op menu says so, and it comes in once its name is another).
+  // Whether another on this server goes by that name now, as far as this game knows (the server's list of those on it
+  // at this moment - nothing else: no name is kept for anyone)
+  nameTaken(name) {
+    const l = this.link, k = nameKey(name);
+    if (!l?.keepsNames || !k) return false;
+    for (const p of l.info.values()) if (nameKey(p.name) === k) return true;
+    return false;
+  }
+  // (the server's answer to a name changed while on it: taken - or not, another having come in under it in that very
+  // moment: this player's name is again the one the server has, and why is said)
+  onNameAnswer(ok, name) {
+    const was = this.nameWas;
+    this.nameWas = undefined;
+    if (ok) return;
+    G.settings.coopName = name || was || '';
+    G.saveSettings?.();
+    G.audio?.playSystemSe(3);
+    G.ui?.toast?.(G.ui.coopNote('denied name'));
+    G.ui?.refreshCoopMenu?.();
+  }
+  // (the server told a player's name anew - it changed it there: over its head too)
+  peerNamed(id) {
+    const p = this.peers.get(id), l = this.link;
+    if (!p || !l?.keepsNames) return;
+    const n = l.info.get(id)?.name || '';
+    if (p.name !== n) { p.name = n; p.avatar?.setName(n); }
+  }
+  // is that server up, and how many are on it - asked before going in (coopnet.js probeServer: nothing is sent to it):
+  // what the co-op menu's server lists show beside each server's name
+  askServer(server, wait) { return probeServer(serverUrl(server), wait); }
   myKey() {
     if (/^[0-9a-f]{32}$/.test(this.key)) return this.key;
     let k = G.settings.coopKey;
@@ -100,8 +140,9 @@ export class PlayersPart {
       this.myTag = [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
     } catch { this.myTag = ''; }
   }
-  // another player's name (as it says it) and tag (the server's word; over the dev links its own)
-  nameOf(id) { return this.peers.get(id)?.name || this.link?.info?.get(id)?.name || '?'; }
+  // another player's name and tag: the server's word (the name, on a server from before it kept them - keepsNames - and
+  // over the dev links: as the player itself says it)
+  nameOf(id) { const l = this.link; return (l?.keepsNames ? l.info.get(id)?.name : this.peers.get(id)?.name || l?.info?.get(id)?.name) || '?'; }
   // a chat line's or a voice's sender, as this player knows it (the community server: its list of who is on it too); one
   // this player muted (co-op menu → members: kept by its tag)
   chatName(id) { return this.roster.find(r => r[0] === id)?.[1] || this.nameOf(id); }
@@ -190,13 +231,28 @@ export class PlayersPart {
   // (guest) by how much this player's numbers are brought to the host's now, if at all: { p, hp, mp }
   syncFactors() { const k = this.phantom ? G.state?.party?.leader()?.syncScale : null; return k ? { p: k[2], hp: k[0], mp: k[1] } : null; }
 
+  // Nobody goes onto a server without a name (the servers let none in - 'noname'; a server from before would: not from
+  // this game either). The co-op menu asks for one first (coopmenu.js coopNameFirst); gone at with none all the same,
+  // nothing is begun and why is said, as a server's refusal is
+  nameless(server) {
+    if (this.hasName()) return false;
+    this.lastServer = server;
+    this.lastError = 'denied noname';
+    G.audio?.playSystemSe(3);
+    this.tellWhy();
+    return true;
+  }
   // open this world on a co-op server (this PC's: { local: true, port }; or one elsewhere, with its host PIN)
   openWorld(server) {
+    if (this.nameless(server)) return false;
     this.start('host', () => new HubLink(serverUrl(server), { role: 'host', pin: server.local ? '' : server.hostPin || '', key: this.myKey(), name: this.myName(), bans: this.banTags() }), server);
+    return true;
   }
   // go into the world of whoever hosts on that server (its PIN)
   visit(server) {
+    if (this.nameless(server)) return false;
     this.start('guest', () => new HubLink(serverUrl(server), { role: 'guest', pin: server.pin || '', key: this.myKey(), name: this.myName() }), server);
+    return true;
   }
   // (dev) two windows of this browser: ?coop=host|join&room=.. - over a BroadcastChannel, or WebRTC (&link=rtc,
   // one guest)
@@ -221,7 +277,8 @@ export class PlayersPart {
     const link = makeLink();
     link.onmessage = (text, from) => { if (this.link === link) this.receive(text, from); };
     link.onclose = why => { if (this.link === link && this.role) this.linkLost(why); };
-    link.onpeer = (id, role, on) => { if (this.link === link && !on) this.peerGone(id, 'left'); else if (this.link === link && on) this.lookKey = ''; };
+    link.onpeer = (id, role, on) => { if (this.link === link && !on) this.peerGone(id, 'left'); else if (this.link === link && on) { this.lookKey = ''; this.peerNamed(id); } };
+    link.onname = (ok, name) => { if (this.link === link) this.onNameAnswer(ok, name); };
     link.onrules = rules => { if (this.link === link) this.onRules(rules); };
     link.onworld = m => { if (this.link === link) this.onWorldMsg(m); };
     this.link = link;

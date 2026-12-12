@@ -90,9 +90,14 @@ export function defaultAdjust(kind, wtype, hand = 'right', iconIndex = 0) {
 }
 // how an icon's item is laid in the hand: 'fist' (a knuckle duster across the fist) or the usual way (null)
 export function iconLayout(iconIndex, hand = 'right') { return iconPose(hand, iconIndex)?.layout || null; }
+// (its size is the item's own - defaultAdjust: the menu set it once, 0.3-3 times; a size kept from then is not used - a
+// longer blade reaches further, the user, 2026-12-11)
 export function getAdjust(key, kind, wtype, hand, iconIndex = 0) {
-  return { ...defaultAdjust(kind, wtype, hand, iconIndex), ...(store[key] || {}) };
+  const { scale, ...own } = store[key] || {};
+  return { ...defaultAdjust(kind, wtype, hand, iconIndex), ...own };
 }
+// the size an item is held at (another player's too, whatever its game says - coop/common.js checkItem)
+export function ownScale(kind, hand, iconIndex) { return kind === 'shield' ? 1 : iconPose(hand, iconIndex)?.scale ?? 1; }
 let onChange = null;
 export function onAdjustChange(fn) { onChange = fn; }
 export function adjustStore() { return store; }

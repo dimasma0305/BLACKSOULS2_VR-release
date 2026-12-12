@@ -19,9 +19,10 @@ G.weaponAdjust = { get: getAdjust, set: setAdjust, reset: resetAdjust };
 export const HERB_ICONS = [635, 636];
 export const SYRINGE_ICON = 649;
 
-// how hard a VR swing must be to count (setting 휘두르기 판정): blade-tip speed in m/s, and how far the
-// tip must have travelled in the last ~0.14 s (a real arc, not a flick of the wrist)
-export const SWING_LEVELS = [[2.6, 0.2], [3.4, 0.28], [4.4, 0.36], [5.4, 0.45]];
+// how hard a VR swing must be to count: blade-tip speed in m/s, and how far the tip must have travelled in the last
+// ~0.14 s (a real arc, not a flick of the wrist). One strength for everyone - what the setting 휘두르기 판정 called
+// '강하게' (the user, 2026-12-11: no setting; its lighter and harder steps went with it)
+export const SWING_NEED = [4.4, 0.36];
 // a guard raised this soon before the blow lands is a perfect guard: no damage and a fifth of the HP back, then
 // for a few seconds stronger blows and DEF / MDF two buff levels up (x1.5, the game's own buff rate)
 export const PERFECT_GUARD = 0.25, POWER_BUFF = { mult: 1.5, time: 5 }, GUARD_BUFF = { level: 2, heal: 0.2 };
@@ -509,7 +510,6 @@ export class ActionEnemy {
     this.hitCooldown = 0;
     this.flash = 0;
     this.knock = { x: 0, y: 0 };
-    this.path = null; this.pathTimer = 0;
     this.hidden = !!opts.hidden;
     this.alertTime = 0;
     this.stationary = holdsPlace(enemyId);

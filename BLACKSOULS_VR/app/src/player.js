@@ -89,15 +89,15 @@ export class Player {
     this.lastTile = { x: pc.x, y: pc.y };     // (a teleport is not a step onto the cell)
     if (dir) this.faceDirection(dir);
   }
-  // thrown by a heavy blow (setting 강한 공격에 밀려남): pushed dist metres along (dx, dy) in a moment, fast at
+  // thrown by a heavy blow: pushed dist metres along (dx, dy) in a moment, fast at
   // first and slowing - walls, the map's edge and a boss arena's fog stop it as they stop walking - and/or sent
   // up at `up` m/s (the cosmetic jump's way up; a jump goes up at 3.1)
   // Blown up into the sky by a boss's wind (윈터벨의 바람's 바람에 날리기 - combat.js / bossmoves.js liftInfo): up over a
   // moment and held there, swaying, no ground to walk on, out of the reach of blows; then dropped hard (dropDown: its fall's
-  // blow lands as the feet touch the ground) or let down gently (floatDown: the wind gone). Not with 강한 공격에 밀려남 off:
-  // the view stays on the ground (the fall still comes)
+  // blow lands as the feet touch the ground) or let down gently (floatDown: the wind gone). (Always: the setting 강한
+  // 공격에 밀려남 went on 2026-12-11 - the user: on, no setting)
   liftUp(top = 5.5) {
-    if (G.settings.hitKnockback === false || this.air) return false;
+    if (this.air) return false;
     this.air = { y: this.jumpY || 0, from: this.jumpY || 0, top, t: 0, phase: 'up' };
     this.jumpY = 0; this.jumpV = 0;
     return true;
@@ -127,13 +127,17 @@ export class Player {
     return 0;
   }
   knockback(dx, dy, dist, up = 0) {
-    if (G.settings.hitKnockback === false) return;
     const l = Math.hypot(dx, dy);
     if (dist > 0 && l > 1e-6) {
       this.knock = { t: 0.35, dur: 0.35, dx: dx / l, dy: dy / l, dist };
       this.knockedUntil = G.time + 0.4;
     }
     if (up > 0) this.jumpV = Math.max(this.jumpV || 0, up);
+  }
+  // the view turned by an angle about the head (rad, counterclockwise seen from above), the head staying where it is
+  turnView(angle) {
+    if (G.vr) this.rotateRigAroundHead(angle);
+    else this.yaw += angle;
   }
   faceDirection(dir) {
     const yaw = { 2: Math.PI, 4: Math.PI / 2, 6: -Math.PI / 2, 8: 0 }[dir];
@@ -168,7 +172,6 @@ export class Player {
     if (G.combat?.playerDead) return false;
     if (m.interpreter.running() && m.interpreter.waitMode !== 'battle') return false;
     if (G.coop?.heldByScene?.()) return false;          // (co-op guest: the host's scene holds it too)
-    if (G.combat?.restrained) return false;            // (asleep, stunned... - setting 행동 불가 상태이상)
     return true;
   }
 

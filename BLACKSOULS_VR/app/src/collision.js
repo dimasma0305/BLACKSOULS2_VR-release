@@ -11,6 +11,9 @@ function edgeOpen(x, y, d) {
   x = m.wrapX(x); y = m.wrapY(y);
   const x2 = m.wrapX(x + dx), y2 = m.wrapY(y + dy);
   if (!g.valid(x, y) || !g.valid(x2, y2)) return false;
+  // (a stage set on either side - stageset.js: its own edges on its side; the map's side, a cell one can stand on)
+  const sa = G.terrain?.setAt(x, y), sb = G.terrain?.setAt(x2, y2);
+  if (sa || sb) return (sa ? sa.passable(x, y, d) : G.terrain.standable(x, y)) && (sb ? sb.passable(x2, y2, 10 - d) : G.terrain.standable(x2, y2));
   // (the dark or a way opened for a boss fight, and what it shut beyond the way - arena.js)
   if (G.arena?.shuts?.(x, y) || G.arena?.shuts?.(x2, y2)) return false;
   if ((G.arena?.opens(x2, y2) || G.arena?.opens(x, y)) && m.walkable(x, y) && m.walkable(x2, y2)) return true;
@@ -75,7 +78,9 @@ function cellShut(x, y) {
   let v = edgeCache.get(k);
   if (v === undefined) {
     const fake = { isPlayer: false };
-    v = m.grid.valid(x, y) && (!!G.arena?.shuts?.(x, y) || (!G.arena?.opens(x, y) && ![2, 4, 6, 8].some(d => m.passableFor(fake, x, y, d))));
+    const set = G.terrain?.setAt(x, y);
+    v = set ? !set.walkable(x, y)
+      : m.grid.valid(x, y) && (!!G.arena?.shuts?.(x, y) || (!G.arena?.opens(x, y) && ![2, 4, 6, 8].some(d => m.passableFor(fake, x, y, d))));
     edgeCache.set(k, v);
   }
   return v;

@@ -70,7 +70,6 @@ export class MusicPart {
       } finally { if (coop) coop.lootDepth--; }
       if (exp) for (const a of party.members()) a.changeExp(a.currentExp + Math.floor(exp * a.exr));
       G.state.system.winCount++;
-      if (battle.event) this.defeated.set(battle.event, G.time);
     } else if (battle.result === 2 && !battle.canLose) {
       this.onPartyDead();
     } else if (battle.result === 1) {

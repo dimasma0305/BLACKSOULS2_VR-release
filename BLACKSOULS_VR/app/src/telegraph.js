@@ -31,7 +31,9 @@ let floorMap = null;
 function floorHeights() {
   const mesh = G.view?.mesh, g = G.map?.grid;
   if (!mesh || !g || !G.floorAt || G.view.mapId !== G.map.mapId) return null;
-  if (floorMap?.mesh === mesh) return floorMap;
+  // (a stage set coming or going changes the floor cell by cell - stageset.js: read again each time)
+  const stamp = G.terrain?.stamp || 0;
+  if (floorMap?.mesh === mesh && floorMap.stamp === stamp) return floorMap;
   floorMap?.tex.dispose();
   const w = g.w, h = g.h, data = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[x + y * w] = G.floorAt(x, y);
@@ -41,7 +43,7 @@ function floorHeights() {
   tex.needsUpdate = true;
   FLOOR.tex.value = tex;
   FLOOR.size.value.set(w * T, h * T);
-  floorMap = { mesh, data, tex, w, h };
+  floorMap = { mesh, data, tex, w, h, stamp };
   return floorMap;
 }
 // The heights of the floors a flat thing lying at (x, y, z) covers out to reach (m): y (its own) first, then each other floor

@@ -2,7 +2,7 @@
 // draws on - a panel in the world (a canvas on a plane), lists, the menu screen, item grids, the keyboard - and their helpers.
 import * as THREE from 'three';
 import { clipChatText } from '../coopchat.js';
-import { NAME_LEN, cleanName } from '../coopnet.js';
+import { NAME_LEN, typedName } from '../coopnet.js';
 import { $data } from '../data.js';
 import { FONT, fontLook, gameFont } from '../fonts.js';
 import { G } from '../globals.js';
@@ -43,7 +43,7 @@ export const clipText = (t, max) => { const a = [...String(t || '')]; return a.l
 // where the map shows (설정 → 지도): in VR over the right hand (as it starts), else a corner of the view
 export const minimapWhere = () => (G.vr && minimapPlace().hand ? tr('지금 있는 곳 둘레의 지도를 오른손 위에 띄웁니다') : tr('지금 있는 곳 둘레의 지도를 화면 구석에 띄웁니다'));
 // the rows of the settings menu (showSettingsMenu): coming back from one of them goes back there, not to the menu
-export const SETTING_IDS = ['minimap', 'turn', 'diff', 'options', 'adjust', 'spectator'];
+export const SETTING_IDS = ['minimap', 'turn', 'options', 'adjust', 'spectator'];
 // 하늘 색's list (the first: the original's black - none chosen too, sky.js DEFAULT_SKY; the third: dawn)
 export const SKY_COLORS = ['#030305', '#0b1430', '#3a4868', '#2a2140', '#5a6470', '#7fa8d8', '#b0705a', '#9aa0a6'];
 export const skyColorName = hex => {
@@ -792,7 +792,7 @@ export const clipChat = (s, max) => clipChatText(s, max);
 // the game's keyboard (English): a name's (letters, digits, _ and -) - or, given its rows and rules, a chat line's (with 한/영:
 // the letters' keys Korean jamo, put together into syllables as they are typed - the one being typed shown at the end)
 export class KeyboardPanel {
-  constructor(rows = KEY_ROWS, clip = clipName, clean = cleanName) {
+  constructor(rows = KEY_ROWS, clip = clipName, clean = typedName) {
     this.rows = rows; this.clip = clip; this.clean = clean;
     this.lang = 'en'; this.ko = new Hangul();
     this.unit = 86; this.keyH = 62; this.rowH = 74; this.top = 196;

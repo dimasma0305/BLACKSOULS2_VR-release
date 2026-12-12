@@ -119,6 +119,8 @@ export function makeBillboardMaterial(params) {
         vec2 bbDir = uViewer.xz - (modelMatrix * vec4(center, 1.0)).xz;   // (where the map stands: a looping map moves it)
         float bbLen = length(bbDir);
         bbDir = bbLen > 0.0001 ? bbDir / bbLen : vec2(0.0, 1.0);
+        // (told in the map's own axes: a map laid turned - a stage set, stageset.js - still shows its pictures to the viewer)
+        bbDir = normalize((vec3(bbDir.x, 0.0, bbDir.y) * mat3(modelMatrix)).xz);
         vec3 objectNormal = vec3(bbDir.x, 0.0, bbDir.y);`)
       .replace('#include <begin_vertex>', `
         vec3 bbRight = vec3(bbDir.y, 0.0, -bbDir.x);

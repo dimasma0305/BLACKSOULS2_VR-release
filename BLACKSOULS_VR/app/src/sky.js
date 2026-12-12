@@ -74,6 +74,7 @@ export class Sky {
     this.name = '';
     this.token = 0;
     this.offset = 0;
+    this.turn = 0;          // quarter turns it stands turned by, clockwise from above (a stage set laid turned: stageset.js)
   }
   // the picture this map shows round its sky ('' none)
   wanted(map) {
@@ -214,5 +215,6 @@ export class Sky {
     if (!this.group) return;
     const h = G.player?.headWorld ? G.player.headWorld(this.group.position) : null;
     if (h) this.group.position.y += this.offset;
+    this.group.rotation.y = -this.turn * Math.PI / 2;
   }
 }

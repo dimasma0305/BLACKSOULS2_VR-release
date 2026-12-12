@@ -63,14 +63,15 @@ export class MenuPart {
     this.menuId = id;
     this.showMainMenu();
   }
-  // this version's own settings (the original's menu has none): the map in the corner, turning, the enemies' strength,
-  // combat and display, the hold of weapons and shields, the PC monitor's view
+  // this version's own settings (the original's menu has none): the map in the corner, turning, combat and display, the
+  // hold of weapons and shields, the PC monitor's view. (None that makes the game easier than the original's own - the
+  // user, 2026-12-11: "치트성 설정들 빼버려": the enemies' strength x0.5-1.5 that stood here is gone, and the size of the
+  // held weapon - ui/heldadjust.js; the original's own difficulty, picked in its library, is the game's.)
   showSettingsMenu(id) {
     const s = G.settings;
     const items = [
       { text: tr('지도'), id: 'minimap', right: s.minimap !== false ? tr('켬') : tr('끔'), desc: minimapWhere() },
       { text: tr('회전 방식: {v}', { v: s.snapTurn ? tr('스냅 {a}°', { a: s.snapAngle }) : tr('부드럽게') }), id: 'turn' },
-      { text: tr('난이도(적 공격력): ×{v}', { v: s.difficulty.toFixed(2) }), id: 'diff' },
       { text: tr('전투·화면 설정'), id: 'options' },
       { text: tr('무기·방패 모양 조정'), id: 'adjust' },
       { text: tr('PC 모니터 관전 화면 설정'), id: 'spectator' },
@@ -106,9 +107,6 @@ export class MenuPart {
         G.saveSettings?.(); this.reopenMain('turn'); break;
       case 'spectator': this.showSpectatorMenu(); break;
       case 'options': this.showOptionsMenu(); break;
-      case 'diff':
-        s.difficulty = s.difficulty >= 1.5 ? 0.5 : +(s.difficulty + 0.25).toFixed(2);
-        G.saveSettings?.(); this.reopenMain('diff'); break;
       default: break;
     }
   }
@@ -410,28 +408,18 @@ export class MenuPart {
   // ---- combat / display options ----
   showOptionsMenu(index = 0) {
     const s = G.settings;
-    const SWING = [tr('약하게'), tr('보통'), tr('강하게'), tr('아주 강하게')];
-    const WEIGHT = [tr('끔'), tr('약하게'), tr('보통'), tr('강하게')];
     const ANIMS = { all: tr('모두'), skills: tr('스킬만 (일반 공격 제외)'), off: tr('끔') };
-    const RESPAWN = { map: tr('맵을 나갔다 오면'), slow: tr('1분 뒤 (멀리 있을 때)'), original: tr('원작대로 10초 뒤') };
     const cycle = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
     const items = [
-      { text: tr('휘두르기 판정'), id: 'swing', right: SWING[s.swingLevel ?? 2], desc: tr('이 정도 세기로 휘둘러야 공격이 들어갑니다 (VR)') },
-      { text: tr('무기 무게감'), id: 'weight', right: WEIGHT[s.weaponWeight ?? 2], desc: tr('무거운 무기일수록 세게 휘두르면 늦게 따라오고 멈춰도 더 나가며, 수평으로 들면 처집니다 · 가벼운 무기는 손에 딱 붙어 있습니다 (VR)') },
       { text: tr('이펙트 밝기'), id: 'fx', right: `${Math.round((s.fxBrightness ?? 0.5) * 100)}%`, desc: tr('번쩍임·빛·스킬 애니메이션의 밝기') },
       { text: tr('무기 잔상'), id: 'bladeTrail', right: s.bladeTrail === false ? tr('끔') : tr('켬'), desc: tr('무기를 벨 때 지나간 자리에 잔상이 잠깐 남습니다 (PC: 베는 동안 · VR: 공격이 들어가는 세기로 휘두를 때)') },
       { text: tr('벽 불꽃'), id: 'wallSparks', right: s.wallSparks === false ? tr('끔') : tr('켬'), desc: tr('휘두른 무기가 벽이나 바닥에 닿으면 불꽃이 튑니다') },
       { text: tr('벽 타격 소리'), id: 'wallSound', right: s.wallSound === 0 ? tr('끔') : tr('켬'), desc: tr('휘두른 무기가 벽이나 바닥에 닿아 불꽃이 튈 때마다 나는 소리 (벽 불꽃이 켜져 있을 때만 납니다)') },
       { text: tr('벽 타격 음량'), id: 'wallVolume', right: `${Math.round((s.wallVolume ?? 0.4) * 100)}%`, desc: tr('벽 타격 소리의 크기 · 바꿀 때마다 들려줍니다') },
-      { text: tr('조준 십자선'), id: 'crosshair', right: s.crosshair === false ? tr('끔') : tr('켬'), desc: tr('총·활처럼 쏘는 무기를 들면 화면 가운데에 십자선이 보입니다 · 쏜 것은 십자선이 가리키는 곳으로 갑니다 (PC)') },
       { text: tr('스킬 애니메이션'), id: 'anims', right: ANIMS[s.skillAnims || 'all'], desc: tr('원작 스킬·공격 애니메이션을 대상 위치에 재생합니다') },
-      { text: tr('적이 벽 통과'), id: 'walls', right: s.enemyThroughWalls === false ? tr('끔') : tr('켬'), desc: tr('쫓아오는 적이 벽이나 소품에 끼지 않고 통과합니다') },
-      { text: tr('쓰러뜨린 적 부활'), id: 'respawn', right: RESPAWN[s.respawn || 'map'], desc: tr('원작은 10초 뒤에 같은 자리에서 다시 나타납니다') },
-      { text: tr('브레이크 판정'), id: 'break', right: (s.breakRule || 'original') === 'easy' ? tr('쉽게 (공격 준비 중이면)') : tr('원작대로'), desc: tr('원작대로: 대부분의 적은 기를 모을 때(금색 빛)나 방어할 때만 브레이크가 통합니다') },
       { text: tr('전투 BGM'), id: 'bgm', right: (s.battleBgm || 'boss') === 'all' ? tr('모든 전투 (원작)') : tr('보스전만'), desc: tr('보스전만: 전용 곡이 있는 전투만 음악이 바뀝니다 · 모든 전투: 일반 전투도 전투곡') },
       { text: tr('피격 붉은 테두리'), id: 'hitFlash', right: s.hitFlash === false ? tr('끔') : tr('켬'), desc: tr('공격에 맞으면 시야 가장자리가 잠깐 붉게 물듭니다') },
       { text: tr('피격 흔들림'), id: 'hitShake', right: s.hitShake === false ? tr('끔') : tr('켬'), desc: tr('공격에 맞으면 시야가 맞은 방향으로 살짝 흔들립니다 (멀미가 나면 끄세요)') },
-      { text: tr('강한 공격에 밀려남'), id: 'knock', right: s.hitKnockback === false ? tr('끔') : tr('켬'), desc: tr('보스의 돌진에 맞으면 밀려나고, 뛰어올라 내려찍는 공격에 맞으면 위로 튀어오릅니다 (멀미가 나면 끄세요)') },
       { text: tr('하늘 배경'), id: 'sky', right: s.sky === false ? tr('끔') : tr('켬'), desc: tr('야외 맵의 원작 배경 그림(하늘·바다·우주 등)을 하늘에 두릅니다 (끄면 하늘 색의 하늘)') },
       { text: tr('하늘 색'), id: 'skyColor', right: skyColorName(s.skyColor), desc: tr('원작 배경 그림이 없는 곳의 하늘 색 (원작: 검정)') },
       { text: tr('맵 안개'), id: 'fxFog', right: s.fxFog === false ? tr('끔') : tr('켬'), desc: tr('원작 맵에 깔리는 안개·그늘·물빛을 보여 줍니다') },
@@ -439,35 +427,26 @@ export class MenuPart {
       { text: tr('순간 노이즈 때 화면'), id: 'noiseView', right: s.noiseView === 'follow' ? tr('머리를 따라옴') : tr('멈춤 (원작)'), desc: tr('원작은 순간 노이즈 동안 화면이 그대로 멈춥니다 · 헤드셋에서 어지러우면 머리를 따라오게 바꾸세요 (게임은 어느 쪽이든 멈춥니다)') },
       { text: tr('화면 노이즈'), id: 'fxNoise', right: s.fxNoise === false ? tr('끔') : tr('켬'), desc: tr('원작 연출의 필름 노이즈와 순간 노이즈를 눈앞에 보여 줍니다 (어지러우면 끄세요)') },
       { text: tr('필드 몬스터 원작 그림'), id: 'fieldSprites', right: s.fieldSprites === true ? tr('켬') : tr('끔'), desc: tr('돌아다니는 몬스터가 전투가 시작되기 전에는 원작의 필드 그림으로 보입니다 (끄면 처음부터 전투 그림)') },
-      { text: tr('행동 불가 상태이상'), id: 'restrain', right: s.restrainStates === true ? tr('켬') : tr('끔'), desc: tr('수면·스턴 등에 걸리면 원작처럼 그동안 움직이거나 공격할 수 없습니다 (끄면 움직일 수 있음)') },
     ];
     this.list.open(tr('전투·화면 설정'), items, {
       index,
       onSelect: (i, it) => {
-        if (it.id === 'swing') s.swingLevel = ((s.swingLevel ?? 2) + 1) % 4;
-        if (it.id === 'weight') { s.weaponWeight = ((s.weaponWeight ?? 2) + 1) % 4; G.combat?.weaponLag.setSway(G.combat.weaponSway()); }
         if (it.id === 'fx') s.fxBrightness = cycle([0.25, 0.5, 0.75, 1], s.fxBrightness ?? 0.5);
         if (it.id === 'bladeTrail') s.bladeTrail = s.bladeTrail === false;
         if (it.id === 'wallSparks') s.wallSparks = s.wallSparks === false;
         // (on or off; how loud - and what a blade dragged along a wall sounds like then)
         if (it.id === 'wallSound') { s.wallSound = s.wallSound === 0 ? undefined : 0; wallSample(); }
         if (it.id === 'wallVolume') { s.wallVolume = cycle(WALL_VOLUMES, s.wallVolume ?? 0.4); wallSample(); }
-        if (it.id === 'crosshair') s.crosshair = s.crosshair === false;
         if (it.id === 'anims') s.skillAnims = cycle(['all', 'skills', 'off'], s.skillAnims || 'all');
-        if (it.id === 'walls') s.enemyThroughWalls = s.enemyThroughWalls === false;
-        if (it.id === 'respawn') s.respawn = cycle(['map', 'slow', 'original'], s.respawn || 'map');
         if (it.id === 'bgm') s.battleBgm = (s.battleBgm || 'boss') === 'all' ? 'boss' : 'all';
-        if (it.id === 'break') s.breakRule = (s.breakRule || 'original') === 'easy' ? 'original' : 'easy';
         if (it.id === 'hitFlash') s.hitFlash = s.hitFlash === false;
         if (it.id === 'hitShake') s.hitShake = s.hitShake === false;
-        if (it.id === 'knock') s.hitKnockback = s.hitKnockback === false;
         if (it.id === 'sky') { s.sky = s.sky === false; G.sky?.refresh(); }
         if (it.id === 'skyColor') { this.showSkyColorMenu(0, i); return; }
         if (it.id === 'fxFog') s.fxFog = s.fxFog === false;
         if (it.id === 'fxWeather') s.fxWeather = s.fxWeather === false;
         if (it.id === 'fxNoise') s.fxNoise = s.fxNoise === false;
         if (it.id === 'noiseView') s.noiseView = s.noiseView === 'follow' ? undefined : 'follow';
-        if (it.id === 'restrain') s.restrainStates = s.restrainStates !== true;
         if (it.id === 'fieldSprites') s.fieldSprites = s.fieldSprites !== true;
         G.saveSettings?.();
         this.showOptionsMenu(i);

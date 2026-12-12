@@ -11,21 +11,20 @@ export const G = {
   three: null,     // { renderer, scene, camera, rig }
   settings: {
     snapTurn: true, snapAngle: 30, smoothTurnSpeed: 120,     // (moving: the original's own speed - player.js originalSpeed)
-    vignette: true, difficulty: 1.0, showDamage: true, eyeHeight: 1.6, handedness: 'right',
+    vignette: true, showDamage: true, eyeHeight: 1.6, handedness: 'right',
     spectator: true,       // show the headset view on the PC monitor for people watching
     spectatorLevel: false, // keep the spectator horizon level (ignore head roll)
     spectatorSmooth: 0,    // 0 off, 1 light, 2 medium, 3 strong
     spectatorFov: 80,
-    swingLevel: 2,           // how hard a VR swing must be to hit: 0 light, 1 normal, 2 strong, 3 very strong
     fxBrightness: 0.5,       // flashes, glows and animation sprites (0.25 .. 1)
     skillAnims: 'all',       // RPG Maker animation sprites: 'all' | 'skills' (not plain attacks) | 'off'
-    enemyThroughWalls: true, // chasing enemies pass through walls and props instead of getting stuck
-    respawn: 'map',          // defeated field enemies: 'map' (back after leaving the map) | 'slow' | 'original' (10 s)
     battleBgm: 'boss',       // battle music: 'boss' (only fights with their own BGM) | 'all' (every fight, like the original)
-    breakRule: 'original',   // Break: 'original' (the enemy's rate; most open up only while charging / guarding) | 'easy'
     hitFlash: true,          // being hit: the edges of the view flush red
     hitShake: true,          // being hit: the view is knocked a little (it can make some people sick in a headset)
-    // crosshair: false - (PC) no cross in the middle of the view while a weapon that shoots is held - a gun, a bow, 메리의 지팡이 (combat/gear.js updateCrosshair)
+    // (No settings that change how the game plays - the user, 2026-12-11. Gone, each fixed at one value and whatever a
+    // settings file still says of it ignored: difficulty, held-item size, stageSets; swingLevel (the '강하게' swing),
+    // weaponWeight (as it is), crosshair (shown), enemyThroughWalls (through), respawn (the original's: by the enemy's own event),
+    // breakRule (the original's), hitKnockback (knocked away), restrainStates (no state holds the player))
     // (bladefx.js: on unless turned off) bladeTrail: the afterimage a cutting blade leaves; wallSparks: sparks where it meets a wall or the ground
     // wallSound: 0 - no sound at the sprays of sparks off a wall (anything else: bladefx.js WALL_SOUND is heard at every one);
     // wallVolume: how loud, of that sound's own volume (0.2 .. 1; not set: 0.4)

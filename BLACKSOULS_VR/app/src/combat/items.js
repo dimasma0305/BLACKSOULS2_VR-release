@@ -15,7 +15,6 @@ export class ItemPart {
   // ---- items ---------------------------------------------------------------------------
   useItem(item, from) {
     if (!item || this.spectating) return false;
-    if (this.restrained && from !== 'quick') { this.restrainedBuzz(); return false; }
     if (this.staggered() && from === 'menu') { G.audio?.playSystemSe(3); return false; }      // (staggered - PvP)
     if (from === 'menu' && this.inCombat && G.state.party.leader()?.itemSealed()) {
       G.ui.toast(`${stripEscapes(item.name)}: ${tr('봉인되어 있습니다')}`, item.icon_index); G.audio?.playSystemSe(3);
@@ -202,7 +201,6 @@ export class ItemPart {
     if (!obj || !actor || this.playerDead) return false;
     const name = stripEscapes(obj.name);
     const fail = msg => { G.ui.toast(`${name}: ${msg}`, obj.icon_index); G.audio?.playSystemSe(3); return false; };
-    if (this.restrained) { this.restrainedBuzz(); return false; }
     if (this.staggered()) { G.audio?.playSystemSe(3); return false; }            // (staggered - PvP: nothing for a moment)
     if (this.healing) return fail(tr('다른 아이템을 쓰는 중'));
     if (obj.occasion === 3) return fail(tr('사용할 수 없습니다'));
@@ -283,7 +281,6 @@ export class ItemPart {
   useSkillFromMenu(skill) {
     const actor = G.state.party.leader();
     if (!actor || !skill || this.spectating) return false;
-    if (this.restrained) { this.restrainedBuzz(); return false; }
     skill = this.skillByState(actor, skill);
     const ok = actor.skillCostPayable(skill) && !actor.skillSealed(skill.id) && actor.skillTypeUsable(skill) && this.skillCooling(skill) <= 0;
     if (!ok || (skill.scope >= 1 && skill.scope <= 6) || skill.occasion === 1 || skill.occasion === 3) { G.audio?.playSystemSe(3); return false; }

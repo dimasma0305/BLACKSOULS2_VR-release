@@ -190,6 +190,10 @@ export class PvpPart {
       list.push(e);
     }
     G.combat.applyPuppets(list);
+    // (the rooms of a stage play run there: the same ground here - theater.js takeNetSets)
+    G.theater?.takeNetSets?.(this.setsFrom(m.rs));
+    // (and how its stage is dressed - the curtain, the scenery: shown here as there - theater.js takeStaging)
+    G.theater?.takeStaging?.(this.stagingFrom(m.th));
   }
   // the host's screen tone, brightness (faded in and out with it - update) and music
   // a screen as the one sending it has it (the host, or a guest leading a map - each one's kept: the one running the map

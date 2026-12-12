@@ -143,7 +143,8 @@ export class SymbolPart {
     if (!e || e.battle || s.engaged || !this.isSymbolPage(ev) || !(ev.characterName || ev.tileId > 0)) return null;
     return { fx: e.fx, fy: e.fy, dir: e.fieldDir || ev.direction, pattern: e.fieldPattern ?? 1 };
   }
-  hidesEvent(ev) { return (this.controlsEvent(ev) && !this.fieldLook(ev)) || this.eventInBattle(ev) || this.holdsPage(ev) || !!G.arena?.hides(ev) || this.sharesOpenFight(ev) || this.phantomHides(ev); }
+  // (an event standing where a stage set lies over the map - stageset.js: out of sight and out of the way with its ground)
+  hidesEvent(ev) { return (this.controlsEvent(ev) && !this.fieldLook(ev)) || this.eventInBattle(ev) || !!G.arena?.hides(ev) || this.sharesOpenFight(ev) || this.phantomHides(ev) || !!G.terrain?.setAt(ev.x, ev.y); }
   // which way a roaming body walks and its step, from how it moved since the frame before (its event's picture drawn
   // where it is - fieldLook, bodiesForEvents); a jump to the map's other side - a looping map - is no step
   fieldStep(e) {
@@ -191,20 +192,9 @@ export class SymbolPart {
     return true;
   }
   eventInBattle(ev) { return this.battles.some(b => !b.done && b.event === ev) || this.detached.some(d => d.ev === ev); }
-  // 원작: beaten field enemies come back 10 s later (their self switch D page waits 600 frames, then
-  // switches back). That suits battles that freeze the map; fought in real time they seem to never go
-  // away, so by default the comeback waits until the player has left the map (setting 쓰러뜨린 적 부활)
-  holdsPage(ev) {
-    const mode = G.settings.respawn || 'map';
-    if (mode === 'original' || !this.defeated.has(ev)) return false;
-    const page = ev.page;
-    if (!page || ev.trigger !== 4) return false;
-    if (page._respawn === undefined) page._respawn = (page.list || []).some(c => c.code === 123 && c.parameters[1] === 1);
-    if (!page._respawn) return false;
-    if (mode === 'map') return true;
-    const pc = G.map.playerChar;
-    return G.time - this.defeated.get(ev) < 60 || Math.hypot(G.map.nearX(ev.x, pc.fx) - pc.fx, G.map.nearY(ev.y, pc.fy) - pc.fy) < 8;
-  }
+  // (원작: a beaten field enemy comes back by its own event - the page its self switch leads to waits, then switches
+  // itself back. That page runs here as any other, nothing holds it: the port once kept such an enemy down until the
+  // map was left, and had a setting for it (쓰러뜨린 적 부활) - both gone, the user 2026-12-12: "원작대로 맞추라고")
   // a fight started by touching / talking to an event: the event's commands wait for the result on
   // their own, so the menu, exits and other events stay usable meanwhile
   // what the events of the fights still on changed before them ([key, value before]: 'S:id', 'V:id', 'SS:selfKey') - a
@@ -381,10 +371,9 @@ export class SymbolPart {
     const at = list.findIndex(c => c.code === 301);
     return (s.isBoss = at >= 0 && this.isBossFight({ list, index: at }, $data.troops[s.troopId]) && this.oneOffSymbol(s, s.troopId));
   }
-  // chasing enemies go straight through walls and props unless the setting says otherwise
-  // (wandering ones keep to the floor)
-  throughWalls() { return G.settings.enemyThroughWalls !== false; }
-  moveEnemyToward(e, tx, ty, stepTiles, collide = !this.throughWalls()) {
+  // chasing enemies go straight through walls and props, never stuck on them (always: the setting 적이 벽 통과 went on
+  // 2026-12-11 - the user: on, no setting); wandering ones keep to the floor (collide)
+  moveEnemyToward(e, tx, ty, stepTiles, collide = false) {
     const dx = tx - e.fx, dy = ty - e.fy;
     const d = Math.hypot(dx, dy);
     if (d < 0.05) return;

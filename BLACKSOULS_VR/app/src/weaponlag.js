@@ -12,9 +12,8 @@ const ZETA = 0.8;              // the wrist's damping (1: critical): below 1 a m
 const BRAKE = 2;               // past where the hand holds it, the wrist brakes it this much harder than it can swing it
 const BEND = 60 * Math.PI / 180;   // at most this far behind the hand or past it
 // how heavy (the weapon's moment against a plain 1 m sword's): its weight (combat.js weaponPace - a light one less, a
-// heavy one more) and length; 무기 무게감 (G.settings.weaponWeight) as if heavier or lighter - 0 off (held fast), 1 light,
-// 2 as it is (the default), 3 heavy. Under RIGID: held fast (a light dagger)
-export const WEIGHT_LEVELS = [0, 0.75, 1, 1.3];
+// heavy one more) and length, as they are - the setting 무기 무게감 (off, lighter, as it is, heavier) went on 2026-12-11
+// (the user: on, no setting; 'as it is' was what it was set to). Under RIGID: held fast (a light dagger)
 const RIGID = 0.6;
 const STRENGTH = 420;          // rad/s^2 the wrist can swing a plain sword at; a heavier one's: / heaviness^2
 const STIFF = 40;              // 1/s: how tightly it is held (a plain sword); a heavier one's: / heaviness^1.2
@@ -23,10 +22,9 @@ const SAG_MAX = 0.7;
 
 // how a blade is swung after the hand: null (held fast) or { w0 (1/s, how tightly), amax (rad/s^2, the wrist's
 // strength), grav (rad/s^2, its weight's pull held level) }
-export function weaponSway(pace, length, level = 2) {
-  const k = WEIGHT_LEVELS[level] ?? 1;
-  if (!k || !(pace > 0)) return null;
-  const J = k * Math.sqrt(Math.max(0.3, length || 1)) / (pace * pace);
+export function weaponSway(pace, length) {
+  if (!(pace > 0)) return null;
+  const J = Math.sqrt(Math.max(0.3, length || 1)) / (pace * pace);
   if (J < RIGID) return null;
   const w0 = THREE.MathUtils.clamp(STIFF * J ** -1.2, 9, 80), amax = Math.max(40, STRENGTH / (J * J));
   return { w0, amax, grav: Math.min(SAG * Math.max(0, J - 1) * w0 * w0, SAG_MAX * amax) };

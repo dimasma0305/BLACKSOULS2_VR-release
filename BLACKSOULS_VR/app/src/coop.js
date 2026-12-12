@@ -19,7 +19,7 @@
 import { G } from './globals.js';
 import * as J from './skilljudge.js';
 import { $data } from './data.js';
-import { takeRules, SERVER_VERSION, WORLD_VERSION } from './coopnet.js';
+import { takeRules, SERVER_VERSION, WORLD_BUILD, WORLD_VERSION } from './coopnet.js';
 import { guard } from './coopguard.js';
 import { DEFAULT_PORT, DEFAULT_RULES, WORLD_RULES, WORLD_SAVE_EVERY, now } from './coop/common.js';
 import { PlayersPart } from './coop/players.js';
@@ -114,8 +114,13 @@ export class Coop {
   }
   // the co-op server is older than this game (coopnet.js SERVER_VERSION): its rules and their defaults are not this
   // game's - the co-op menu says so (its coop_server.py is to be replaced by this game's)
-  // (the developer's world: its own version - world_server.py WORLD_VERSION, not the co-op server's)
-  get serverOld() { const l = this.link; return !!l && l.open === true && 'serverVersion' in l && l.serverVersion < (this.role === 'world' ? WORLD_VERSION : SERVER_VERSION); }
+  // (the developer's world: its own version - world_server.py WORLD_VERSION, not the co-op server's - and, a game of
+  // another one being let in all the same, its build: SERVER_BUILD there, WORLD_BUILD here)
+  get serverOld() {
+    const l = this.link;
+    if (!l || l.open !== true || !('serverVersion' in l)) return false;
+    return this.role === 'world' ? l.serverVersion < WORLD_VERSION || l.serverBuild < WORLD_BUILD : l.serverVersion < SERVER_VERSION;
+  }
   // (host) the server's join PIN, as the server told this host - and a new one for it (4-12 digits)
   get serverPin() { return this.role === 'host' ? this.link?.pin || null : null; }
   setPin(pin) { return this.role === 'host' && !!this.link?.setPin?.(String(pin)); }

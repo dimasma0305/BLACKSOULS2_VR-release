@@ -35,7 +35,7 @@ export class WorldPart {
   // a community server: one this game came with (its number in devserver.json) or one this player added ({ ip, port, pin })
   joinWorld(i = 0) {
     const s = typeof i === 'object' ? i : this.devServers[i];
-    if (!s || this.active) return false;
+    if (!s || this.active || this.nameless(s)) return false;       // (nobody without a name - players.js nameless)
     this.devIndex = typeof i === 'object' ? -1 : i;
     this.devName = typeof i === 'object' ? `${s.ip}:${s.port}` : String(i + 1);
     this.start('world', () => new WorldLink(serverUrl(s), { pin: s.pin, key: this.myKey(), name: this.myName(), fp: fingerprint() }), s);

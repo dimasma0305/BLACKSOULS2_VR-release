@@ -230,7 +230,6 @@ export class BottlePart {
     if (!actor || paused) return;
     this.regenerate(actor, dt);
     actor.tickBuffs(dt);
-    this.restrainCheck(actor);
     if (!timers) return;
     for (const k of Object.keys(timers)) {
       if (!actor.isState(+k)) { delete timers[k]; continue; }
@@ -243,31 +242,8 @@ export class BottlePart {
       }
     }
   }
-  // 행동 불가 (setting, off by default): asleep, stunned, broken (a state that cannot act, restriction 4) the player
-  // cannot walk, swing, guard or use anything; the states a restriction takes away go (a guard, a charge)
-  playerRestrained() {
-    if (G.settings.restrainStates !== true || this.playerDead) return false;
-    const a = G.state?.party?.leader();
-    return !!a && a.states.some(id => id !== 1 && ($data.states[id]?.restriction || 0) >= 4);
-  }
-  // (held by a state: what the player tries does not happen - a dull buzz in both hands, the original's buzzer)
-  restrainedBuzz() {
-    G.audio?.playSystemSe(3);
-    G.input.haptic('left', 0.5, 120); G.input.haptic('right', 0.5, 120);
-  }
-  restrainCheck(actor) {
-    const on = this.playerRestrained();
-    const mv = on ? G.input.moveVector() : null;
-    if (on && Math.hypot(mv.x, mv.y) > 0.5 && G.time > (this.restrainBuzzAt || 0)) {
-      this.restrainBuzzAt = G.time + 0.8;
-      G.input.haptic('left', 0.35, 60); G.input.haptic('right', 0.35, 60);
-    }
-    if (on && !this.restrained) {
-      for (const id of [...actor.states]) if ($data.states[id]?.remove_by_restriction) { actor.removeState(id); if (G.state.system.stateTimers) delete G.state.system.stateTimers[id]; }
-      this.guardUp = false; this.charge = null; this.deskCharge = null;
-    }
-    this.restrained = on;
-  }
+  // (A state that cannot act - asleep, stunned, broken: restriction 4 - does not hold the player: one fights on in real
+  // time. The setting 행동 불가 상태이상 that held it as the original's turns do went on 2026-12-11 - the user: off, no setting)
   // (a blow taken: the states it shakes off - sleep - go, VX Ace's remove_states_by_damage)
   damageRemovesActorStates(actor) {
     for (const id of [...actor.states]) {

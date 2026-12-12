@@ -6,6 +6,9 @@ import { T } from './mapmesh.js';
 import { loadCanvas } from './assets.js';
 import { TS } from './tiles.js';
 import { worldFx } from './worldfx.js';
+// (an event is of the map itself: where a stage set spreads over the map, drawn on the map's side of the circle only -
+// worldfx.js; what else is drawn this way - another player's body - wherever it is)
+const ofMap = (mat, ch) => worldFx(mat, ch?.isEvent ? 'map' : null);
 import { BalloonIcon, BALLOON_SIZE } from './balloons.js';
 
 const sheetCache = new Map();
@@ -278,8 +281,8 @@ export class CharacterSprite {
       geo.translate(0, 0.07, 0);
     } else geo.translate(0, h / 2, 0);
     // (people and things of the map take its fog picture and mist as the map does - worldFx)
-    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, alphaTest: this.translucent ? 0.02 : 0.4, side: THREE.DoubleSide,
-      transparent: this.translucent, depthWrite: !this.translucent }));
+    const mat = ofMap(new THREE.MeshLambertMaterial({ map: tex, alphaTest: this.translucent ? 0.02 : 0.4, side: THREE.DoubleSide,
+      transparent: this.translucent, depthWrite: !this.translucent }), this.ch);
     this.mesh = new THREE.Mesh(geo, mat);
     // facade objects (doors set into a wall) do not rotate; chests etc. stand in front of the wall
     this.facade = !lying && (info.object || this.isDoorGraphic()) && (this.mapInfo.isWall(c.x, c.y - 1) || !!this.mapInfo.isDoorway?.(c.x, c.y)) && this.isDoorLike();
@@ -317,7 +320,7 @@ export class CharacterSprite {
     if (!cv || !this.mesh) return null;
     const t = SLAB_THICKNESS / 2 * T / TS;
     const g = new THREE.Group();
-    const face = worldFx(new THREE.MeshLambertMaterial({ map: this.mesh.material.map, alphaTest: 0.4 }));
+    const face = ofMap(new THREE.MeshLambertMaterial({ map: this.mesh.material.map, alphaTest: 0.4 }), this.ch);
     const plane = new THREE.PlaneGeometry(T, T).translate(0, T / 2, 0);
     const front = new THREE.Mesh(plane, face), back = new THREE.Mesh(plane, face);
     front.position.z = t;
@@ -328,7 +331,7 @@ export class CharacterSprite {
     if (sides) {
       sides.translate(0, TS / 2, 0);
       sides.scale(T / TS, T / TS, T / TS);
-      g.add(new THREE.Mesh(sides, worldFx(new THREE.MeshLambertMaterial({ vertexColors: true }))));
+      g.add(new THREE.Mesh(sides, ofMap(new THREE.MeshLambertMaterial({ vertexColors: true }), this.ch)));
     }
     this.group.add(g);
     this.slab = g;
