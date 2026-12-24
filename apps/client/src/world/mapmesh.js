@@ -23,6 +23,10 @@ import { isAuthoredFloorAutotile } from './floor-autotiles.js';
 import { completePassagePockets, gradePassageChains } from './passage-grades.js';
 import { billboardGeometryChunks, ordinaryGeometryChunks } from './map-geometry.js';
 import { worldFx } from './worldfx.js';
+import { richSurface } from './surface.js';
+import { solidPictures } from './picture-bodies.js';
+import { shapeOfTile } from './shape-list.js';
+import { uprightBreaks, quadRuns, MAX_COLS, MAX_ROWS } from './breakables.js';
 
 export const T = 1.5; // meters per tile
 // (a stage set laid over the map takes the map's part of its circle - worldfx.js)
@@ -233,6 +237,7 @@ export function makeBillboardMaterial(params) {
         vec3 transformed = center + bbRight * position.x + vec3(0.0, position.y, 0.0);`);
   };
   mat.customProgramCacheKey = () => 'billboard';
+  mat.userData.billboard = true;
   return mat;
 }
 
@@ -479,7 +484,7 @@ export async function buildMapMesh(grid, opts = {}) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t2 = grid.tile(x, y, 2);
     if (!isVisible(t2)) continue;
-    foliageCell[idx(x, y)] = isFoliageTile(t2, grid.tileset.tileset_names) ? 1 : 0;
+    foliageCell[idx(x, y)] = isFoliageTile(t2, grid.tileset.tileset_names) || grid.tileset.trees?.has(t2) ? 1 : 0;   // (trees: a tileset of the mod's own names them - sandbox-map.js)
     const f = grid.flag(t2);
     if (f & F.STAR) objType[idx(x, y)] = 3;
     else if ((f & F.ALL) !== 0) objType[idx(x, y)] = 2;
@@ -2693,7 +2698,7 @@ export async function buildMapMesh(grid, opts = {}) {
     const hy = lying ? level(st) - st.elev : o.y, ground = lying || o.ground;
     // (in front of a low wide picture standing still, as for the south side of a box)
     if (box.slab) return { x: x + 0.5, y: hy, z: box.cy + 0.5, side: 'S', ground, free: true };
-    if (!box.fixed) return { about: [box.x0 + box.n / 2, box.cy + 0.5], y: hy, ground };
+    if (!box.fixed) return { about: [box.x0 + box.n / 2, box.cy + 0.5], y: hy, ground, still: !!opts.solidArt };
     const at = (side, sx, sz) => ({ x: sx, y: hy, z: sz, side, ground, free: true });
     if (box.line) {
       const s0 = box.line[0], sN = box.line[box.line.length - 1];
@@ -2754,7 +2759,7 @@ export async function buildMapMesh(grid, opts = {}) {
   // ---- geometry -------------------------------------------------------------------------
   const bufs = {
     static: new GeoBuf(), anim: new GeoBuf(),
-    bbStatic: new GeoBuf(true), bbAnim: new GeoBuf(true),
+    bbStatic: new GeoBuf(true), bbAnim: new GeoBuf(true), body: new GeoBuf(), bodyAnim: new GeoBuf(),
     obj: new GeoBuf(), objAnim: new GeoBuf(),          // free-standing pictures: lit alike from both sides
   };
   const pending = []; // geometry ops executed after atlases are built (need uv)
@@ -3251,7 +3256,47 @@ export async function buildMapMesh(grid, opts = {}) {
     }
   };
   const slabPieces = [];                      // { tid, x, y, z }: tiles of low wide pictures standing still
+  // the things that can be broken (breakables.js): each with the run of geometry ops - and of slab pieces - that draws it
+  const props = [];
+  let drawing = null;
+  const drawn = prop => {
+    if (drawing) { drawing.ops[1] = pending.length; drawing.slabs[1] = slabPieces.length; }
+    drawing = prop;
+    if (prop) { prop.ops = [pending.length, 0]; prop.slabs = [slabPieces.length, 0]; props.push(prop); }
+  };
+  const uprightProp = box => {
+    const furniture = !box.line && box.cols.every(c => c.tiles.every(t => isUprightFurnitureTile(t, grid.tileset.tileset_names)));
+    const breaks = uprightBreaks(box, { long: c => !!longCell[idx(c.x, c.topY)], names: grid.tileset.tileset_names, furniture, trees: grid.tileset.trees });
+    if (!breaks) return null;
+    const { cols, x0, n, cy } = box, foot = cols.find(c => c.tiles[0]);
+    return {
+      kind: 'stand', tall: breaks === 'tall', turns: !box.fixed && !box.slab && !opts.solidArt, x: x0 + (n - 1) / 2, y: cy, w: n, base: standY(foot),
+      feet: cols.map(c => [c.x, cy]), cells: cols.flatMap(c => Array.from({ length: cy - Math.min(c.topY, c.footY) + 1 }, (_, k) => [c.x, cy - k])),
+      cols: cols.map(c => c.tiles.slice()), parts: [],
+    };
+  };
+  const treeAt = new Set();                   // middles of the pictures that are trees
+  const shapeAt = new Map();                  // and the shape of those that have one set (picture-bodies.js)
+  // a picture's tiles about the middle of its foot, at z
+  const pictureQuads = (box, z, thin) => {
+    const { cols, x0, n } = box, cx = (x0 + n / 2) * T;
+    let shape = thin ? 'slim' : null;
+    for (const st of cols) for (const t of st.tiles) shape ||= shapeOfTile(t, grid.tileset.tileset_names);
+    if (shape) shapeAt.set(`${cx},${z}`, shape);
+    cols.forEach((st, c) => {
+      const e = standY(st), xa = (c - n / 2) * T, xb = xa + T;
+      st.tiles.forEach((tid, r) => {
+        const req = requestUpright(st, tid, r);
+        if (!req) return;
+        const y0 = (e + r) * T, y1 = (e + r + 1) * T;
+        pending.push(() => bufFor(req.atlas, true).quad(
+          [[xa, y1, 0], [xa, y0, 0], [xb, y0, 0], [xb, y1, 0]], req.atlas.uv(req.i), [1, 0.9, 0.9, 1], [0, 0, 1], [cx, 0, z]));
+      });
+    });
+  };
   for (const box of boxes) {
+    drawn(uprightProp(box));
+    if (box.slab && opts.solidArt) { pictureQuads(box, (box.cy + 0.5) * T); continue; }
     if (box.slab) {
       // facing south as in 2D across the middle of its cells, a little thick: its drawing in front and (mirrored)
       // behind, the edges of its pixels between them as small blocks (built below)
@@ -3270,6 +3315,7 @@ export async function buildMapMesh(grid, opts = {}) {
       });
       continue;
     }
+    if (box.arch && opts.solidArt) { pictureQuads(box, (box.cy + 1) * T - 5 * T / TS, true); continue; }
     if (box.arch) {
       // in the walls' front plane, facing south; from the north the same drawing the right way round (the first
       // column at the east end)
@@ -3291,6 +3337,7 @@ export async function buildMapMesh(grid, opts = {}) {
       // facing south as in 2D, across the middle of its cells, seen from both sides (the back one mirrored)
       const { cols, x0, n, cy } = box;
       const zc = (cy + 0.5) * T;
+      if (opts.solidArt) { pictureQuads(box, zc, true); continue; }
       cols.forEach((st, c) => {
         const e = standY(st), xa = (x0 + c) * T, xb = xa + T;
         st.tiles.forEach((tid, r) => {
@@ -3305,18 +3352,11 @@ export async function buildMapMesh(grid, opts = {}) {
     }
     if (!box.fixed) {
       // turning to face the viewer as one picture, about the middle of its foot
+      // (with bodies - opts.solidArt - it stands still instead: picture-bodies.js)
       const { cols, x0, n, cy } = box;
-      const cx = (x0 + n / 2) * T, cz = (cy + 0.5) * T;
-      cols.forEach((st, c) => {
-        const e = standY(st), xa = (c - n / 2) * T, xb = xa + T;
-        st.tiles.forEach((tid, r) => {
-          const req = requestUpright(st, tid, r);
-          if (!req) return;
-          const y0 = (e + r) * T, y1 = (e + r + 1) * T;
-          pending.push(() => bufFor(req.atlas, true).quad(
-            [[xa, y1, 0], [xa, y0, 0], [xb, y0, 0], [xb, y1, 0]], req.atlas.uv(req.i), [1, 0.9, 0.9, 1], [0, 0, 1], [cx, 0, cz]));
-        });
-      });
+      const names = grid.tileset.tileset_names;
+      if (cols.some(c => c.tiles.some(t => t && (isFoliageTile(t, names) || grid.tileset.trees?.has(t))))) treeAt.add(`${(x0 + n / 2) * T},${(cy + 0.5) * T}`);
+      pictureQuads(box, (cy + 0.5) * T);
       continue;
     }
     if (box.line) {
@@ -3348,6 +3388,8 @@ export async function buildMapMesh(grid, opts = {}) {
     boxSide([[cols[0], 0, 1]], f => [xW, zN + f * (zS - zN)], [-1, 0, 0]);
   }
 
+  drawn(null);
+
   // lying furniture: the drawing on top of a low block, its pieces north to south as in 2D over the floor
   // cells it covers; the sides show the bottom of the piece at that edge (a bed's foot, a table's apron),
   // clear where it is clear
@@ -3356,7 +3398,27 @@ export async function buildMapMesh(grid, opts = {}) {
     (req.atlas === animAtlas ? bufs.objAnim : bufs.obj).quad(cr, [u0, vb + (vt - vb) * LYING_H, u1, vb], [s, s * 0.7, s * 0.7, s], normal);
   });
   const openBeside = (x, y) => !lyingAt.has(idx(x, y)) && !isSolid(x, y);
-  for (const { x, pieces, y0, y1, start, end } of lyingCols) {
+  // (a table two or three columns wide is one thing: its columns, side by side over the same rows, their drawings meeting)
+  const lyingThing = new Map();
+  for (const col of [...lyingCols].sort((a, b) => a.x - b.x)) {
+    const left = valid(col.x - 1, col.y1) && lyingAt.get(idx(col.x - 1, col.y1));
+    const meets = left && left.y0 === col.y0 && left.y1 === col.y1 && left.pieces.some((t, r) => col.pieces[r] && hConnected(t, col.pieces[r]));
+    const thing = meets ? lyingThing.get(left) : [];
+    thing.push(col); lyingThing.set(col, thing);
+  }
+  const lyingProps = new Map();
+  for (const thing of new Set(lyingThing.values())) {
+    const { x, y0, y1 } = thing[0], n = thing.length, rows = y1 - y0 + 1;
+    if (n > MAX_COLS || rows > MAX_ROWS || n * rows > 6) continue;
+    const cellsOf = m => thing.flatMap(c => Array.from({ length: m }, (_, k) => [c.x, y1 - k]));
+    lyingProps.set(thing, { kind: 'low', x: x + (n - 1) / 2, y: (y0 + y1) / 2, w: n, d: rows, base: floorE[idx(x, y1)] || 0, h: LYING_H,
+      feet: cellsOf(rows), cells: cellsOf(Math.max(rows, ...thing.map(c => c.pieces.length))), cols: thing.map(c => c.pieces.slice()), parts: [] });
+  }
+  lyingCols.sort((a, b) => lyingThing.get(a)[0].x - lyingThing.get(b)[0].x || a.y1 - b.y1 || a.x - b.x);
+  let lyingNow = null;
+  for (const col of lyingCols) {
+    const { x, pieces, y0, y1, start, end } = col;
+    if (lyingThing.get(col) !== lyingNow) { lyingNow = lyingThing.get(col); drawn(lyingProps.get(lyingNow) || null); }
     const e = floorE[idx(x, y1)] || 0, yb = e * T, yt = (e + LYING_H) * T;
     const x0 = x * T, x1 = (x + 1) * T, zS = (y1 + 1) * T, dz = (y1 - y0 + 1) * T / pieces.length;
     // (drawn without the shadow drawn round it - on the block's top it was a solid black strip -, starting and ending where its
@@ -3379,10 +3441,35 @@ export async function buildMapMesh(grid, opts = {}) {
     });
   }
 
+  drawn(null);
   // ---- build atlases & meshes --------------------------------------------------
   staticAtlas.build();
   animAtlas.build();
-  for (const op of pending) op();
+  // (each op adds its quads to one buffer: which of them are a breakable thing's)
+  {
+    let k = 0;
+    for (const prop of props) {
+      for (; k < prop.ops[0]; k++) pending[k]();
+      const before = Object.values(bufs).map(b => b.n);
+      for (; k < prop.ops[1]; k++) pending[k]();
+      prop.quads = Object.values(bufs).map((b, i) => [b, before[i] / 4, b.n / 4]).filter(([, from, to]) => to > from);
+    }
+    for (; k < pending.length; k++) pending[k]();
+  }
+  // the pictures that would turn to the viewer, as bodies: a breakable one's quads are then these
+  if (opts.solidArt) for (const [from, to, atlas] of [[bufs.bbStatic, bufs.body, staticAtlas], [bufs.bbAnim, bufs.bodyAnim, animAtlas]]) {
+    if (!from.n) continue;
+    try {
+      const starts = solidPictures(from, atlas.canvas, treeAt, to, { T, TS, shapes: shapeAt });
+      for (const prop of props) prop.quads = (prop.quads || []).map(([b, a, z]) => (b === from ? [to, starts[a], starts[z]] : [b, a, z]));
+      for (const list of ['pos', 'uv', 'col', 'nrm', 'idx', 'center']) from[list] = [];
+      from.n = 0;
+    } catch (error) {                          // (a picture that cannot be read: they turn to the viewer as before)
+      console.warn('pictures stay flat', error);
+      for (const list of ['pos', 'uv', 'col', 'nrm', 'idx']) to[list] = [];
+      to.n = 0;
+    }
+  }
 
   const group = new THREE.Group();
   group.name = 'map';
@@ -3418,6 +3505,11 @@ export async function buildMapMesh(grid, opts = {}) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingBox(); mesh.computeBoundingSphere();
       mesh.name = 'furniture';
+      mesh.userData.seats = cells[0].tile;
+      cells.forEach((c, i) => {
+        if (!['chair', 'stool'].includes(c.profile.kind)) return;
+        props.push({ kind: 'seat', x: c.x, y: c.y, w: 1, base: floorAt(c.x, c.y), feet: [[c.x, c.y]], cells: [[c.x, c.y]], cols: [[c.tile]], parts: [{ seat: mesh, i }] });
+      });
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
     }
@@ -3436,21 +3528,25 @@ export async function buildMapMesh(grid, opts = {}) {
     mat.customProgramCacheKey = () => 'map-backshaded';
     return mat;
   };
-  const matStatic = ofMap(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: staticTex })));
-  const matAnim = ofMap(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: animTex })));
+  const matStatic = ofMap(richSurface(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: staticTex }))));
+  const matAnim = ofMap(richSurface(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: animTex })), { water: true }));
   const matBbStatic = ofMap(makeBillboardMaterial({ ...matOpts, map: staticTex, side: THREE.DoubleSide }));
   const matBbAnim = ofMap(makeBillboardMaterial({ ...matOpts, map: animTex, side: THREE.DoubleSide }));
   // the boxes of upright pictures: a side shows only from outside, so through a clear part of the near
   // side you see what is behind the box, not its far sides
-  const matObj = ofMap(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: staticTex }));
+  const matObj = ofMap(richSurface(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: staticTex })));
   const matObjAnim = ofMap(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: animTex }));
+  const bodyMat = map => { const m = ofMap(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map })); m.userData.picture = true; return m; };
+  const matBody = bodyMat(staticTex), matBodyAnim = bodyMat(animTex);
   const meshes = [
     [bufs.static, matStatic], [bufs.anim, matAnim], [bufs.bbStatic, matBbStatic], [bufs.bbAnim, matBbAnim],
-    [bufs.obj, matObj], [bufs.objAnim, matObjAnim],
+    [bufs.obj, matObj], [bufs.objAnim, matObjAnim], [bufs.body, matBody], [bufs.bodyAnim, matBodyAnim],
   ];
   for (const [buf, mat] of meshes) {
     if (!buf.n) continue;
-    for (const geometry of buf.geometries()) {
+    const built = buf.geometries();
+    for (const prop of props) for (const [b, from, to] of prop.quads || []) if (b === buf) for (const geometry of built) prop.parts.push(...quadRuns(geometry, from, to));
+    for (const geometry of built) {
       const mesh = new THREE.Mesh(geometry, mat);
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
@@ -3462,7 +3558,7 @@ export async function buildMapMesh(grid, opts = {}) {
     cv.width = cv.height = TS;
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     const byTile = new Map();
-    const geos = [];
+    const geos = [], runs = [];                  // (runs: where each piece's index starts in the whole, and how long)
     for (const p of slabPieces) {
       let g = byTile.get(p.tid);
       if (g === undefined) {
@@ -3472,6 +3568,8 @@ export async function buildMapMesh(grid, opts = {}) {
         if (g) { g.translate(0, TS / 2, 0); g.scale(T / TS, T / TS, T / TS); }
         byTile.set(p.tid, g);
       }
+      const from = runs.length ? runs[runs.length - 1][1] : 0;
+      runs.push([from, from + (g ? g.index.count : 0)]);
       if (g) geos.push(g.clone().translate(p.x, p.y, p.z));
     }
     const merged = geos.length ? mergeGeometries(geos) : null;
@@ -3482,6 +3580,10 @@ export async function buildMapMesh(grid, opts = {}) {
       mesh.matrixAutoUpdate = false;
       mesh.name = 'standing-pictures';
       group.add(mesh);
+      for (const prop of props) if (prop.slabs && prop.slabs[1] > prop.slabs[0]) {
+        const start = runs[prop.slabs[0]][0], count = runs[prop.slabs[1] - 1][1] - start;
+        if (count > 0) prop.parts.push({ geometry: merged, start, count });
+      }
     }
   }
 
@@ -3512,13 +3614,13 @@ export async function buildMapMesh(grid, opts = {}) {
         const rx = (w * TS) / img.width, ry = (h * TS) / img.height;
         tex.repeat.set(rx, ry);
         tex.offset.set(0, Math.ceil(ry) - ry);          // (the drawing's top-left corner at the map's)
-        parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), ofMap(new THREE.MeshLambertMaterial({ map: tex })));
+        parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), ofMap(richSurface(new THREE.MeshLambertMaterial({ map: tex }))));
         parallaxFloor.position.set(mw / 2, -0.02, mh / 2);
       } else {
         tex.wrapS = tex.wrapT = backdrop ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
         const grow = parKind === 'sky' || backdrop ? 3 : 1;   // sky far below / the sea seen from a height: reach past the map edges
         tex.repeat.set((w * TS) * grow / img.width, (h * TS) * grow / img.height);
-        const mat = ofMap(new THREE.MeshLambertMaterial({ map: tex }));
+        const mat = ofMap(richSurface(new THREE.MeshLambertMaterial({ map: tex }), { water: parKind === 'water' || !!backdrop }));
         if (parKind === 'water') mat.color.setRGB(0.75, 0.8, 0.85);
         parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw * grow, mh * grow), mat);
         parallaxFloor.position.set(mw / 2, openVoid ? OPEN_LEVEL * T : -0.03, mh / 2);
@@ -3568,6 +3670,7 @@ export async function buildMapMesh(grid, opts = {}) {
       terraceFit: terraceFit.slice(0, 60).map(r => `${r[1]} k${r[2]} got ${r[3]} (${r[4]}>${r[5]})`),
     },
     staticAtlas, animAtlas, drawer,
+    props: props.filter(p => p.parts.length),            // the things that can be broken - breakables.js
     joinsBelow: connected, joinsBeside: hConnected,     // (upper, lower) / (left, right) tile ids: do their drawings meet
     eventPieces: new Map([...pieceAt.values()].map(p => [p.id, p.tile])),   // event id -> its tile, built here (opts.eventPieces)
     isSolid,
@@ -3727,7 +3830,7 @@ export async function buildMapMesh(grid, opts = {}) {
     },
     dispose() {
       group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
-      for (const m of [matStatic, matAnim, matBbStatic, matBbAnim, matObj, matObjAnim]) m.dispose();
+      for (const m of [matStatic, matAnim, matBbStatic, matBbAnim, matObj, matObjAnim, matBody, matBodyAnim]) m.dispose();
       staticTex.dispose(); animTex.dispose();
       furnitureMaterial?.dispose();
     },

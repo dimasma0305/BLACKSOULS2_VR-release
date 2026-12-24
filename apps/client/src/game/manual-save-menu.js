@@ -20,7 +20,7 @@ export function showManualSaveMenu({ event = false, listSaves, saveSlot, selecte
     if (!current()) { complete(false); return; }
     // VX Ace command352 opens the authored save scene independently of the
     // ordinary menu's save_disabled flag (e.g. Chaos Dungeon skull checkpoints).
-    if ((!event && state?.system.saveDisabled) || G.coop.phantom || (kind === 'world' && !G.coop.world)) {
+    if ((!event && state?.system.saveDisabled) || G.coop.phantom || G.sandbox?.active || (kind === 'world' && !G.coop.world)) {
       ui.toast(tr('지금은 저장할 수 없습니다')); back(); return;
     }
     if (event) { ui.menuOpen = true; ui.list.close(); }

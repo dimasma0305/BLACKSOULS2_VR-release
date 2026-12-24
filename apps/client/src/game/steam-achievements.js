@@ -14,7 +14,7 @@ export function steamAchievementName(source) {
 
 function ownerSession() {
   const coop = G.coop;
-  return G.devLaunch === false && !coop?.phantom && !coop?.applying && !coop?.cycling && !coop?.spectating
+  return G.devLaunch === false && !G.sandbox?.active && !coop?.phantom && !coop?.applying && !coop?.cycling && !coop?.spectating
     && (!coop?.role || coop.role === 'host');
 }
 

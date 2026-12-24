@@ -16,6 +16,9 @@ function edgeOpen(x, y, d) {
   if (sa || sb) return (sa ? sa.passable(x, y, d) : G.terrain.standable(x, y)) && (sb ? sb.passable(x2, y2, 10 - d) : G.terrain.standable(x2, y2));
   // (the dark or a way opened for a boss fight, and what it shut beyond the way - arena.js)
   if (G.arena?.shuts?.(x, y) || G.arena?.shuts?.(x2, y2)) return false;
+  if (G.sandbox?.works?.shut(x, y) || G.sandbox?.works?.shut(x2, y2)) return false;       // (a building of loose stones - stoneworks.js)
+  const hole = G.breach?.edge(x, y, x2, y2) ?? null;          // (a hole broken through a wall - breach.js)
+  if (hole !== null) return hole;
   if ((G.arena?.opens(x2, y2) || G.arena?.opens(x, y)) && m.walkable(x, y) && m.walkable(x2, y2)) return true;
   const fake = { isPlayer: false };
   return m.passableFor(fake, x, y, d) && m.passableFor(fake, x2, y2, 10 - d);
@@ -80,7 +83,7 @@ function cellShut(x, y) {
     const fake = { isPlayer: false };
     const set = G.terrain?.setAt(x, y);
     v = set ? !set.walkable(x, y)
-      : m.grid.valid(x, y) && (!!G.arena?.shuts?.(x, y) || (!G.arena?.opens(x, y) && ![2, 4, 6, 8].some(d => m.passableFor(fake, x, y, d))));
+      : m.grid.valid(x, y) && (!!G.arena?.shuts?.(x, y) || !!G.sandbox?.works?.shut(x, y) || (!G.arena?.opens(x, y) && !G.breach?.cell(x, y) && ![2, 4, 6, 8].some(d => m.passableFor(fake, x, y, d))));
     edgeCache.set(k, v);
   }
   return v;

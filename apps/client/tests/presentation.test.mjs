@@ -95,7 +95,8 @@ test('a corpse mesh stays horizontal from different views and can stand again af
   await sprite.rebuild(sprite.graphicKey());
   assert.equal(sprite.mode, 'stand');
   assert.equal(disposed, true); assert.equal(sprite.bodySides, null);
-  assert.ok(sprite.mesh.geometry.getAttribute('normal').getZ(0) > 0.99);
+  sprite.mesh.geometry.computeBoundingBox();
+  assert.ok(sprite.mesh.geometry.boundingBox.max.y > 1, 'it stands up again');
   sprite.dispose();
 });
 

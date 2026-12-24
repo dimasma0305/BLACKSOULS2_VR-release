@@ -278,7 +278,7 @@ test('classic menu keeps its seven direct commands, disabled actions and separat
   assert.equal(actions.length, before, 'disabled Save must not call the save screen');
   G.input.keys.clear();
   ui.reopenMain('status'); ui.showToolsMenu();
-  assert.deepEqual(ui.list.items.map(item => item.id), ['map', 'load', 'coop', 'macros', 'settings', 'adjust', 'back-main']);
+  assert.deepEqual(ui.list.items.map(item => item.id), ['map', 'load', 'coop', 'macros', 'sandbox', 'settings', 'adjust', 'back-main']);
   ui.list.onCancel();
   assert.deepEqual(ui.list.items.map(item => item.id), core);
   assert.equal(ui.list.items[ui.list.index].id, 'status', 'leaving Mod tools preserves the previous core selection');

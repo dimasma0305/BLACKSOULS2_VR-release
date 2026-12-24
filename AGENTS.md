@@ -1,5 +1,247 @@
 # Developer notes: BLACK SOULS II VR
 
+## Ground magic (unreleased)
+
+First step of a sandbox direction inspired by the idea of Small Magic: spells act on
+the place, not only on their target. No code or art comes from that game. The setting
+groundMagic is on by default and does nothing in co-op, where peers would first have to
+agree on what one world does to a shared monster.
+
+world/ground-magic.js holds the rules alone (GroundField: fire, ice, wet, scorch, spread,
+caps, conduction), world/ground-magic-view.js draws them with instanced layers and
+generated pixel textures, and combat/ground-magic.js connects them to the game. Ground is
+read from the original terrain tags (2 grass, 4 water, 7 snow), tree sheets and the first
+water autotile. Elements come from database numbers, never names; the borrowed water look
+of bites and blows does not count.
+
+The field is presentation and damage only: it never changes passage, events, the map grid
+or saves, wakes no dormant monster and is cleared with the map, a stage set or the setting.
+Burns are 12% of the skill's own blow each second and lightning through water 35%, through
+computeDamage and applyResourceDamage, so resistances and Grit apply. The player and the
+companions lose at most 5% / 8% of maximum HP each time and keep 1 HP. An enemy's own fire
+spares it, and the player's fire is never lit under their own feet, though it can spread
+back. The clock stops with the paused world. Pools that bosses leave (addPool) keep their
+own rules and are not part of the field.
+
+Validation: 1,536 JavaScript regressions including 18 for this feature, ESLint, Vite build,
+Ruff, 18 Python cases and 13 packaging cases pass. A desktop browser run on extracted data
+with part of the artwork missing showed fire spreading over grass, ice on land and water,
+lightning through a lake, burns on an enemy and the player, the 1 HP floor and a clean
+switch-off, without shader or script errors. Frame rate, headsets and a full story run
+were not tested.
+
+## Breakable objects (unreleased)
+
+Setting breakables, on by default, nothing in co-op. world/breakables.js finds the
+map's small free-standing pictures and says how tough each is, world/debris.js draws the
+pieces, combat/breakables.js takes blows, shots, magic, explosions and ground fire. A
+broken thing opens nothing: where nobody could walk a stump stays and the cell keeps its
+original passage. Things that plug a way, or that an event stands on or is drawn with,
+never break. All of it is whole again when the area is left.
+
+A single drawing that turns to the viewer and is taller or wider than the small things
+(up to 4 x 6 tiles) or is a tree is "tall": it is not shattered but falls over whole, away
+from the blow (world/felling.js has the motion), a thick mesh of its own drawing at half
+the pixels. It rests on what is in its way, throws pieces and gives small things there a
+blow; it hurts nobody. At most 14 lie about, the oldest crumbling first. The stump stays,
+so passage never changes and plugsWay need not be asked. Fire (shots, ground fire) lights
+the wooden and green ones: at most 10 at once, 5 s each, and from tree to tree at most
+three times (source.pass), so one spark cannot burn a whole forest down.
+
+## Breaking walls and ground (unreleased)
+
+Setting breakWalls, on by default; nothing in co-op or on looping maps. The user asked
+for walls that open, which supersedes "nothing opens a way" for walls alone.
+
+The rule that protects the story is planBreach (world/tunnels.js): a hole opens only when
+a walk over the live map already joins both sides. That walk may not pass a blocking
+event, an event with commands that starts by touch, an exit or a boss. Do not relax it to
+the original's static reachability. Neither end nor the wall may hold an event or exit.
+
+The map mesh is not rebuilt. surface.js cuts fragments inside the BREACH and CRATERS
+uniforms and a lining or bowl mesh fills the cut. G.breach is asked by
+playerEdgePassable, collision.js, G.floorAt and G.solidTopAt; a hole passes only along its
+own line. Saving inside a hole stores the cell before it, since holes are never saved.
+
+Any other wall is only hollowed (world/bites.js): a round, ragged cut in the BITES uniforms
+with a bowl of stones in the wall's own colours behind it, wider with each blow, at most
+24. It changes nothing but the look, and keeps to an even stretch of wall so that the bowl
+never shows round a corner.
+
+Craters (world/craters.js) are smooth dips up to 4.4 m in radius and 1.7 m deep on flat
+floor. What stands in one keeps its cell at the old height (keep) and the ground slopes up
+to it; water, slopes and pits are never reached, walls end it. The shader cuts only faces
+that look up, or walls would lose their feet. They change no passage.
+
+## Richer scenery (unreleased)
+
+Setting scenery, on by default, looks only. skylook.js picks a palette by area kind and
+the map note's tone; livingsky.js draws the sky, surface.js the relief and water, meadow.js
+the grass sown from the green pixels of the original's own ground tiles, scenery.js the
+sun, shadows, air and the land past each edge (each side goes on with its own rim).
+shutIn keeps daylight out of enclosed places that are profiled as towns. Off, every
+material looks as before.
+
+## Spell looks (unreleased)
+
+Setting spellArt, on by default, looks only. spellart.js turns a skill number into a
+signature (light shape, flight, burst, arms: 1,200 combinations, so none of the game's
+skills share one) and a drawn circle; the element keeps its colours. The original
+animations still play. Guns and thrown blades stay plain. A co-op peer's shots show
+their element's look alone, because the skill number is not sent.
+
+## Great spells (unreleased)
+
+Setting greatSpells, on by default; nothing in co-op or on a stage set, always on in the
+sandbox. An earlier version had eighteen spells of the mod's own; the user rejected those
+(they are not in BLACK SOULS II) and asked for big destructive and wholesome effects on the
+game's own spell list. Do not add spells the game does not have.
+
+world/great-forms.js says which skill shows as what and holds the numbers and motion alone,
+combat/great-spells.js performs them, world/great-view.js draws them. CAST forms (black
+hole, storm, fire, beam...) go instead of the shot, LAND forms are seen where the game's own
+blow lands, GIFT forms are about whoever is helped. The form comes from GREAT_FORMS in
+game/bs2ids.js by skill number, else from the skill's fields, never its name. 72 of the 138
+named skills of the installed game have one; plain blows, guns and throws have none.
+
+A form never changes a skill: blow() deals exactly the skill's own number of blows through
+applyUsableToEnemy, and MP, cooldown, element and states are the skill's. Only the moment
+may be later. An enemy held by one is marked e.swept and enemyAI does nothing for it then;
+heavy() names who is hurt but never moved (bosses, fixed ones, riders, a duel). Nothing is
+moved through a wall. met() finds a low enemy in the way that a level look passes over.
+Gardens and dawn fill craters and holes; springs and cures put fires out.
+
+A spell's colours are ca/cb: a is a direction, and naming a colour so drew storms black.
+world/spell-paint.js declares every uniform it is given, so a shader must not declare them
+again. A light round the eye must stay faint: look at each form from inside as well.
+
+## Solid artwork (unreleased)
+
+Setting solidArt, on by default, looks only; off, every picture is as before. All bodies
+are made at run time from the player's own game files: ship none of that art.
+
+world/solidify.js is the maths of things, world/figure.js that of people and creatures. A
+sheet whose rows really are four sides of one (bodyKind in entities/solid-bodies.js: mirrored
+sides, shared colours) becomes one smooth closed figure: the drawings are made to agree, a
+field is made of the front and the side, a surface is drawn round it, and it gets a skin of
+its own (geometry.userData.skin, a DataTexture; wear() in sprites.js puts both on). It is
+made in world/figure-worker.js, since one takes about 30 ms and the largest 200; bodyReady
+waits for a body, askBody gives it or null and the last one stays on. Without workers it is
+made on the spot.
+
+The profiles of the game are three-quarter views with an eye of their own, so a figure with
+both fronts and profiles had three or four eyes. Rules alone did not find them all, and the
+user asked for it by hand: world/face-list.js marks the eye of each profile (EYES), of left
+drawings that are not the mirrored right one (LEFT), and those without one (NONE). The mark
+is covered with skin and only the front's eyes stay. The same file says which sheets are no
+four sides (NO_BODY), which are though they do not look it (FOUR_SIDES), who was drawn from
+the front alone and gets a back made for him (FRONT_ONLY: hairOf, plainOf) and which boxes
+have a front, so that a lock or a screen is not on all four sides (WITH_FRONT). A new odd one
+belongs in these lists; look at it at 0, 45, 90 and 180 degrees.
+
+Anything drawn
+once gets its depth from its outline (formOf): 'box' is as deep as it is wide, to a tile, with
+its drawing on all four sides; 'round' is turned on a lathe; the rest is thick by its distance
+to the edge. Battle pictures and portraits swell (swell) and follow the viewer slowly, never
+past 1.05 rad, so their backs do not show. world/picture-bodies.js does the map's standing
+pictures: leafy trees on a lathe in four quarters, bare ones with their boughs crosswise about
+the trunk. What stands across a way (arches, flat hints) is 'slim', or a gate would be a
+block. A map has a budget of squares; what costs most gets coarser first.
+
+One flat drawing cannot tell all of its depth. world/shape-list.js sets single drawings right by
+hand, by sheet and number: 'box', 'round', 'block' or 'board'. Correct an odd one there, not
+by bending the rules for the rest.
+
+Do not draw a side by stretching the outline's own pixels: outlines are black. MARK in
+solid-bodies.js names lights, smoke, blood and floor signs, which stay flat. The user noticed
+objects of the wrong width at once: check a new kind of picture at 45 and 90 degrees.
+
+## Sandbox mode (unreleased)
+
+The fourth step of the sandbox plan: a place of its own, opened from the title or Mod
+tools. world/sandbox-map.js lays out the field (map 9990, made in memory with its own
+tileset flags over the RTP Outside sheets; nothing of the game's maps), world/stones.js
+holds the rules of buildings made of loose stones, combat/stoneworks.js draws and joins
+them, game/sandbox.js is the session and ui/sandbox-menu.js its menu.
+
+The story must stay untouched. enter() plays a JSON copy of the state with switches, self
+switches and pending achievements cleared; leave() puts the very same state object back
+where it stood. While G.sandbox.active: saveVr refuses, achievements are denied, transfers
+to any other map are refused, co-op is off, and a death or game over only calls fall().
+Keep all of these when touching saves, transfers or death. A state's party.members() reads
+G.state, so work on a copy through copy.actor(id).
+
+magicOn(key) in core/globals.js is the one test for the world-changing magic: its setting,
+or being in the sandbox. Free magic is asked by actor (free(battler)), so the waiting
+story's own actors still pay. Skills offered are those a class, item or equipment teaches;
+monsters are all with a name and a found picture, by database number. Monsters are called
+with a troop object of the mod's own (Battle opts.troop).
+
+A tileset may name its own trees (tileset.trees) so that touching ones never become a
+block of wall; only the sandbox's does.
+
+Sandbox only: a spell comes back to the hand, held on the attack button a great one grows
+(sizeOf, at most 1.7), wheel / G / V, three leaps and a glide, dream gravity, monster waves,
+a village. Its quick slots and best wave live in settings, never in a save. The first slots
+hold the greatest skill of each kind. `whole()` mends everything without moving anyone. An
+old quick slot of kind 'big' reads as empty.
+
+## Checks for the sections above
+
+1,589 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python cases and 13 packaging
+cases pass. Desktop browser runs used a temporary copy of the installed game's own art with
+all 410 maps: a wall broken and walked through, a crater dug and stood in, spells cast and
+burst, day and night skies, and each big spell cast in the open; the hole and tornado also
+on a group of monsters. No shader or script errors. The installed Steam archive holds only
+17 maps, so the maps came from an older extracted copy. Headsets and a full story run were
+not tested; frame rate was not measured on other machines. Joining maps into one continuous
+world is not implemented: areas are still separate and change with a fade.
+
+With the sandbox added: 1,609 JavaScript regressions (20 new), ESLint, Vite build, Ruff, 18
+Python and 13 packaging cases pass. A desktop browser run on a temporary copy of the
+installed game entered from the title and from a story map, used the menu by keyboard,
+called monsters, brought a tower down with meteors, rewound a broken wall, changed time and
+weather, fell, reset and returned to the story with its state unchanged. The installed
+archive names 138 skills and yields 13 callable monsters; fuller data yields more.
+
+With the great spells in place of the invented ones: 1,617 JavaScript regressions, ESLint,
+Vite build, Ruff, 18 Python and 13 packaging cases pass. A desktop browser run on the
+installed game, read-only, showed each form once, cast ten of the game's spells at a group
+of monsters from the quick slot and four from the Skills menu, grew one with the mouse held,
+used the wheel and keys, and cast ten on story map 101 at their own MP cost with the switches
+unchanged; no shader or script errors. Drawing a frame at 1024x768 took 6 ms without a spell
+and 6-8 ms with one on one integrated GPU. Not tested: headsets, a full story run, other GPUs.
+
+With falling trees, wall hollows and wide craters, and the three world settings on by
+default: 1,623 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python and 13 packaging
+cases pass. Desktop browser runs cast the game's own spells in a forest and a town (an older
+extracted copy) and in story map 101 and the sandbox (installed game, read-only): trees
+fell, burned and spread fire, walls were hollowed, craters dug beside walls and trees, and
+the sandbox's mending left nothing behind; no script errors. Drawing a frame took 3.5 ms
+before and 4.7 ms after on map 101, and 6.6 ms in a burning wood. Headsets, a full story
+run and other GPUs were not tested.
+
+With solid artwork: 1,638 JavaScript regressions (15 new), ESLint, Vite build, Ruff, 18 Python
+and 13 packaging cases pass. Over the 410 maps of an older extracted copy, 642 of the 667
+character drawings in use got a body; the others are floor marks, blood, shadows, smoke or
+blank in that copy, and five with an empty middle frame were added afterwards. 86 of its 87
+battle pictures did too. Desktop browser runs looked at objects from three sides in the forest
+161, town 5, map 12, the sandbox and map 101 of the installed game (read-only), called
+monsters, felled a tree and switched the setting off and on in the menu, without script errors.
+Building map 161 takes about a second longer. Theatre pieces, headsets and a full story run
+were not checked.
+
+With the figures and the lists by hand: 1,646 JavaScript regressions (8 new), ESLint, Vite build,
+Ruff, 18 Python and 13 packaging cases pass. On an older extracted copy all 219 people and
+creatures, and then 38 more taken for things before, were looked at from the front, 45 and 90
+degrees, the 35 drawn from the front alone from behind too, and the boxes with a front from two
+corners. In the game map 5 was seen with swapped in characters, two companions, the setting
+switched off and on, and a fight begun, without script errors. Headsets, frame rate and a full
+story run were not checked.
+
+Small Magic (patch.gg) was a reference for ideas only: its licence keeps code and art on
+Patch, and only its public spell pages were read, never its source. Copy nothing from it.
+
 ## Upstream integration (0.2.56)
 
 Integrates the five upstream commits after 14de54f through

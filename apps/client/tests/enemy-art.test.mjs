@@ -163,7 +163,7 @@ test('A to B to A transforms discard obsolete builds even when the final databas
   await Promise.all([first, middle, latest]);
   assert.equal(e.group, latestGroup); assert.equal(e.b.enemyId, 1);
   assert.equal(originalGroup.children.length, 0); assert.equal(middleGroup.children.length, 0);
-  assert.equal(latestGroup.children.filter(child => child.geometry?.type === 'PlaneGeometry').length, 1,
+  assert.equal(latestGroup.children.filter(child => child.isMesh && child.geometry.parameters?.height && child.material.map).length, 1,
     'only the latest generation may add an enemy body');
   assert.equal(latestGroup.children.filter(child => child.isSprite && child.material.map === e.barTex).length, 1);
   assert.equal(drawsBody(e), true);
@@ -177,6 +177,6 @@ test('same-ID revival while art loads builds only the new attached group', async
   await loaded(1); e.remove(); combat.reviveEnemy(e); const latest = e.ready;
   images[0].onload(); await Promise.all([first, latest]);
   assert.notEqual(e.group, oldGroup); assert.equal(oldGroup.children.length, 0);
-  assert.equal(e.group.children.filter(child => child.geometry?.type === 'PlaneGeometry').length, 1);
+  assert.equal(e.group.children.filter(child => child.isMesh && child.geometry.parameters?.height && child.material.map).length, 1);
   assert.equal(drawsBody(e), true); assert.equal(e.state, 'recover');
 });

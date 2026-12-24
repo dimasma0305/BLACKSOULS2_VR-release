@@ -11,7 +11,7 @@ import { $data } from '../data/data.js';
 import { builtinRules } from '../world/maphints.js';
 import { userRules, rulesVersion, SKILL_VR } from './userrules.js';
 import { SKILLS, LINDA, LOOK, FLAVOR_STATES, BREAK, GUN_BREAK, KNIFE, UNBREAKABLE_STATES, KILL_CHOICES, DICE_FACE, SHOT_LOOK, YOU_DIED, BANNERS,
-  COMMON_EVENTS } from './bs2ids.js';
+  COMMON_EVENTS, GREAT_FORMS } from './bs2ids.js';
 
 const sets = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, new Set(v)]));
 const W = sets(SKILLS), FL = sets(FLAVOR_STATES);
@@ -162,6 +162,9 @@ export const crossPoints = s => points(s, true);
 // (bossmoves.js liftInfo)
 export const meteorBlow = s => !!s && w('meteor', s);
 export const fallBlow = s => !!s && w('fall', s);
+
+// ---- the great form BLACK SOULS II's own numbers give a skill (combat/great-spells.js), or null: its fields say
+export const greatForm = s => (s && bs2() ? GREAT_FORMS[s.id] || null : null);
 
 // ---- a die skill's face (bossacts.js 'dice'): BLACK SOULS II's, else its fixed damage in ten thousands
 export function diceFace(s) {

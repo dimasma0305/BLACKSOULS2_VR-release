@@ -1,4 +1,5 @@
 import { skyPicture } from './maphints.js';
+import { SANDBOX_MAP } from './sandbox-map.js';
 
 // Enclosure comes from the original game's authored tileset families, not the
 // translated map title or the presence of a background/weather effect. These
@@ -50,6 +51,7 @@ family('deep-sea', [58, 60]);
 // Small exceptions for reused tilesets. Keep the source tileset guard so an
 // event changing the tileset does not retain a stale map-specific atmosphere.
 const mapKinds = new Map([
+  [SANDBOX_MAP, { tileset: SANDBOX_MAP, kind: 'forest' }],
   [17, { tileset: 1, kind: 'cosmic' }],              // Moon, not the generic Field placeholder.
   [94, { tileset: 47, kind: 'interior' }],          // Market storeroom reuses the wharf tileset.
   [101, { tileset: 19, kind: 'dream' }],            // Library Dream versus the ordinary library stairs.

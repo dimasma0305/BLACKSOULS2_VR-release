@@ -187,3 +187,99 @@ BONFIRE TRAVEL
 Highlight a destination to see its position on the original world map and both
 description lines. Confirm to travel, or cancel to return. The map and list
 rearrange to fit smaller PC windows and keep the same selection when entering VR.
+
+GROUND MAGIC (ON BY DEFAULT)
+----------------------------
+Menu -> Mod tools -> Settings -> Combat / display settings -> Magic affects the
+ground. Your magic and the enemies' then stays where it lands. Fire burns and
+spreads through grass, ice freezes water and slows whoever walks on it, water
+puts fires out, and lightning strikes everyone standing in the same water.
+It hurts you as well as enemies, but never takes your last HP. Burnt ground is
+only for show and is gone when you leave the area. Not available in co-op.
+
+BREAKABLE OBJECTS AND TREES (ON BY DEFAULT)
+-------------------------------------------
+Menu -> Mod tools -> Settings -> Combat / display settings -> Objects can break.
+Crates, barrels, pots, chairs, tables and other small things break under weapons,
+shots, magic and explosions, the enemies' too. Trees, posts and statues topple
+away from the blow and lie there; another strong burst breaks them up. Strong
+blows need fewer hits. With "Magic affects the ground" on, fire sets trees alight:
+they burn for a few seconds, come down and spread the fire; ice, water and rain
+put them out. A falling tree does not hurt anyone, a stump stays in its place and
+no new path opens. Things that block a way or belong to the story do not break,
+and everything is whole again when you leave the area. Not available in co-op.
+
+BREAKABLE WALLS AND GROUND (ON BY DEFAULT)
+------------------------------------------
+Menu -> Mod tools -> Settings -> Combat / display settings -> Walls and ground
+can be broken. Charged blows, spells and explosions blow pieces out of any wall,
+deeper each time. Where a wall stands between two places you can already walk to,
+enough of them on one spot break a hole you can walk, see and shoot through; other
+walls stay standing, so the story is never skipped. On the ground they dig craters
+you can walk in and out of, larger for the greater spells. It is all whole again
+when you leave the area. Not available in co-op.
+
+GREAT SPELLS (ON BY DEFAULT)
+----------------------------
+The game's own spells unfold on a grand scale. Nothing new to learn: use the
+spells you have as always, from the quick slots or the Skills menu. Damage, MP
+and the number of hits stay what they were; a hit may land a moment later,
+because a storm or a black hole needs time.
+Destructive, for example:
+- Darkness: a black hole drags enemies and rubble in, then bursts.
+- Ruinous Storm: a tornado travels ahead, lifts enemies and drops them.
+- Conflagration: the ground opens in rings of fire.
+- Divine Lightning: a thundercloud strikes from above.
+- Frozen Magic Bullets: ice crystals burst out of the ground in a row.
+- Soul Stream: a long beam. Heavy Soul Discharge: falling stars.
+- Shockwave: spikes of rock. Weapon arts cut, sweep and thrust in great arcs.
+Wholesome, for example:
+- Soul Light: a garden grows around you and mends broken ground and walls.
+- Mana Spring: a spring wells up and puts out fires. Cure does so too.
+- Raise: a column of dawn light.
+- Blessings, wards and speed spells show around whoever they help.
+Lightning into a storm charges it, and a black hole swallows a storm and grows.
+Bosses are hurt but cannot be dragged or lifted. Plain shots, thrown items and
+normal weapon blows look as before. To turn it off: Menu -> Mod tools ->
+Settings -> Combat / display settings -> Great spells. Not available in co-op.
+
+SANDBOX
+-------
+A separate place to play with magic: title screen -> Sandbox, or Menu -> Mod
+tools -> Sandbox while you play. Your character goes there with every skill a
+class, item or piece of equipment can teach. Your story and saves do not change:
+nothing is saved there, and leaving brings you back to the spot you left.
+- All the magic that changes the world works there, whatever your settings say.
+- The towers, the wall and the wooden hut are made of loose stones and beams.
+  Blast them, knock a doorway through, or break the foot until they fall. Fire
+  beside the hut burns it down.
+- Menu -> Mod tools -> Sandbox: call monsters (1, 3 or 5 at a time), make them
+  stand still, free magic (no costs or waiting), raise a building, time of day,
+  weather, reset everything, leave.
+- Hold the attack button (VR: the trigger) before letting a great spell go and it
+  grows, up to 1.7 times. A quick press casts it at normal size.
+- A spell returns to your hand after each cast. Q puts it away.
+- Keys (PC): mouse wheel = next spell, G = mend everything, V = dream gravity.
+  The quick slots you set there are kept for next time.
+- Jump (C, VR: right stick up) up to three times in a row and hold it to glide.
+- Monster waves: each is bigger than the last. Your best is remembered.
+- Raise a building offers a keep, a pyramid, a colonnade, a chess set, a giant
+  tea table and a whole village.
+- If you are beaten you simply stand up again at the start.
+The sandbox opens when no scene or fight is going on. Not available in co-op.
+
+SOLID ARTWORK (ON BY DEFAULT)
+-----------------------------
+People, monsters, companions, trees, furniture and other objects stand as solid
+bodies made from the game's own drawings, and you can walk around them. People turn
+the way they face; they have one face in front, and hair or clothes behind. Chests
+have their lock on one side only. Crates are as deep as they are wide; barrels and pots are round.
+Lights, smoke, marks on the floor and pictures in conversations stay flat.
+If the game runs slowly, turn off Solid artwork in Mod tools > Settings.
+
+RICHER SCENERY AND SPELL EFFECTS (ON BY DEFAULT)
+------------------------------------------------
+Richer scenery gives moving skies, sunlight, shadows, swaying grass and living
+water. Unique spell effects gives every spell and weapon art its own lights,
+trail, magic circle and burst. Both only change how things look. If the game runs
+slowly, turn them off in the same settings menu.

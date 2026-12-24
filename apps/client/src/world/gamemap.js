@@ -152,7 +152,7 @@ export class GameMap {
     this.mapId = mapId;
     this.map = map;
     this.battlebacks = map.specify_battleback ? [map.battleback1_name || '', map.battleback2_name || ''] : ['', ''];
-    this.grid = new MapGrid(map, $data.tilesets[map.tileset_id]);
+    this.grid = new MapGrid(map, map.tileset || $data.tilesets[map.tileset_id]);
     // RPG Maker's looping maps (scroll type 1 vertical, 2 horizontal, 3 both): walking off one edge comes in at
     // the other, so a position past an edge is the cell on the other side (wrapX / wrapY)
     const scroll = map.scroll_type || 0;
@@ -241,7 +241,7 @@ export class GameMap {
   walkable(x, y) {
     const set = G.terrain?.setAt(x, y);          // (a stage set lying there: its floor)
     if (set) return set.walkable(x, y);
-    return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y)) && !G.arena?.shuts?.(x, y);
+    return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y) || !!G.breach?.cell(x, y)) && !G.arena?.shuts?.(x, y);
   }
   // used by the free-moving player collision: can the player cross from (x,y) in direction d?
   playerEdgePassable(x, y, d) {
@@ -253,6 +253,9 @@ export class GameMap {
     // (a stage set on either side - stageset.js: its own edges on its side; the map's side, a cell one can stand on)
     const sa = G.terrain?.setAt(x, y), sb = G.terrain?.setAt(x2, y2);
     if (sa || sb) return (sa ? sa.passable(x, y, d) : G.terrain.standable(x, y)) && (sb ? sb.passable(x2, y2, 10 - d) : G.terrain.standable(x2, y2));
+    if (G.sandbox?.works?.shut(x, y) || G.sandbox?.works?.shut(x2, y2)) return false;       // (a building of loose stones - stoneworks.js)
+    const hole = G.arena?.blocksCell?.(x2, y2) || G.arena?.shuts?.(x2, y2) ? null : G.breach?.edge(x, y, x2, y2) ?? null;   // (a hole broken through a wall - breach.js)
+    if (hole !== null) return hole;
     if (this.blockedCells?.has(x2 + y2 * g.w)) return false;
     if (G.arena?.blocksCell(x2, y2)) return false;      // a way out walled with fog during a boss fight
     if (G.arena?.shuts?.(x2, y2)) return false;         // (beyond the ways a boss fight opened: a solid block - arena.js)
@@ -382,6 +385,7 @@ export class GameMap {
 
   // ---- transfer ----
   reserveTransfer(mapId, x, y, dir, fade) {
+    if (G.sandbox?.refuses(mapId)) return;
     this.transfer = { mapId, x, y, dir, fade };
     this.transferring = true;
   }

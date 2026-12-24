@@ -11,6 +11,7 @@ import { G } from '../core/globals.js';
 import { loadImage } from '../data/assets.js';
 import { skyPicture, skyAllOver } from './maphints.js';
 import { worldFx } from './worldfx.js';
+import { makeLivingSky } from './livingsky.js';
 
 const R = 200;                              // m: its corners stay inside the camera's far plane
 const REACH = Math.tan(40 * Math.PI / 180); // the band reaches about 40° up and down from eye level
@@ -109,8 +110,10 @@ export class Sky {
     if (!skyPicture(name)) return '';            // (a wall, a texture, a thing: no sky - maphints.js)
     return name;
   }
-  async setMap(map, { background = FOG, fogColor = background, fallbackSky = '' } = {}) {
+  // living: a sky drawn for this kind of place (skylook.js), where the map has no sky picture of its own
+  async setMap(map, { background = FOG, fogColor = background, fallbackSky = '', living = null } = {}) {
     const authored = this.wanted(map);
+    if (!authored && living && G.settings?.sky !== false) { this.buildLiving(living, { background, fogColor, fallbackSky, living }); return; }
     const name = authored || (G.settings?.sky !== false && FALLBACK_SKIES.has(fallbackSky) ? fallbackSky : '');
     const isFallback = !!name && !authored;
     this.fallback = { background, fogColor, fallbackSky };
@@ -130,6 +133,24 @@ export class Sky {
     this.build(name, img, { fallback: isFallback });
   }
   refresh() { const m = G.map?.map, fallback = this.fallback; this.clear(); if (m) return this.setMap(m, fallback); }
+  buildLiving(look, fallback) {
+    const name = `living:${look.name}:${look.night ? 'night' : 'day'}`;
+    if (name !== this.name || !this.group) {
+      this.clear();
+      const sky = makeLivingSky(look);
+      this.living = sky;
+      this.group = new THREE.Group();
+      this.group.name = 'sky';
+      this.group.add(sky.mesh);
+      this.scene.add(this.group);
+      this.offset = 0; this.name = name; this.isFallback = true;
+      this.horizon = sky.horizon;
+    }
+    this.fallback = fallback;
+    this.scene.fog?.color.copy(this.horizon);
+    this.scene.background = this.horizon.clone();
+    this.update();
+  }
   build(name, img, { fallback = false } = {}) {
     const cv = trimBorders(fallbackClouds(name, img, fallback));
     this.isFallback = fallback;
@@ -278,7 +299,7 @@ export class Sky {
       for (const material of materials) material.dispose();
       this.group = null;
     }
-    this.name = '';
+    this.name = ''; this.living = null;
     this.fallback = { background: FOG, fogColor: FOG, fallbackSky: '' };
     this.horizon = null;
     this.isFallback = false;
@@ -288,6 +309,7 @@ export class Sky {
   // every frame: round the head
   update() {
     if (!this.group) return;
+    if (this.living) this.living.uniforms.lsTime.value = G.time || 0;
     const h = G.player?.headWorld ? G.player.headWorld(this.group.position) : null;
     if (h) this.group.position.y += this.offset;
     this.group.rotation.y = this.turn ? -this.turn * Math.PI / 2 : 0;

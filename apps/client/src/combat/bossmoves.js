@@ -399,7 +399,7 @@ export const bossMoves = {
     const lance = plan.shape === 'line';
     const far = lance ? new THREE.Vector3(plan.ox + Math.cos(plan.aim) * plan.len, y, plan.oz + Math.sin(plan.aim) * plan.len) : null;
     if (lance) this.spawnTracer(new THREE.Vector3(plan.ox, y, plan.oz), far, this.lindaKind(s) ? 0xff2040 : 0xfff0c0);
-    this.playAreaAnim(s.animation_id, this.areaSpan(plan, ep));
+    this.landArea(e, s, this.areaSpan(plan, ep));
     G.audio?.playSe(G.seAt(lance ? 'Wind7' : 'Slash11', 100, lance ? 140 : 80), ep);
     e.bodyT = { kind: 'lunge', t0: G.time };
     if (this.playerInPlan(e, plan)) {

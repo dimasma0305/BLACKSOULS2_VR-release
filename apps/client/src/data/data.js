@@ -36,8 +36,12 @@ export async function loadDatabase(onProgress) {
 }
 
 const mapCache = new Map();
+const ownMaps = new Map();              // (maps that are not the game's: the sandbox's field - game/sandbox.js)
+export function addOwnMap(mapId, map, title) { ownMaps.set(mapId, map); mapTitles.set(mapId, title); }
+export function dropOwnMap(mapId) { ownMaps.delete(mapId); mapTitles.delete(mapId); }
 const mapTitles = new Map();
 export async function loadMap(mapId) {
+  if (ownMaps.has(mapId)) return ownMaps.get(mapId);
   if (mapCache.has(mapId)) return mapCache.get(mapId);
   const map = await loadRvdata(`Map${String(mapId).padStart(3, '0')}`);
   mapTitles.set(mapId, String(map.display_name || '').trim());

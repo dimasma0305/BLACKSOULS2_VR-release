@@ -249,3 +249,9 @@ export const COMMON_EVENTS = {
     328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 367],
   death: [11, 68, 186, 269, 296, 298], bonfire: [1, 185, 213, 214], trapDeath: [56, 282], count: 371,
 };
+// how the great spells show a skill (combat/great-spells.js, setting greatSpells) where its fields alone do not say it
+// (world/great-forms.js): skill -> its form
+export const GREAT_FORMS = {
+  8: 'breath', 9: 'breath', 10: 'breath', 11: 'breath', 134: 'breath', 24: 'rain', 26: 'spring', 32: 'spring', 30: 'swarm', 37: 'quake', 79: 'beam', 141: 'moon',
+  82: 'nova', 91: 'nova', 84: 'cut', 99: 'cut', 103: 'cut', 151: 'cut', 170: 'cut', 171: 'cut', 896: 'cut', 92: 'thrust', 94: 'thrust', 100: 'thrust', 111: 'thrust', 895: 'quake',
+};

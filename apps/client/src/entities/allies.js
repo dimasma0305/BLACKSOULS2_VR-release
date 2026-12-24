@@ -17,6 +17,7 @@ import { usableRepeats } from '../combat/usable-counts.js';
 import { builtinRules } from '../world/maphints.js';
 import { userCompanion, userCompanionIds } from '../game/userrules.js';
 import { worldFx } from '../world/worldfx.js';
+import { askBody, bodyKind, bodyReady, follow, paintingBody, solidArt, turnTo } from './solid-bodies.js';
 
 // how each looks. book: the picture(s) its summoning book shows (Graphics/Pictures) - [name, metres to the side,
 // metres back], a group laid out as the book lays it out; battler: a battle picture of the same one; chip: a
@@ -193,7 +194,7 @@ class Ally {
   async rebuildLook() {
     this.look = lookOf(this.id) || autoLook(this.id);
     const old = this.parts;
-    this.parts = []; this.chip = null;
+    this.chip?.tex.dispose(); this.parts = []; this.chip = null;
     for (const { mesh, mat } of old) { mesh.parent?.remove(mesh); mat.map?.dispose(); mat.dispose(); mesh.geometry.dispose(); }
     await this.buildBody();
   }
@@ -206,9 +207,8 @@ class Ally {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    const geo = new THREE.PlaneGeometry(w, h);
-    geo.translate(0, h / 2, 0);
-    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 }));
+    const own = solidArt() ? paintingBody(c, w, h) : null, geo = own || new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: own ? 0.25 : 0.05, side: own ? THREE.FrontSide : THREE.DoubleSide, emissive: 0x000000 }));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(side, 0, -back);
     this.body().add(mesh);
@@ -240,6 +240,10 @@ class Ally {
     const info = sheetInfo(name, c);
     const scale = info.object ? 1.0 : 1.25;
     const w = info.fw / 32 * T * scale, h = info.fh / 32 * T * scale;
+    // (a body of its four sides, the way it walks - solid-bodies.js)
+    const kind = solidArt() ? bodyKind(name, c, info, index) : null;
+    if (kind) await bodyReady(name, c, info, index, { how: kind, row: 0, pattern: 1, w, h });
+    if (this.gone) return false;
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.NearestFilter;
@@ -250,6 +254,11 @@ class Ally {
     const mesh = new THREE.Mesh(geo, mat);
     this.body().add(mesh);
     this.chip = { info, tex, index, w: c.width, h: c.height };
+    if (kind) {
+      tex.repeat.set(1, 1); mat.side = THREE.FrontSide;
+      this.chip.body = (row, pattern) => askBody(name, c, info, index, { how: kind, row, pattern, w, h });
+      this.chip.person = kind === 'person'; this.chip.mesh = mesh;
+    }
     this.parts.push({ mesh, mat });
     this.h = h;
     return true;
@@ -277,6 +286,7 @@ class Ally {
   }
   dispose() {
     this.gone = true;
+    this.chip?.tex.dispose();
     this.sys.root.remove(this.group);
     this.group.traverse(o => { if (o.isMesh || o.isSprite) { o.material.map?.dispose(); o.material.dispose(); if (o.isMesh) o.geometry.dispose(); } });
   }
@@ -442,6 +452,7 @@ class Ally {
   moveToward(tx, ty, stepM, ctx) {
     const dx = tx - this.fx, dy = ty - this.fy, d = Math.hypot(dx, dy);
     if (d < 1e-4) return;
+    stepM *= G.combat.groundMagic?.pace(this.living?.()[0], this.fx, this.fy) ?? 1;      // (ice underfoot)
     const s = Math.min(stepM / T, d);
     let nx = this.fx + dx / d * s, ny = this.fy + dy / d * s;
     [nx, ny] = G.combat.clampToMap(nx, ny);
@@ -708,7 +719,8 @@ class Ally {
     const op = this.appear * (1 - 0.7 * this.fallen);
     const body = this.bodyGroup;
     if (body) {
-      body.rotation.y = Math.atan2(viewer.x - wp.x, viewer.z - wp.z);
+      const facing = Math.atan2(viewer.x - wp.x, viewer.z - wp.z);
+      body.rotation.y = this.looks = this.chip || !solidArt() ? facing : follow(this.looks, facing, dt);
       // a blow: a lunge toward what it hits; a hurt: a shake; down: sunk a little; a dream spirit hovers
       const l = Math.sin(Math.min(1, this.lunge) * Math.PI) * 0.35;
       const bob = this.look.book ? Math.sin(G.time * 2 + this.id) * 0.03 : 0;
@@ -741,6 +753,13 @@ class Ally {
     else row = (vx * -fv[1] + vz * fv[0]) > 0 ? 2 : 1;
     if (this.moving) this.walk += dt * 6.5; else this.walk = 0;
     const pattern = this.moving ? [0, 1, 2, 1][Math.floor(this.walk) % 4] : 1;
+    if (this.chip.body) {
+      const { mesh, person } = this.chip, own = this.chip.body(person ? 0 : row, pattern), skin = own?.userData.skin || tex;
+      if (own) { if (mesh.geometry !== own) mesh.geometry = own; if (mesh.material.map !== skin) mesh.material.map = skin; }
+      this.turn = turnTo(this.turn, Math.atan2(fv[0], fv[1]), dt, 9);
+      mesh.rotation.y = person ? this.turn - (this.bodyGroup?.rotation.y || 0) : 0;
+      return;
+    }
     const bx = info.single ? 0 : (index % 4) * 3, by = info.single ? 0 : Math.floor(index / 4) * 4;
     tex.offset.set((bx + pattern) * info.fw / w, 1 - ((by + row + 1) * info.fh) / h);
   }
@@ -761,9 +780,9 @@ export class AllySystem {
   reset() { for (const a of this.list) a.dispose(); this.list = []; this.cools.clear(); this.stateTimers?.clear(); }
   // the player's rules read again (the rule editor saved, another map gone into): one whose look they changed is made again
   // where it stands
-  relook() {
+  relook(all = false) {
     for (const a of [...this.list]) {
-      if (a.gone || a.leaving || JSON.stringify(lookOf(a.id)) === a.ruleKey) continue;
+      if (a.gone || a.leaving || !all && JSON.stringify(lookOf(a.id)) === a.ruleKey) continue;
       const n = new Ally(this, a.id);
       Object.assign(n, { fx: a.fx, fy: a.fy, placed: a.placed, dir: a.dir, appear: a.appear });
       a.dispose();

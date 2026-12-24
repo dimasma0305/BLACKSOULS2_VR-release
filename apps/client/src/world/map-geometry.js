@@ -31,7 +31,7 @@ function quadGeometryChunks(attributes, indices, chunkSize, billboard, minimumQu
     const key = count / 4 < minimumQuads ? 'all' : `${Math.floor(x / chunkSize)},${Math.floor(z / chunkSize)}`;
     let chunk = chunks.get(key);
     if (!chunk) {
-      chunk = { attributes: Object.fromEntries(Object.keys(attributes).map(name => [name, []])), indices: [], count: 0 };
+      chunk = { attributes: Object.fromEntries(Object.keys(attributes).map(name => [name, []])), indices: [], count: 0, quads: [] };
       chunks.set(key, chunk);
     }
     for (const [name, attribute] of Object.entries(attributes)) {
@@ -44,12 +44,14 @@ function quadGeometryChunks(attributes, indices, chunkSize, billboard, minimumQu
       chunk.indices.push(chunk.count + local);
     }
     chunk.count += 4;
+    chunk.quads.push(first / 4);
   }
   return [...chunks.values()].map(chunk => {
     const geometry = new THREE.BufferGeometry();
     for (const [name, attribute] of Object.entries(attributes))
       geometry.setAttribute(name, new THREE.Float32BufferAttribute(chunk.attributes[name], attribute.itemSize));
     geometry.setIndex(chunk.indices);
+    geometry.userData.quads = chunk.quads;       // which of the whole buffer's quads these are, in order (breakables.js)
     if (!billboard) {
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();

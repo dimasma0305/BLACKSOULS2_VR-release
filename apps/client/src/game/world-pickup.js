@@ -88,7 +88,7 @@ export class WorldPickup {
       for (let object = hit.object; object; object = object.parent) if (!object.visible) return false;
       // Cylindrical scenery is positioned by a vertex shader, not these CPU
       // triangles. Decorative billboards must not become invisible walls.
-      if (hit.object.geometry?.getAttribute('center')) return false;
+      if (hit.object.geometry?.getAttribute('center') || hit.object.material?.userData?.picture) return false;
       const material = Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex || 0] : hit.object.material;
       if (!material || material.visible === false || material.opacity <= 0) return false;
       let alpha = material.opacity ?? 1;

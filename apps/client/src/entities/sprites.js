@@ -11,6 +11,8 @@ import { isLyingTile } from './lying.js';
 import { corpseDepth, corpseSides } from './remains.js';
 import { characterPropProfile, characterPropFrame, characterTableGeometry } from './character-props.js';
 import { worldFx } from '../world/worldfx.js';
+import { fourSides } from '../world/face-list.js';
+import { askBody, bodyKind, bodyReady, isPatch, isSmooth, pieceBody, sheetBody, solidArt, turnTo, WAY } from './solid-bodies.js';
 // (an event is of the map itself: where a stage set spreads over the map, drawn on the map's side of the circle only -
 // worldfx.js; what else is drawn this way - another player's body - wherever it is)
 const ofMap = (mat, ch) => worldFx(mat, ch?.isEvent ? 'map' : null);
@@ -168,6 +170,7 @@ export function sheetInfo(name, canvas) {
   return { single, object, fw, fh };
 }
 
+let tileBodyIds = 0;
 export class CharacterSprite {
   constructor(ch, parent, mapInfo) {
     this.ch = ch;
@@ -185,14 +188,17 @@ export class CharacterSprite {
     this.balloon?.dispose();
     this.clearBodySides();
     this.parent.remove(this.group);
-    if (this.mesh) { this.mesh.geometry.dispose(); this.mesh.material.map?.dispose(); this.mesh.material.dispose(); }
+    if (this.mesh) { this.mesh.geometry.dispose(); if (this.mesh.material.map !== this.sheetTex) this.mesh.material.map?.dispose(); this.sheetTex?.dispose(); this.mesh.material.dispose(); }
     this.faces = null;
+    this.piece?.geometry.dispose(); this.piece = null;
   }
 
   graphicKey() {
     const c = this.ch;
     let g = c.tileId > 0 ? `tile:${c.tileId}` : c.characterName ? `${c.characterName}#${c.characterIndex}` : '';
     if (characterPropProfile(c)?.kind === 'table') g += `/${c.direction}/${c.pattern}`;
+    // (a body, or a flat picture: the setting solidArt; a light that is added to what is behind it has none)
+    if (g && solidArt() && c.blendType !== 1) g += '/3d';
     return g ? `${g}|${this.layMode()}` : '';
   }
   // How an event stands in 3D, so you can tell at a glance what blocks you:
@@ -255,9 +261,10 @@ export class CharacterSprite {
     this.key = key;
     this.tp = null;
     this.clearBodySides();
-    if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.map?.dispose(); this.mesh.material.dispose(); this.mesh = null; }
+    if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); if (this.mesh.material.map !== this.sheetTex) this.mesh.material.map?.dispose(); this.sheetTex?.dispose(); this.mesh.material.dispose(); this.mesh = null; }
     if (this.slab) { this.group.remove(this.slab); this.slab.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
     this.slab = undefined;
+    this.tileBodies = null; this.canvas3dId = 0; this.piece = null;
     this.tileCanvas = null;
     if (this.shadow) { this.group.remove(this.shadow); this.shadow = null; }
     for (const f of this.faces || []) this.group.remove(f);
@@ -310,19 +317,37 @@ export class CharacterSprite {
       return ctx.getImageData(0, 0, TS, TS).data;
     }, T) : null;
     this.isFurniture = !!geo;
+    this.canvas3d = sheetCanvas || this.tileCanvas;
+    this.facade = !lying && (info.object || this.isDoorGraphic()) && (this.mapInfo.isWall(c.x, c.y - 1) || !!this.mapInfo.isDoorway?.(c.x, c.y)) && this.isDoorLike() &&
+      // (somebody at the wall who leads on to another place has a body all the same)
+      !(key.includes('/3d|') && fourSides(c.characterName, c.characterIndex));
+    this.body = geo || !key.includes('/3d|') ? null : this.bodyOf(info, lying);
+    this.turn = null;
+    if (this.body) {
+      // the uv of its bodies are the whole sheet's
+      tex.repeat.set(1, 1); tex.offset.set(0, 0);
+      if (!info.tile && isSmooth(c.characterName, { how: this.body })) {
+        const as = pattern => ({ how: this.body, row: this.body === 'person' ? 0 : (c.direction - 2) / 2, pattern, w, h });
+        geo = await bodyReady(c.characterName, sheetCanvas, info, c.characterIndex, as(1));
+        if (this.key !== key) { tex.dispose(); return; }
+        if (this.body === 'person') for (const n of [0, 2]) askBody(c.characterName, sheetCanvas, info, c.characterIndex, as(n));
+      } else geo = this.bodyFrame3d(this.body, 0, 1);
+      this.bodyDepth = 0;
+    }
     geo ||= new THREE.PlaneGeometry(w, h);
-    if (this.isFurniture) {
+    if (this.body) { /* made standing, or lying, where it belongs */ } else if (this.isFurniture) {
       tex.dispose();
     } else if (lying) {
       // flat on the floor, raised a little, with a soft shadow under it so it reads as an object
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, this.bodyDepth ? this.bodyDepth + 0.015 : 0.07, 0);
     } else geo.translate(0, h / 2, 0);
-    const mat = ofMap(new THREE.MeshLambertMaterial({ map: this.isFurniture ? null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: THREE.DoubleSide,
+    const mat = ofMap(new THREE.MeshLambertMaterial({ map: this.isFurniture ? null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: this.body ? THREE.FrontSide : THREE.DoubleSide,
       transparent: this.translucent, depthWrite: !this.translucent }), this.ch);
     this.mesh = new THREE.Mesh(geo, mat);
-    // facade objects (doors set into a wall) do not rotate; chests etc. stand in front of the wall
-    this.facade = !lying && (info.object || this.isDoorGraphic()) && (this.mapInfo.isWall(c.x, c.y - 1) || !!this.mapInfo.isDoorway?.(c.x, c.y)) && this.isDoorLike();
+    this.sheetTex = tex;
+    this.wear(geo);
+    // (facade objects - doors set into a wall - do not rotate; chests etc. stand in front of the wall)
     this.group.add(this.mesh);
     if (lying) {
       this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.95, h * 0.95), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, opacity: 0.9 }));
@@ -336,6 +361,31 @@ export class CharacterSprite {
       this.group.add(this.shadow);
     }
   }
+
+  // what body its drawing gets ('person', 'thing', 'plate', 'lying'), or null: a flat picture
+  bodyOf(info, lying) {
+    const c = this.ch, cv = this.canvas3d;
+    if (!cv || this.translucent) return null;
+    if (info.tile) return isPatch(cv, info, 0, 0, 0) ? null : lying ? 'lying' : this.facade ? 'plate' : 'thing';
+    const kind = bodyKind(c.characterName, cv, info, c.characterIndex);
+    if (!kind) return null;
+    if (lying) return this.isCorpseGraphic() && !corpseDepth(c.characterName, c.characterIndex) || isPatch(cv, info, c.characterIndex, (c.direction - 2) / 2) ? null : 'lying';
+    return this.facade ? 'plate' : kind;
+  }
+  bodyFrame3d(how, row, pattern) {
+    const c = this.ch, [w, h] = this.bodySize, info = this.info;
+    if (info.tile) return (this.tileBodies ||= {})[how] ||= sheetBody(`tile:${c.tileId}@${this.canvas3dId ||= ++tileBodyIds}`, this.canvas3d, info, 0, { how, row: 0, pattern: 0, w, h });
+    // (none yet: it keeps the one it has)
+    return askBody(c.characterName, this.canvas3d, info, c.characterIndex, { how, row, pattern, w, h });
+  }
+  // a shape, and the skin that was made for it (figure.js); one without its own is painted with the sheet
+  wear(g) {
+    if (this.mesh.geometry !== g) this.mesh.geometry = g;
+    const mat = this.mesh.material, map = g.userData.skin || this.sheetTex;
+    if (mat.map && mat.map !== map) mat.map = map;
+  }
+  // the sides of its picture that are drawn: a body shows only its outside
+  bothSides() { this.setSide(this.body ? THREE.FrontSide : THREE.DoubleSide); }
 
   clearBodySides() {
     if (this.bodySides) {
@@ -402,12 +452,21 @@ export class CharacterSprite {
     this.slab = g;
     return g;
   }
+  pieceOf(tp) {
+    if (this.piece?.whole === tp.whole) return this.piece.geometry;
+    this.piece?.geometry.dispose();
+    const tiles = tp.whole.filter(t => t.sprite.tileCanvas).map(t => ({ canvas: t.sprite.tileCanvas, c: t.c, k: t.k }));
+    this.piece = { whole: tp.whole, geometry: pieceBody(tiles, tp.n, Math.max(...tiles.map(t => t.k)) + 1, tp.c, tp.k, T, TS) };
+    return this.piece.geometry;
+  }
   // a piece of a picture put together from tile events (see layoutTilePictures)
   placeInPicture(viewer) {
     const c = this.ch, tp = this.tp;
     const floor = G.floorAt ? G.floorAt(tp.x0 + tp.c, tp.fy) : 0;
     const up = tp.k * T + tp.lift;
-    const slab = tp.slab ? this.slabMesh() : null;
+    // (as thick as the whole picture is there, standing across its cells: nothing of it turns to the viewer)
+    const piece = this.body && !tp.fixed ? this.pieceOf(tp) : null;
+    const slab = tp.slab && !piece ? this.slabMesh() : null;
     this.mesh.visible = !slab;
     if (this.slab) this.slab.visible = !!slab;
     if (slab) {
@@ -417,7 +476,15 @@ export class CharacterSprite {
       slab.position.set(0, up, 0);
       slab.rotation.y = 0;
       this.setFaces(0);
+    } else if (piece) {
+      if (this.mesh.geometry !== piece) this.mesh.geometry = piece;
+      this.group.position.set((tp.x0 + tp.c + 0.5) * T, floor, (tp.fy + 0.5) * T);
+      this.mesh.position.set(0, up, 0);
+      this.mesh.rotation.y = 0;
+      this.setFaces(0);
+      this.setSide(THREE.FrontSide);
     } else if (tp.fixed) {
+      if (this.body) this.mesh.geometry = (this.flat3d ||= new THREE.PlaneGeometry(T, T).translate(0, T / 2, 0));
       // its own column on the south side; on the north side, as deep as the box goes, where the picture puts
       // it read from there (the first column at the east end); at an end of the box, across every row of it
       const hair = 0.01 * T;
@@ -502,7 +569,7 @@ export class CharacterSprite {
     if (this.tp) { this.placeInPicture(viewer); return; }
     if (this.slab) { this.slab.visible = false; this.mesh.visible = true; }
     this.setFaces(0);
-    this.setSide(THREE.DoubleSide);
+    this.bothSides();
     // (a roaming monster drawn as its event's own picture where its body is - setting 필드 몬스터 원작 그림, symbols.js fieldLook)
     const fl = c.isEvent ? G.combat?.fieldLook?.(c) : null;
     const rx = fl ? fl.fx : c.prevRealX !== undefined ? c.prevRealX + (c.realX - c.prevRealX) * alpha : c.realX;
@@ -549,7 +616,9 @@ export class CharacterSprite {
         const l = Math.hypot(vx, vz) || 1;
         vx /= l; vz /= l;
         const off = (rx + 0.5 - spot.about[0]) * T;
-        wx = ax + vz * off + vx * 0.12; wz = az - vx * off + vz * 0.12;
+        // (a picture with a body stands still: its column is where it is, and this is on the side it is looked at from)
+        if (spot.still) { wx = ax + off + vx * 0.3; wz = az + vz * 0.3; }
+        else { wx = ax + vz * off + vx * 0.12; wz = az - vx * off + vz * 0.12; }
         wy = spot.y * T;
         c.viewPos = { x: wx, y: wy, z: wz };
       }
@@ -582,9 +651,19 @@ export class CharacterSprite {
       this.mesh.rotation.y = 0;
       this.mesh.position.z = 0;
     } else {
-      this.mesh.rotation.y = Math.atan2(viewer.x - wx, viewer.z - wz);
+      // (a thing with a body stands as the map shows it; one that is alive but drawn from the front alone looks at the viewer)
+      this.mesh.rotation.y = this.body && (this.info.object || this.info.tile) ? 0 : Math.atan2(viewer.x - wx, viewer.z - wz);
       this.mesh.position.z = 0;
     }
+    if (this.body === 'person') {
+      // it looks the way it goes - not at the viewer - and turns as a body does
+      const now = G.time || 0, to = WAY[fl?.dir ?? c.direction] ?? 0;
+      this.turn = turnTo(this.turn, to, Math.min(0.1, Math.max(0, now - (this.turnedAt ?? now))));
+      this.turnedAt = now;
+      // (set into a wall in 2D: before it, not half inside)
+      if (flatSpot) this.mesh.position.set(Math.sin(this.mesh.rotation.y) * 0.25, this.mesh.position.y, Math.cos(this.mesh.rotation.y) * 0.25);
+      this.mesh.rotation.y = this.turn;
+    } else if (this.body) this.mesh.position.x = 0;
     // frame selection
     const info = this.info;
     const mat = this.mesh.material;
@@ -594,6 +673,7 @@ export class CharacterSprite {
     mat.blending = c.blendType === 1 ? THREE.AdditiveBlending : THREE.NormalBlending;
     // on a picture, at the size 2D draws it over that picture (people elsewhere are drawn a quarter bigger)
     this.mesh.scale.setScalar(onPicture && !info.object && !info.tile ? 1 / 1.25 : 1);
+    if (info.tile && this.body) { const g = this.bodyFrame3d(this.body, 0, 0); if (this.mesh.geometry !== g) this.mesh.geometry = g; }
     if (info.tile || this.propGeometry) return;
     let row;
     const dirNow = fl?.dir ?? c.direction;
@@ -611,6 +691,11 @@ export class CharacterSprite {
       }
     }
     const pattern = fl ? fl.pattern : c.pattern < 3 ? c.pattern : 1;
+    if (this.body) {
+      const g = this.bodyFrame3d(this.body, row, pattern);
+      if (g) this.wear(g);
+      return;
+    }
     this.updateBodySides(row, pattern);
     const bx = info.single ? 0 : (c.characterIndex % 4) * 3;
     const by = info.single ? 0 : Math.floor(c.characterIndex / 4) * 4;
@@ -712,6 +797,7 @@ export function layoutTilePictures(sprites, mapInfo) {
     // a corridor, a house), so no empty floor there blocks the way unseen
     let d = 1;
     while (fixed && d < 16 && group.every(g => { const t = ups.get(g.ch.x + (g.ch.y - d) * w); return t && blocks(t) && !mapInfo.isWall(t.ch.x, t.ch.y); })) d++;
-    group.forEach((g, c) => cols.get(g).forEach((t, k) => { if (t) t.tp = { x0: f.ch.x, fy: f.ch.y, n, c, k, fixed, slab, lift, d }; }));
+    const whole = [];
+    group.forEach((g, c) => cols.get(g).forEach((t, k) => { if (t) { whole.push({ sprite: t, c, k }); t.tp = { x0: f.ch.x, fy: f.ch.y, n, c, k, fixed, slab, lift, d, whole }; } }));
   }
 }

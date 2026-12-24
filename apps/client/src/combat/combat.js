@@ -21,9 +21,16 @@ import { QuickRing, quickSlots, entryData } from '../ui/quickslots.js';
 import { FloorMarker, MARK, layOnFloors, levelled } from './telegraph.js';
 import { HELD_SCALE, heldPoint, makeShotLook, shotStyleOf } from './shotlooks.js';
 import { BladeFx } from './bladefx.js';
+import { GroundMagic } from './ground-magic.js';
+import { Breakables } from './breakables.js';
+import { Breach } from './breach.js';
+import { SpellArt, adorn } from './spellart.js';
 import { MacroPart } from './macros.js';
+import { GreatSpells } from './great-spells.js';
+import { GROW, sizeOf } from '../world/great-forms.js';
 import * as J from '../game/skilljudge.js';
 import { userHoldsPlace } from '../game/userrules.js';
+import { follow, paintingBody, solidArt } from '../entities/solid-bodies.js';
 import { worldFx } from '../world/worldfx.js';
 import { buildIconModel, getAdjust, setAdjust, resetAdjust, defaultAdjust } from './weapons.js';
 import { DeskSwing } from './deskswing.js';
@@ -615,9 +622,11 @@ export class ActionEnemy {
     const core = t ? t.core * h / t.h : w * 0.4;
     this.r = THREE.MathUtils.clamp(core * 0.8, 0.2, 1.3) / T;
     this.hr = THREE.MathUtils.clamp(core, 0.25, 1.8) / T;
-    const geo = new THREE.PlaneGeometry(w, h);
-    geo.translate(0, h / 2, 0);
-    this.mat = worldFx(new THREE.MeshLambertMaterial({ map: t?.tex || null, color: 0xffffff, visible: !!t, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide, emissive: 0x000000 }));
+    // (its picture swells into a body - solid-bodies.js; off, or without a picture that can be read: flat)
+    const own = t && solidArt() ? paintingBody(t.tex.image, w, h) : null;
+    const geo = own || new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    this.solid = !!own; this.looks = null;
+    this.mat = worldFx(new THREE.MeshLambertMaterial({ map: t?.tex || null, color: 0xffffff, visible: !!t, transparent: true, alphaTest: 0.25, side: own ? THREE.FrontSide : THREE.DoubleSide, emissive: 0x000000 }));
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.rotation.order = 'YXZ';              // (turned to the player, then leant - in its own plane, or toward them)
     this.group.add(this.mesh);
@@ -737,7 +746,7 @@ class Battle {
     this.enemies = [];
     this.done = false; this.result = -1;
     this.time = 0; this.escapeTimer = 0;
-    this.troop = $data.troops[opts.troopId];
+    this.troop = opts.troop || $data.troops[opts.troopId];       // (one of the sandbox's own - sandbox.js)
     const visible = this.troop?.members?.map((m, i) => ({ m, i })).filter(({ m }) => !m.hidden) || [];
     this.artMember = visible.length === 1 ? visible[0].i : null;
     this.pageDone = new Set();
@@ -830,6 +839,11 @@ export class CombatSystem {
     this.disarmed = false;         // 무장해제: weapon and shield put away, the bare hands show and nothing they do hits
     this.weaponFx = new WeaponFx(this.root, () => this.glowTexture());
     this.bladeFx = new BladeFx(this);      // the blade's afterimage as it cuts, sparks where it meets a wall - bladefx.js
+    this.groundMagic = new GroundMagic(this);   // (setting) fire, ice, water and lightning on the ground - ground-magic.js
+    this.spellArt = new SpellArt(this.root);    // each skill's own lights and circle - spellart.js
+    G.breach = this.breach = new Breach(this);  // (setting) walls give way to strong blows and magic - breach.js
+    this.breakables = new Breakables(this);     // (setting) the map's crates, chairs, pots and such break - breakables.js
+    this.great = new GreatSpells(this);         // (setting) the game's own spells in their great forms - great-spells.js
     this.slashing = false;                // (the blade is cutting this frame - attacks.js)
     this.fadingMarkers = [];
     this.waves = [];               // shockwaves running across the floor (a boss's quake / roar / wave)
@@ -1120,6 +1134,11 @@ export class CombatSystem {
     G.screen?.clearAnims?.();
     this.playerDead = false; this.deathHandled = false;
     this.bladeFx?.reset();
+    this.great?.clear();
+    this.groundMagic?.clear();
+    this.breakables?.clear();
+    this.spellArt?.clear();
+    this.breach?.clear();
     this.allies?.reset();
     clearEdgeCache();
   }
@@ -1502,13 +1521,13 @@ export class CombatSystem {
   }
 
   // ---- battle processing -----------------------------------------------------------
-  startBattle({ troopId, canEscape, canLose, event, interpreter }) {
+  startBattle({ troopId, troop = null, canEscape, canLose, event, interpreter }) {
     // a fight begun while the last one's defeat is still being played out is fought standing: 그랑・기뇰's 재도전
     // starts it again from the same event (never idle in between), after its lose branch brought the party back
     if (this.playerDead && (G.state.party.leader()?.hp || 0) > 0) { this.playerDead = false; this.deathHandled = false; }
     const sym = event ? this.symbols.get(event) : null;
     const battlebacks = ((interpreter?.root || interpreter)?.battlebacks ?? G.map.battlebacks ?? []).slice();
-    const battle = new Battle(this, { troopId, canEscape, canLose, event, interpreter, battlebacks, symbol: sym, private: !!sym?.private, hallKey: sym?.hallKey || null });
+    const battle = new Battle(this, { troopId, troop, canEscape, canLose, event, interpreter, battlebacks, symbol: sym, private: !!sym?.private, hallKey: sym?.hallKey || null });
     this.battles.push(battle);
     G.state.system.battleCount++;
     const members = battle.troop?.members || [];
@@ -1872,6 +1891,11 @@ export class CombatSystem {
     e.stationary = holdsPlace(enemyId);             // (a form that holds its place, or one that no longer does - common.js HOLDS_PLACE)
     e.remove(); e.group = new THREE.Group(); this.root.add(e.group); e.ready = e.build();
     G.theater?.onTransform(e);
+  }
+  // the setting solidArt was changed: those here are made again as it now says (a rider and its mount share one picture: they
+  // change when they next come)
+  reshape() {
+    for (const e of this.enemies) if (e.alive && !e.pair && e.group.parent) { e.remove(); e.group = new THREE.Group(); this.root.add(e.group); e.ready = e.build(); }
   }
   // A boss fight's big ones - those standing (not still hidden, not out of reach) whose HP is near the biggest's, at
   // most three - use some of their skills as moves of their own (bossFamily). Counted as the fight starts and again
@@ -2609,6 +2633,7 @@ export class CombatSystem {
     this.skillCD[id] = extendOnly ? Math.max(this.skillCD[id] || 0, until) : until;
   }
   skillCooling(skill) {
+    if (G.sandbox?.free()) return 0;
     this.syncSkillClock();
     return Math.max(0, (this.skillCD?.[skill.id] || 0) - G.time);
   }
@@ -2835,7 +2860,10 @@ export class CombatSystem {
       const from = this.castOrigin();
       // thrown items and magic fly to the target; physical / sure-hit skills land at once
       const flies = kind === 'item' || obj.hit_type === 2;
-      targets.forEach((e, i) => {
+      if (kind === 'skill' && this.great?.cast(obj, { from, aim: { enemy: targets[0], point: targets[0].worldPos(new THREE.Vector3()), dir: targets[0].worldPos(new THREE.Vector3()).sub(from) }, foes: targets })) {
+        this.spellArt?.cast(obj, shotStyleOf(obj), from, targets[0].worldPos(new THREE.Vector3()).sub(from));
+        G.audio?.playSe(G.seAt('Magic1', 70, 100));
+      } else targets.forEach((e, i) => {
         if (flies) {
           const launch = () => { if (e.alive) this.launchUsable(obj, kind, from, e, menuWeaponContext); };
           if (i) this.menuWeaponLater(menuWeaponContext, i * 140, launch, { battle: e.battle, valid: () => e.alive }); else launch();
@@ -2877,6 +2905,7 @@ export class CombatSystem {
     const used = this.applyUsableToActor(obj, from);
     if (!used && action) action.eligible = false;
     if (kind === 'item' && used && obj.consumable) G.state.party.gainItem('item', obj.id, -1);
+    if (used && kind === 'skill') { this.showArt(obj, null, 1.3); this.great?.gives(obj); }
     if (obj.animation_id > 0) G.screen.playAnimationOn(G.map.playerChar, obj.animation_id, { rate: 3 });
     else if (used) G.audio?.playSystemSe(22);
     if (!used) G.ui.toast(tr('{name}: 효과가 없었다', { name }), obj.icon_index);
@@ -3302,8 +3331,10 @@ export class CombatSystem {
     } else {
       // a spell: in the look it will fly in (shotlooks.js - a fireball, an ice shard, a rune circle...), its trail shed as the
       // hand moves (updateReady)
-      const look = makeShotLook(shotStyleOf(obj), { scale: HELD_SCALE, held: true, bright: 0.45 + 0.55 * fxk(), emit: (at, o) => this.spawnGlow(at, o),
+      const style = obj.style || shotStyleOf(obj);
+      const look = makeShotLook(style, { scale: HELD_SCALE, held: true, bright: 0.45 + 0.55 * fxk(), emit: (at, o) => this.spawnGlow(at, o),
         busy: () => this.projectiles.length > 12 });
+      adorn(look, obj, style, { scale: HELD_SCALE, held: true });
       fx.add(look);
       fx.userData.look = look;
     }
@@ -3400,6 +3431,18 @@ export class CombatSystem {
     }
     r.marker.setProgress(1);
     const fire = G.vr ? G.input.xrPressed('right', 0) : G.input.attackPressed();
+    if (G.sandbox?.active && r.kind === 'skill' && !this.staggered() && this.great?.goes(r.obj)) {
+      // (in the sandbox a great spell held grows; let go, it goes - great-spells.js)
+      if (fire) r.hold = 0;
+      if (r.hold === undefined) return;
+      const k = sizeOf(r.hold);
+      r.fx.scale.setScalar(k ** 2); r.marker.outer.scale.set(k, 1, k);
+      if (!(G.vr ? G.input.xrHeld('right', 0) : G.input.mouseHeld(0))) { this.fireReady(); if (this.ready === r) r.hold = undefined; return; }
+      const full = r.hold >= GROW.full;
+      r.hold += dt;
+      if (!full && r.hold >= GROW.full) { G.audio?.playSe(G.seAt('Powerup', 60, 130)); G.input.haptic('right', 0.7, 80); }
+      return;
+    }
     if (fire && !this.staggered()) this.fireReady();
   }
   fireReady() {
@@ -3438,7 +3481,9 @@ export class CombatSystem {
     G.input.haptic('right', 0.8, 70);
     if (kind === 'item') G.audio?.playSe(G.seAt('Wind7', 70, knife ? 165 : 120));
     else G.audio?.playSe(G.seAt('Magic1', 70, 100));
+    if (kind === 'skill' && !r.physicalArea) this.spellArt?.cast(obj, shotStyleOf(obj), from, aim.dir);
     if (kind === 'item') { this.throwItem(obj, from, aim, knife); return; }
+    if (this.great?.cast(obj, { from, aim, hold: r.hold })) return;
     if (r.physicalArea) {
       const head = G.player.headWorld(new THREE.Vector3());
       head.y = G.floorAt(head.x / T - 0.5, head.z / T - 0.5);
@@ -3519,11 +3564,14 @@ export class CombatSystem {
     if (menuWeaponContext && this._menuWeaponContext !== menuWeaponContext)
       return this.withMenuWeapon(menuWeaponContext, () => this.burstUsable(obj, at, radius, menuWeaponContext));
     this.burstFx(this.skillColor(obj), obj.animation_id, at, radius);
+    if (obj.__class !== 'RPG::Item') { this.showArt(obj, at, radius); this.great?.lands(obj, at, radius); }
+    this.groundMagic?.burst(obj, at, radius);
+    if ([1, 2, 5, 6].includes(obj.damage?.type)) { this.breakables?.blast(at, radius); this.breach?.blast(at, radius, 3); }
     const n = usableRepeats(obj);
     for (const e of this.allTargets()) {
       const wp = e.worldPos(tmpB);
       if (Math.hypot(wp.x - at.x, wp.z - at.z) > radius + e.hr * T) continue;
-      for (let k = 0; k < n; k++) this.menuWeaponLater(menuWeaponContext, k * 120, () => this.applyUsableToEnemy(e, obj, at), { battle: e.battle, valid: () => e.alive && !e.hidden });
+      for (let k = 0; k < n; k++) this.menuWeaponLater(menuWeaponContext, k * 120, () => this.applyUsableToEnemy(e, obj, at, { seen: true }), { battle: e.battle, valid: () => e.alive && !e.hidden });
     }
     // (PvP: the other players in it take it too)
     for (const t of G.coop?.pvpTargets?.() || []) if (Math.hypot(t.x - at.x, t.z - at.z) <= radius + t.r) this.strikePlayerWith(t, obj);
@@ -3547,6 +3595,8 @@ export class CombatSystem {
       }
     }
     this.burstFx(p.color, 0, at, r);
+    this.breakables?.blast(at, r, 2);
+    this.breach?.blast(at, r, 2);
     this.areaMark(at, r, G.time + 0.6, null, true);
     G.coop?.shareBurst?.(at, r, p.color, 0);
   }
@@ -3562,6 +3612,22 @@ export class CombatSystem {
     if (p.volley) p.volley.missShown = true;
     G.screen.playAnimationOn(p.mesh.position.clone(), id, { world: true, size: 1.4 });
   }
+  // a skill's own look over a place (none given: round the player) r metres round (spellart.js): its lights, its circle on the floor
+  showArt(obj, at, r) {
+    if (!this.spellArt || !G.floorAt) return;          // (no area on show)
+    if (!at) { if (!G.player?.headWorld) return; at = G.player.headWorld(new THREE.Vector3()).setY(-1e3); }
+    const floor = G.floorAt(at.x / T - 0.5, at.z / T - 0.5);
+    this.spellArt?.burst(obj, this.artStyle(obj), new THREE.Vector3(at.x, Math.max(at.y || 0, floor + 0.15), at.z), r, { floor });
+  }
+  // a weapon art's blow lands: its lights off the one it struck, once however many times it hits
+  artLands(e, obj) {
+    if (!this.spellArt || obj.__class === 'RPG::Item' || !(obj.id > 2) || !this.isWeaponArt(obj) || G.time - (e.artAt ?? -9) < 0.3) return;
+    e.artAt = G.time;
+    const at = e.worldPos(new THREE.Vector3()); at.y += (e.hover || 0) + e.h * 0.45;
+    this.spellArt?.burst(obj, this.artStyle(obj), at, 0.6 + 0.35 * e.h);
+  }
+  // (a blow with a weapon that has no element: steel, not a spell's purple)
+  artStyle(obj) { const s = shotStyleOf(obj); return s === 'arcane' && obj.hit_type === 1 ? 'steel' : s; }
   burstFx(color, anim, at, radius) {
     this.spawnGlow(at.clone().add(new THREE.Vector3(0, 0.4, 0)), { color, size: radius * 1.6, life: 0.35, grow: 1.2 });
     this.playAreaAnim(anim, { x: at.x, z: at.z, w: 2 * radius }, { rate: 3 });
@@ -3616,7 +3682,7 @@ export class CombatSystem {
     const to = e.worldPos(new THREE.Vector3()); to.y += e.h * 0.6;
     const opts = { speed: kind === 'item' ? 11 : 19, owner: 'player', target: e, usable: obj, homing: 0, menuWeaponContext };
     if (kind === 'item') opts.mesh = this.iconSprite(obj.icon_index);
-    else { opts.color = this.skillColor(obj); opts.style = shotStyleOf(obj); }
+    else { opts.color = this.skillColor(obj); opts.style = shotStyleOf(obj); this.spellArt?.cast(obj, opts.style, from, to.clone().sub(from)); }
     this.spawnProjectile(from, to.sub(from), opts);
   }
   iconSprite(iconIndex) {
@@ -3644,7 +3710,12 @@ export class CombatSystem {
         this.reflectOntoPlayer(e, obj, options.by || null);
         return -1;
       }
-      return this.applyEnemyHit(e, obj, sourcePos, options);
+      const landed = this.applyEnemyHit(e, obj, sourcePos, options);
+      if (landed !== -1) this.groundMagic?.landed(e, obj, options.by || null);
+      if (landed !== -1 && obj.hit_type === 1 && !options.by) this.artLands(e, obj);
+      if (landed !== -1 && !options.by && !options.seen && obj.id > 7) this.great?.lands(obj, e.worldPos(new THREE.Vector3()), 0.9 * T, e);
+      if (landed !== -1 && obj.hit_type === 2 && [1, 5].includes(obj.damage?.type)) this.breakables?.blast(e.worldPos(new THREE.Vector3()), 0.9 * T, 2);
+      return landed;
     } finally {
       if (counter) this.answerEnemyCounter(e, counter, options.by || null);
     }
@@ -4807,6 +4878,7 @@ export class CombatSystem {
 
   // ---- death ------------------------------------------------------------------------------
   onPlayerDeath(killer) {
+    if (G.sandbox?.active) { G.sandbox.fall(); return; }
     this.menuWeaponVisual = null; this.breakArm = null;
     G.player.endAir?.();
     if (this.playerDead) return;
@@ -4825,6 +4897,7 @@ export class CombatSystem {
     if (!primary) this.onPartyDead();
   }
   onPartyDead() {
+    if (G.sandbox?.active) { G.sandbox.fall(); return; }
     this.menuWeaponVisual = null; this.breakArm = null;
     if (this.deathHandled || G.coop?.phantom) return;          // (a co-op guest's fall: by the server's rules - coop.js)
     this.playerDead = true;
@@ -4861,6 +4934,7 @@ export class CombatSystem {
     if (!mesh && style) {
       mesh = makeShotLook(style, { tint, scale: big ? 1.6 : 1, bright: 0.45 + 0.55 * fxk(), emit: (at, o) => this.spawnGlow(at, o),
         busy: () => this.projectiles.length > 12 });
+      adorn(mesh, usable || skill, style, { scale: big ? 1.5 : 1, tint });
       if (mesh.userData.align) { align = true; mesh.quaternion.setFromUnitVectors(FORWARD, dir.clone().normalize()); }
     }
     if (!mesh) {
@@ -5119,6 +5193,11 @@ export class CombatSystem {
     this.updateProjectiles(dt, held);
     this.updateWaves(dt, held);
     this.updateHazards(dt, held);
+    this.groundMagic?.update(dt, held);
+    this.breakables?.update(dt, held);
+    this.breach?.update(dt, held);
+    this.great?.update(dt, held);
+    if (!held) this.spellArt?.update(dt);
     this.updatePopups(dt);
     // battle end checks
     for (const b of this.battles) {
@@ -5215,6 +5294,7 @@ export class CombatSystem {
     const dx = tx - e.fx, dy = ty - e.fy;
     const d = Math.hypot(dx, dy);
     if (d < 0.05) return;
+    stepTiles *= this.groundMagic?.enemyPace(e) ?? 1;        // (ice underfoot)
     const s = Math.min(stepTiles, d);
     let nx = e.fx + dx / d * s, ny = e.fy + dy / d * s;
     if (collide) [nx, ny] = resolveCircle(nx, ny, Math.min(e.r || 0.3, 0.45));
@@ -5272,7 +5352,7 @@ export class CombatSystem {
       if (e.marker && e.state !== 'windup' && e.state !== 'act') this.dropMarker(e);
       if (e.sky && !paused) this.skyHold(e, dt);           // (gone up into the sky: stays up there - bossmoves.js)
       else if (e.landing || e.diving) this.skyLand(e);
-      if (e.lift > 0 && !e.sky && !(e.diving && e.alive) && !(e.state === 'windup' && (e.move === 'leap' || e.move === 'farOrb')) && !(e.state === 'act' && ['recoil', 'farOrb', 'cloakLeap'].includes(e.act?.kind))) e.lift = Math.max(0, e.lift - (this.skyDrop(e) || 16) * dt);
+      if (e.lift > 0 && !e.swept && !e.sky && !(e.diving && e.alive) && !(e.state === 'windup' && (e.move === 'leap' || e.move === 'farOrb')) && !(e.state === 'act' && ['recoil', 'farOrb', 'cloakLeap'].includes(e.act?.kind))) e.lift = Math.max(0, e.lift - (this.skyDrop(e) || 16) * dt);
       // (a far orb's: gone with the move it was for - cut short, the boss fallen)
       if (e.orb && !(e.state === 'windup' && e.move === 'farOrb')) this.dropOrb(e);
       if (e.act?.orb && !e.act.burst && e.state !== 'act') { this.root.remove(e.act.orb); e.act.orb.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); e.act.orb = null; e.act.burst = true; }
@@ -5303,7 +5383,10 @@ export class CombatSystem {
       e.group.position.copy(wp);
       e.group.position.y += e.hover || 0;
       e.updateNameplate(head);
-      e.mesh.rotation.y = Math.atan2(head.x - wp.x, head.z - wp.z);
+      const facing = Math.atan2(head.x - wp.x, head.z - wp.z);
+      // (one with a body turns after the player at its own pace, quicker as it strikes: run round it and its side shows. A
+      // rider's and a mount's one picture is told apart by who looks at it: that one keeps facing them)
+      e.mesh.rotation.y = e.looks = e.solid && !e.pair ? follow(e.looks, facing, dt, e.state === 'windup' || e.state === 'act' ? 6 : e.state === 'stagger' || e.state === 'dying' ? 0.4 : 2.6) : facing;
       e.mesh.rotation.z = 0; e.mesh.position.x = 0; e.mesh.position.z = 0;
       // (one hanging high over the player - the stage machine in the flies - leans its face down toward them)
       e.mesh.rotation.x = (e.hover || 0) > 2 ? 0.75 * Math.atan2(e.group.position.y + e.h * 0.5 - head.y, Math.max(0.5, Math.hypot(head.x - wp.x, head.z - wp.z))) : 0;
@@ -5476,7 +5559,7 @@ export class CombatSystem {
     // events), and its stage hands
     if (G.theater?.holds(e)) return attacking;
     // asleep / paralysed (not the Break stagger, which runs below)
-    if (e.state !== 'stagger' && this.enemyRestricted(e)) {
+    if (e.state !== 'stagger' && (this.enemyRestricted(e) || this.great?.holds(e) || G.sandbox?.active && G.sandbox.still)) {      // (or carried off - great-spells.js)
       if (e.state === 'windup' || e.state === 'act') { e.state = 'recover'; attacking--; e.act = null; e.move = null; this.dropMarker(e); }
       e.timer = Math.max(e.timer - dt, 0.2);
       return attacking;
@@ -5801,7 +5884,7 @@ export class CombatSystem {
           // coiling: it turns away (narrower and narrower, as a card turning), leans into the turn, sinks and draws
           // back a little; then holds it, trembling, and a blade glints as it is about to let go
           const c = THREE.MathUtils.smootherstep(Math.min(1, k / 0.7), 0, 1);
-          s.x *= turnWidth(-SPIN_COIL * c);
+          if (e.solid) m.rotation.y -= SPIN_COIL * c; else s.x *= turnWidth(-SPIN_COIL * c);
           s.y *= 1 - 0.08 * c;
           m.rotation.z = 0.1 * c;
           away(0.12 * c);
@@ -5870,7 +5953,9 @@ export class CombatSystem {
   // after-images a moment behind it
   spinBody(e) {
     const m = e.mesh, s = m.scale, t = e.act.t, sx = s.x;
-    s.x = sx * turnWidth(spinAngle(t));
+    // (a body truly goes round; a flat picture is drawn narrow and wide again)
+    const facing = m.rotation.y;
+    if (e.solid) m.rotation.y = facing + spinAngle(t); else s.x = sx * turnWidth(spinAngle(t));
     if (!e.ghosts) {
       e.ghosts = [[0.035, 0.34], [0.07, 0.17]].map(([lag, opacity]) => {
         const mat = e.mat.clone();
@@ -5885,7 +5970,8 @@ export class CombatSystem {
       gh.g.visible = t > gh.lag && t < SPIN_TIME - 0.05;
       gh.g.position.copy(m.position);
       gh.g.rotation.copy(m.rotation);
-      gh.g.scale.set(sx * turnWidth(spinAngle(t - gh.lag)), s.y, s.z);
+      if (e.solid) { gh.g.rotation.y = facing + spinAngle(t - gh.lag); gh.g.scale.copy(s); }
+      else gh.g.scale.set(sx * turnWidth(spinAngle(t - gh.lag)), s.y, s.z);
     }
   }
   // the moment before a whirl: a blade glints at its chest, with the ring of steel
@@ -6213,7 +6299,7 @@ export class CombatSystem {
         e.bodyT = { kind: 'stomp', t0: G.time };
         const spots = [1, 2, 3].map(k => { const p = along(plan.len * k / 3.5, 0); p.y = G.floorAt(p.x / T - 0.5, p.z / T - 0.5) + 0.6; return p; });
         for (const p of spots) this.spawnGlow(p, { color: 0xff6a3a, size: 2.2, life: 0.35, grow: 1.3 });
-        this.playAreaAnim(anim, this.areaSpan(plan, ep));
+        this.landArea(e, s, this.areaSpan(plan, ep));
         G.audio?.playSe(G.seAt('Earth4', 100, 80), ep);
         if (this.playerInPlan(e, plan)) this.strikeHits(e, s, plan.hits, false, false, this.parryable(plan));
         this.strikeAlliesInPlan(e, s, plan, plan.hits);
@@ -6223,7 +6309,7 @@ export class CombatSystem {
       case 'quake': case 'roar': {
         this.dropMarker(e);
         e.bodyT = { kind: fam === 'roar' ? 'roar' : 'stomp', t0: G.time };
-        this.playAreaAnim(anim, this.areaSpan(plan, ep));
+        this.landArea(e, s, this.areaSpan(plan, ep));
         if (fam === 'quake') {
           G.audio?.playSe(G.seAt('Earth4', 100, 70), ep);
           const head = G.player.headWorld(new THREE.Vector3());
@@ -6240,7 +6326,7 @@ export class CombatSystem {
         e.bodyT = { kind: fam === 'execute' ? 'stomp' : 'lunge', t0: G.time };
         const y = ep.y + Math.min(1.2, e.h * 0.5);
         const mid = fam === 'thrust' ? along(plan.len * 0.5, y) : along(Math.min(plan.r * 0.45, 3), y);
-        this.playAreaAnim(anim, this.areaSpan(plan, ep));
+        this.landArea(e, s, this.areaSpan(plan, ep));
         G.audio?.playSe(G.seAt(fam === 'thrust' ? 'Wind7' : 'Slash11', 100, fam === 'thrust' ? 135 : 70), ep);
         if (fam === 'execute') {
           this.spawnGlow(mid, { color: 0xff3020, size: 3.2, life: 0.3, grow: 1.4 });
@@ -6256,7 +6342,7 @@ export class CombatSystem {
         this.dropMarker(e);
         e.bodyT = { kind: 'roar', t0: G.time };
         // its animation over all of where it lands
-        this.playAreaAnim(anim, this.areaSpan(plan, ep));
+        this.landArea(e, s, this.areaSpan(plan, ep));
         this.spawnRing(new THREE.Vector3(plan.ox, plan.oy, plan.oz), plan.r, this.skillColor(s));
         G.audio?.playSe(G.seAt('Explosion3', 90, 80), ep);
         if (this.playerInPlan(e, plan)) this.strikeHits(e, s, plan.hits, false, false, this.parryable(plan));
@@ -6270,7 +6356,7 @@ export class CombatSystem {
         if (p0) {
           const c = new THREE.Vector3(p0.x, p0.y + 1, p0.z);
           const arm = (p, k, y) => new THREE.Vector3(p.x + Math.cos(p.aim) * p.len * k, y, p.z + Math.sin(p.aim) * p.len * k);
-          this.playAreaAnim(anim, this.areaSpan(plan, ep));
+          this.landArea(e, s, this.areaSpan(plan, ep));
           for (const p of plan.parts) this.spawnGlow(arm(p, 0.5, p0.y + 0.3), { color: this.skillColor(s), size: 2.2, life: 0.3, grow: 1.3 });
           G.audio?.playSe(G.seAt('Saint5', 90, 90), c);
         }
@@ -6283,7 +6369,7 @@ export class CombatSystem {
         this.dropMarker(e);
         e.bodyT = { kind: 'stomp', t0: G.time };
         this.spawnBand(e, plan);
-        this.playAreaAnim(anim, this.areaSpan(plan, ep));
+        this.landArea(e, s, this.areaSpan(plan, ep));
         G.audio?.playSe(G.seAt('Water1', 100, 70), ep);
         this.endMove(e, 0.8);
         return;
@@ -6302,7 +6388,7 @@ export class CombatSystem {
         const head = G.player.headWorld(new THREE.Vector3());
         const near = plan.parts.map(p => ({ p, d: Math.hypot(p.x + p.len / 2 - head.x, p.z - head.z) })).sort((a, b) => a.d - b.d);
         for (const { p } of near) this.spawnGlow(new THREE.Vector3(p.x + p.len / 2, p.y + 0.4, p.z), { color: 0xb050ff, size: p.len * 1.15, life: 0.45, grow: 1.15 });
-        this.playAreaAnim(anim, this.areaSpan(plan, ep));
+        this.landArea(e, s, this.areaSpan(plan, ep));
         G.audio?.playSe(G.seAt('Darkness5', 100, 70), ep);
         G.audio?.playSe(G.seAt('Earth4', 90, 60), ep);
         G.screen.hitShake(new THREE.Vector3(head.x - ep.x, 0, head.z - ep.z), 0.4);
@@ -6319,7 +6405,7 @@ export class CombatSystem {
         e.state = 'act'; e.act = { kind: 'sweep', t: 0, dur: 0.42, a0: plan.aim - plan.half * plan.way, allyHit: new Set() };
         return;
       case 'breath':
-        this.playAreaAnim(anim, this.areaSpan(plan, ep));
+        this.landArea(e, s, this.areaSpan(plan, ep));
         break;
       case 'spin':
         // (a whirl round it, wherever it goes)
@@ -6446,7 +6532,7 @@ export class CombatSystem {
         }
         if (a.t >= a.dur) {
           this.hideBlade(e);
-          this.playAreaAnim(s.animation_id, this.areaSpan(plan, e.worldPos(new THREE.Vector3())));
+          this.landArea(e, s, this.areaSpan(plan, e.worldPos(new THREE.Vector3())));
           this.endMove(e, 0.7);
         }
         break;
@@ -6564,6 +6650,9 @@ export class CombatSystem {
       if (s.animation_id > 0) this.playAreaAnim(s.animation_id, { x: p.x, z: p.z, w: 2 * p.r });
       else G.audio?.playSe(G.seAt('Explosion1', 55, 120), at);
       this.spawnGlow(at.clone().setY(p.y + 0.2), { color: this.skillColor(s), size: p.r * 2.2, life: 0.3, grow: 1.2 });
+      this.groundMagic?.enemyArea(e, s, { x: p.x, z: p.z, w: 2 * p.r });
+      this.breakables?.blast(p, p.r);
+      this.breach?.blast(p, p.r, 2);
       const head = G.player.headWorld(new THREE.Vector3());
       if (plan.cap.left > 0 && Math.hypot(head.x - p.x, head.z - p.z) <= p.r + 0.38) { plan.cap.left--; this.enemyStrikePlayer(e, s, { blockable: false, certain: !!plan.certain, parry: this.parryable(plan) }); }
       this.strikeAlliesNear(e, s, p.x, p.z, p.r, 1);
@@ -6818,6 +6907,8 @@ export class CombatSystem {
         if (h.s.animation_id > 0) this.playAreaAnim(h.s.animation_id, { x: h.x, z: h.z, w: PURSUIT.r * 2 });
         else G.audio?.playSe(G.seAt('Explosion1', 60, 120), at);
         this.spawnGlow(at.clone().setY(h.y + 0.25), { color: this.skillColor(h.s), size: PURSUIT.r * 2.2, life: 0.3, grow: 1.2 });
+        this.groundMagic?.enemyArea(h.e, h.s, { x: h.x, z: h.z, w: PURSUIT.r * 2 });
+        this.breakables?.blast(h, PURSUIT.r);
         if (h.cap.left > 0 && !this.playerDead && Math.hypot(head.x - h.x, head.z - h.z) <= PURSUIT.r + 0.38) { h.cap.left--; this.enemyStrikePlayer(h.e, h.s, { blockable: false, parry: true }); }
         this.strikeAlliesNear(h.e, h.s, h.x, h.z, PURSUIT.r, 1);
         this.fadingMarkers.push(h.mk);
@@ -7257,7 +7348,15 @@ export class CombatSystem {
       G.screen.playAnimationOn(new THREE.Vector3(ep.x, ep.y + e.h * 0.5, ep.z), id, { world: true, size: this.enemySize(e) * 1.2 });
       return;
     }
-    this.playAreaAnim(id, this.areaSpan(plan, ep, plan.aim ?? e.aim));
+    this.landArea(e, skill, this.areaSpan(plan, ep, plan.aim ?? e.aim));
+  }
+  // an enemy's attack lands on its area: its animation there, and what its element leaves on the ground
+  landArea(e, skill, span) {
+    this.playAreaAnim(skill.animation_id, span);
+    this.groundMagic?.enemyArea(e, skill, span);
+    if (span && skill?.hit_type === 2) this.showArt(skill, { x: span.x, y: -1e3, z: span.z }, Math.min(span.w / 2, 4 * T));
+    if (span && skill?.hit_type === 2 && [1, 2, 5, 6].includes(skill.damage?.type)) this.breach?.blast({ x: span.x, z: span.z }, Math.min(span.w / 2, 2 * T), 2);
+    if (span && [1, 2, 5, 6].includes(skill?.damage?.type)) this.breakables?.blast(span, Math.min(span.w / 2, 4 * T));
   }
   // An attack's animation over its area: one drawing, as wide as the area, played on a body standing in its middle and
   // grown from there - one standing in it is in it (screen.js area)
@@ -7341,6 +7440,7 @@ export class CombatSystem {
       const steps = p.fine ? Math.max(1, Math.ceil(p.vel.length() * dt / 0.15)) : 1;
       for (let k = 0; k < steps; k++) {
         p.mesh.position.addScaledVector(p.vel, dt / steps);
+        this.breakables?.shot(p);
         this.projectileStep(p, head);
         if (p.life <= 0) break;
       }
@@ -7366,6 +7466,7 @@ export class CombatSystem {
       const cx = Math.round(tx), cy = Math.round(ty);
       if (p.startCell === undefined) p.startCell = cx + cy * g.w;
       if (cx + cy * g.w !== p.startCell && pos.y < (G.solidTopAt?.(cx, cy) ?? -Infinity) * T - 0.05) { p.life = 0; p.landed = true; }
+      if (p.life > 0 && G.sandbox?.works?.stops(pos)) { p.life = 0; p.landed = true; }
       // (a co-op guest's copy of a shot of the host's enemy strikes this player as any shot does - below; at the other
       // player it went for - the host, another guest - it is gone: what it does there is that player's to judge)
       const away = p.ghost && p.aimAt?.away && p.aimAt.stands ? p.aimAt.chest(new THREE.Vector3()) : null;
@@ -7383,7 +7484,7 @@ export class CombatSystem {
         // (the shots of a fan hit no more times than their skill does)
         const spent = p.cap && p.cap.left <= 0;
         if (shielded) {
-          p.life = 0; p.struck = true;
+          p.life = 0; p.struck = true; p.shielded = true;
           if (!spent) { if (p.cap) p.cap.left--; this.enemyStrikePlayer(p.enemy, p.skill, { kind: 'projectile', certain: p.certain, shieldHit: true, shot: p }); }
           // (turned back by the shield: it flies on, and its burst comes where it lands)
           if (p.skill?.animation_id > 0 && !p.reflected) G.screen.playAnimationOn(pos.clone(), p.skill.animation_id, { world: true, visual: false });
@@ -7471,6 +7572,10 @@ export class CombatSystem {
   finishProjectiles() {
     this.projectiles = this.projectiles.filter(p => {
       if (p.life > 0) return true;
+      this.groundMagic?.shotEnded(p);
+      if (p.landed && !p.aoe && !p.staff && !p.ghost && (p.usable || p.skill) && p.owner !== 'peer') this.breach?.hit(p.mesh.position, p.vel, 2);
+      if (p.owner === 'player' && p.landed && !p.hit && !p.aoe && !p.staff && p.usable) this.great?.lands(p.usable, p.mesh.position);
+      if (!p.aoe && !p.staff && (p.hit || p.landed || p.struck)) this.spellArt?.burst(p.usable || p.skill, p.style, p.mesh.position, p.owner === 'player' ? 0.8 : 1);
       if (p.staff && !p.burst) { p.burst = true; this.staffBurst(p); }
       if (p.aoe && p.usable && !p.burst) { p.burst = true; this.burstUsable(p.usable, p.mesh.position.clone(), p.aoe, p.menuWeaponContext); }
       else if (p.gravity && p.usable && !p.hit && !p.aoe) this.landThrown(p);
@@ -7779,6 +7884,8 @@ export class CombatSystem {
           if (landed && this.charge && charge >= 0.35) { this.charge.spent = true; this.charge.level = 0; }
           const pb = this.prevBase.clone(), pt = this.prevTip.clone(), cb = base.clone(), ct = tip.clone();
           this.swingAtNpcs(c => this.segmentHitsCylinder(c, pb, pt, cb, ct));
+          this.breakables?.swing(c => this.segmentHitsCylinder(c, pb, pt, cb, ct), strong || charge >= 0.35 ? 2 : 1);
+          if (strong || charge >= 0.35) this.breach?.hit(ct, ct.y < G.floorAt(ct.x / T - 0.5, ct.z / T - 0.5) + 0.25 ? ct.clone().sub(pt) : ct.clone().sub(cb), 2, 0.1);
           this.clashWithPlayers(pb, pt, cb, ct, { strong: strong || charge >= 0.35 });   // (PvP: another's weapon or shield first)
           this.swingAtPlayers(c => this.segmentHitsCylinder(c, pb, pt, cb, ct), { power, strong, charge, crit: speed > needSpeed + 4.5 });
         } else this.vrStrokeAction = null;
@@ -7845,6 +7952,11 @@ export class CombatSystem {
             const d = to.length() - c.r;
             return d < reach && to.normalize().dot(f) > 0.5;
           });
+          this.breakables?.swing(c => {
+            const to = new THREE.Vector3(c.x - head.x, 0, c.z - head.z), d = to.length() - c.r;
+            return d < reach && (d < 0 || to.normalize().dot(f) > 0.6) && head.y - 2.2 < c.y + c.h && head.y + 0.5 > c.y;
+          }, (s.charge || 0) >= 0.35 ? 2 : 1);
+          if ((s.charge || 0) >= 0.35) this.breach?.swing(head, G.three.camera.getWorldDirection(new THREE.Vector3()), reach);
           this.swingAtPlayers(c => {
             const to = new THREE.Vector3(c.x - head.x, 0, c.z - head.z);
             const d = to.length() - c.r;
@@ -8323,8 +8435,11 @@ export class CombatSystem {
     G.coop?.shareGunBreak?.(shot);
     G.input.haptic('left', 1, cannon ? 220 : 120);
     const victims = new Set(hits.map(h => h.e));
+    this.breakables?.ray(from, end);
+    this.breach?.hit(end, end.clone().sub(from), cannon ? 2 : 3);
     if (cannon) {
       const blasts = hits.map(h => h.at).concat([end]);
+      for (const b of blasts) { this.breakables?.blast(b, 2.6); this.breach?.blast(b, 2.6, 4); }
       for (const e of this.allTargets()) if (blasts.some(b => e.worldPos(tmpA).distanceTo(b) < 2.6 + e.hr * T)) victims.add(e);
     }
     // the parry (these guns' perfect guard): shot as its blow is about to land on the player

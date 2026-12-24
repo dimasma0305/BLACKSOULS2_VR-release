@@ -119,7 +119,7 @@ test('separate fights keep captured art and live troop changes address only thei
   assert.equal(first.e.mat.map, before); assert.deepEqual(first.battle.battlebacks, [names.first, '']);
   assert.deepEqual(second.battle.battlebacks, [names.first, '']);
   assert.equal(imageOf(second.e), `/game/Graphics/Battlebacks1/${names.first}.png`);
-  assert.equal(second.e.group.children.filter(x => x.geometry?.type === 'PlaneGeometry').length, 1);
+  assert.equal(second.e.group.children.filter(x => x.isMesh && x.geometry.parameters?.height).length, 1);
 });
 
 test('an ended troop common event cannot redirect another active encounter artwork', async t => {
@@ -184,7 +184,7 @@ test('real guest puppets render authored cutouts and unchanged metadata reuses t
   const group = e.group, ready = e.ready;
   combat.applyPuppets([{ ...packet, battlebacks: [names.first, ''], hp: 70 }]); await e.ready;
   assert.equal(combat.puppets.get(77), e); assert.equal(e.group, group); assert.equal(e.ready, ready);
-  assert.equal(e.b.hp, 70); assert.equal(group.children.filter(x => x.geometry?.type === 'PlaneGeometry').length, 1);
+  assert.equal(e.b.hp, 70); assert.equal(group.children.filter(x => x.isMesh && x.geometry.parameters?.height).length, 1);
 });
 
 test('late same-ID guest art replaces one body, and legacy metadata clears the previous art without repeated rebuilds', async t => {
@@ -218,12 +218,12 @@ test('late guest texture generations cannot duplicate or resurrect art after a n
   images[1].onload(); images[0].onload(); await Promise.all([first, second, latest]);
   assert.equal(e.group, latestGroup); assert.equal(firstGroup.children.length, 0); assert.equal(secondGroup.children.length, 0);
   assert.equal(drawsBody(e), false, 'an obsolete cutout must not reappear after absent metadata');
-  assert.equal(latestGroup.children.filter(x => x.geometry?.type === 'PlaneGeometry').length, 1);
+  assert.equal(latestGroup.children.filter(x => x.isMesh && x.geometry.parameters?.height).length, 1);
   combat.applyPuppets([puppetPacket({ battlebacks: [names.first, ''] })]); await e.ready;
   assert.equal(drawsBody(e), true); assert.equal(imageOf(e), `/game/Graphics/Battlebacks1/${names.first}.png`);
   assert.equal(images.length, 2, 'valid loaded images remain reusable after discarded builds');
   assert.equal(combat.root.children.filter(x => x.userData.enemy).length, 1);
-  assert.equal(e.group.children.filter(x => x.geometry?.type === 'PlaneGeometry').length, 1);
+  assert.equal(e.group.children.filter(x => x.isMesh && x.geometry.parameters?.height).length, 1);
 });
 
 test('a live troop phase changes its owner without seeding an unrelated future encounter', async t => {

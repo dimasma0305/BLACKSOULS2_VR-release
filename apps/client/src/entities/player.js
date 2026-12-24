@@ -280,6 +280,7 @@ export class Player {
       let speed = s.moveSpeed * movementSpeedRate(pc, G.combat?.inCombat ? G.combat.battles : null) * (run ? s.runMultiplier : 1);
       if (G.vr) speed *= s.vrSpeed ?? 2;
       if (G.combat?.inCombat && G.combat.guardUp) speed *= 0.55;
+      speed *= G.combat?.groundMagic?.playerPace(fx, fy) ?? 1;     // (ice underfoot - combat/ground-magic.js)
       mvx = (f.x * fwd - f.z * side) * speed * dt / T;
       mvy = (f.z * fwd + f.x * side) * speed * dt / T;
       // (not the press that just closed a message - A is both; a dodge takes stamina - none without it: combat.js
@@ -390,12 +391,16 @@ export class Player {
     }
     // jump (A / C): only a feel thing, collision stays on the grid
     if (this.jumpY === undefined) { this.jumpY = 0; this.jumpV = 0; }
-    if (this.jumpY <= 0 && this.canMove() && G.input.jumpPressed() && !G.ui.consumedConfirm) {
-      this.jumpV = 3.1;
-      G.audio?.playSe(G.seAt('Jump1', 60, 100));
+    // (in the sandbox one leaps higher, twice more from the air, and floats down while the button is kept)
+    const free = G.sandbox?.active ? G.sandbox : null, down = this.jumpY <= 0;
+    if (down) this.leaps = 0;
+    if ((down || free && this.leaps < 3) && this.canMove() && G.input.jumpPressed() && !G.ui.consumedConfirm) {
+      this.jumpV = !free ? 3.1 : down ? 4.6 : 7.2; this.leaps++;
+      G.audio?.playSe(G.seAt(this.leaps > 1 ? 'Wind7' : 'Jump1', 60, this.leaps > 1 ? 130 : 100));
     }
     if (this.jumpV !== 0 || this.jumpY > 0) {
-      this.jumpV -= 9.8 * dt;
+      this.jumpV -= 9.8 * (free?.weight ?? 1) * dt;
+      if (free && this.jumpV < -1.6 && G.input.jumpHeld?.()) this.jumpV = -1.6;
       this.jumpY += this.jumpV * dt;
       if (this.jumpY <= 0) { this.jumpY = 0; this.jumpV = 0; G.input.haptic('left', 0.2, 40); G.input.haptic('right', 0.2, 40); }
     }

@@ -541,6 +541,7 @@ export class Input {
     if (G.vr) return this.rFlick === -1;
     return this.keyPressed('KeyC');
   }
+  jumpHeld() { return G.vr ? this.axes.right[1] < -0.6 : this.key('KeyC'); }
   // Break (original battle command): VR = left trigger, PC = F / middle mouse. Held while swinging, the swing
   // Breaks; a shield-slot gun (in the left hand) fires on the pull
   breakPressed() {

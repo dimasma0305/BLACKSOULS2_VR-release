@@ -8,6 +8,7 @@ export const G = {
   screen: null,    // ScreenFx (tone, fade, flash)
   movies: null,    // Original event-movie playback (PC and VR)
   combat: null,    // CombatSystem
+  sandbox: null,   // Sandbox: a place apart from the story to play with magic in
   input: null,     // Input
   three: null,     // { renderer, scene, camera, rig }
   settings: {
@@ -23,6 +24,13 @@ export const G = {
     fxBrightness: 0.5,       // flashes, glows and animation sprites (0.25 .. 1)
     skillAnims: 'all',       // RPG Maker animation sprites: 'all' | 'skills' (not plain attacks) | 'off'
     battleBgm: 'boss',       // battle music: 'boss' (only fights with their own BGM) | 'all' (every fight, like the original)
+    scenery: true,           // the richer scenery: grass, a moving sky, sunlight and shadows, water, land past the map's edge (world/scenery.js)
+    solidArt: true,          // people, monsters, trees and things have bodies made of their drawings, not flat pictures (entities/solid-bodies.js)
+    spellArt: true,          // each skill's own lights and circle of signs (combat/spellart.js)
+    breakWalls: true,       // strong blows, spells and explosions break holes through walls (combat/breach.js)
+    groundMagic: true,      // elemental magic acts on the ground - fire, ice, water, lightning (combat/ground-magic.js)
+    greatSpells: true,       // the game's own spells in their great forms: a black hole, a storm, a healing garden (combat/great-spells.js)
+    breakables: true,        // trees fall and burn; crates, chairs, pots and other small things of the map break (combat/breakables.js)
     hitFlash: true,          // being hit: the edges of the view flush red
     hitShake: true,          // being hit: the view is knocked a little (it can make some people sick in a headset)
     // (No settings that change how the game plays - the user, 2026-12-11. Gone, each fixed at one value and whatever a
@@ -43,6 +51,10 @@ export const G = {
   scripts: {},       // data extracted from the game's RGSS scripts
   log: (...a) => console.log('[game]', ...a),
 };
+
+// the magic that changes the world (settings breakWalls, groundMagic, greatSpells, breakables): on by its setting - in the
+// sandbox (game/sandbox.js), always
+export const magicOn = key => G.settings[key] === true || !!G.sandbox?.active;
 
 // Scene names that a script call may ask for; handled by the VR menu layer
 export const SCENE_REQUESTS = [];

@@ -799,7 +799,7 @@ export class Coop {
     try { this.link?.send(JSON.stringify(msg), to, msg.t === 'p', this.role === 'world' && SCOPED.has(msg.t)); } catch (e) { console.warn('[coop] send failed', e); }
   }
   // standing in a map that is shown, not moving between maps
-  ready() { return !!(G.state && G.map?.grid && G.view?.mesh && G.view.mapId === G.map.mapId && !G.map.transferring); }
+  ready() { return !G.sandbox?.active && !!(G.state && G.map?.grid && G.view?.mesh && G.view.mapId === G.map.mapId && !G.map.transferring); }
   // someone heard from: a host knows only the guests it let in; a guest in the host's world sees the others there too
   peerFor(from, add) {
     let p = this.peers.get(from);

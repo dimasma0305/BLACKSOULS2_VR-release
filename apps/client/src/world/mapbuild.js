@@ -1,5 +1,6 @@
 // A map's 3D view from its data and the map hints (maphints.js) - the game's (main.js presentMap) and the map editor's
 // (mapedit.html) are built the same way here, so what the editor shows is what the game builds.
+import { G } from '../core/globals.js';
 import { buildMapMesh } from './mapmesh.js';
 import { analyzeMap, reachableCells } from './mapanalysis.js';
 import { doorPictureHeight } from '../entities/sprites.js';
@@ -132,6 +133,7 @@ export async function buildMapView({ map, grid, mapId, events, pageOf, seeds = [
   const mesh = await buildMapMesh(meshGrid, {
     pits: ana.pits, gaps: ana.gaps, isDoorCell: (x, y) => ana.doors.has(x + y * grid.w), falls: ana.falls, lifts: ana.lifts, reach: walk?.reach,
     eventPieces: eventPieces(grid, events, pageOf),
+    solidArt: G.settings.solidArt !== false,
     doorHeight: (x, y) => doorH.get(x + y * grid.w) || 0, ...meshHintOptions(mapId), ...extra,
   });
   return { mesh, ana, walk };

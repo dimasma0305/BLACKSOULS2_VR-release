@@ -2,7 +2,7 @@ import { bonfireShown, bonfirePickable } from '../data/scriptdata.js';
 // VR-friendly UI: message window (RPG Maker escape codes), choices, number input, HUD,
 // notifications, pause menu, shop, bonfire warp.
 import * as THREE from 'three';
-import { G } from '../core/globals.js';
+import { G, magicOn } from '../core/globals.js';
 import { tr, lang as uiLang } from './i18n.js';
 import { Hangul, KO_KEYS, KO_SHIFT } from './hangul.js';
 import { $data, destinationName, loadMapNames } from '../data/data.js';
@@ -15,6 +15,7 @@ import { cleanName, typedName, NAME_LEN } from '../network/coopnet.js';
 import * as J from '../game/skilljudge.js';
 import { WALL_VOLUMES, wallSample } from '../combat/bladefx.js';
 import { MacroMenuPart } from './macro-menu.js';
+import { SandboxMenuPart } from './sandbox-menu.js';
 import { battlerEffects, effectsKey, fitLabel } from './battler-status.js';
 import { NavigationMap } from './navigation-map.js';
 import { DungeonStatus } from './dungeon-status.js';
@@ -2484,7 +2485,7 @@ export class UI {
   }
   reopenMain(id) {
     if (['turn', 'speed', 'diff', 'options', 'spectator'].includes(id)) { this.showSettingsMenu(id); return; }
-    if (['map', 'load', 'coop', 'macros', 'adjust', 'settings'].includes(id)) { this.showToolsMenu(id); return; }
+    if (['map', 'load', 'coop', 'macros', 'sandbox', 'adjust', 'settings'].includes(id)) { this.showToolsMenu(id); return; }
     const order = ['items', 'skills', 'equip', 'status', 'oath', 'save', 'title', 'tools'];
     this.menuIndex = id === 'tools' ? this.mainReturnIndex || 0 : Math.max(0, order.indexOf(id)); this.showMainMenu();
   }
@@ -2503,7 +2504,7 @@ export class UI {
     this.menuGroup(tr('모드 도구'), [
       { text: tr('지도'), id: 'map', right: G.vr ? '' : 'N' },
       { text: tr('불러오기'), id: 'load' }, { text: tr('협력'), id: 'coop' },
-      { text: tr('매크로'), id: 'macros' }, { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
+      { text: tr('매크로'), id: 'macros' }, { text: tr('샌드박스'), id: 'sandbox' }, { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
     ], selected, 'tools');
   }
   showSettingsMenu(selected = 'options') {
@@ -2534,10 +2535,11 @@ export class UI {
       case 'status': this.showStatus(); break;
       case 'map': this.showMap(); break;
       case 'macros': this.showMacros(); break;
+      case 'sandbox': this.showSandbox(); break;
       case 'adjust': this.adjTarget = 'weapon'; this.showAdjust(); break;
       case 'save': this.list.close(); G.openSaveMenu?.(); break;
       case 'load': this.list.close(); G.openLoadMenu?.(); break;
-      case 'coop': this.showCoopMenu(); break;
+      case 'coop': if (G.sandbox?.active) { G.ui.toast(tr('여기서는 쓸 수 없습니다')); this.reopenMain('coop'); } else this.showCoopMenu(); break;
       case 'turn':
         if (s.snapTurn && s.snapAngle === 30) s.snapAngle = 45;
         else if (s.snapTurn) s.snapTurn = false;
@@ -2552,6 +2554,7 @@ export class UI {
         s.difficulty = s.difficulty >= 1.5 ? 0.5 : +(s.difficulty + 0.25).toFixed(2);
         G.saveSettings?.(); this.reopenMain('diff'); break;
       case 'title':
+        if (G.sandbox?.active) { this.showSandbox('leave'); break; }
         this.list.open(tr('타이틀로 돌아갈까요?'), [{ text: tr('취소') }, { text: tr('타이틀로') }], {
           onSelect: i => { if (i === 1) { this.closeMenu(); this.returnToTitle(); } else this.reopenMain('title'); },
           onCancel: () => this.reopenMain('title'),
@@ -2872,10 +2875,17 @@ export class UI {
       { text: tr('적이 벽 통과'), id: 'walls', right: s.enemyThroughWalls === false ? tr('끔') : tr('켬'), desc: tr('쫓아오는 적이 벽이나 소품에 끼지 않고 통과합니다') },
       { text: tr('쓰러뜨린 적 부활'), id: 'respawn', right: RESPAWN[s.respawn || 'map'], desc: tr('원작은 10초 뒤에 같은 자리에서 다시 나타납니다') },
       { text: tr('브레이크 판정'), id: 'break', right: (s.breakRule || 'original') === 'easy' ? tr('쉽게 (공격 준비 중이면)') : tr('원작대로'), desc: tr('원작대로: 대부분의 적은 기를 모을 때(금색 빛)나 방어할 때만 브레이크가 통합니다') },
+      { text: tr('마법이 땅에 남음'), id: 'groundMagic', right: s.groundMagic === true ? tr('켬') : tr('끔'), desc: tr('불은 풀을 태우며 번지고, 얼음 위에서는 느려지고, 번개는 물을 타고 흐릅니다 · 플레이어도 다칩니다 (협동 플레이 제외)') },
+      { text: tr('물건이 부서짐'), id: 'breakables', right: s.breakables === true ? tr('켬') : tr('끔'), desc: tr('상자, 항아리, 의자, 탁자 같은 물건이 부서지고 나무는 쓰러지거나 불타 넘어집니다 · 길을 막는 것과 이야기에 쓰이는 것은 그대로 · 지역을 떠나면 되돌아옵니다 (협동 플레이 제외)') },
+      { text: tr('기술별 고유 연출'), id: 'spellArt', right: s.spellArt !== false ? tr('켬') : tr('끔'), desc: tr('마법과 기술마다 다른 빛, 궤적, 문양, 폭발 · 보이는 것만 달라지며 원작 애니메이션은 그대로 나옵니다') },
+      { text: tr('벽과 땅이 부서짐'), id: 'breakWalls', right: s.breakWalls === true ? tr('켬') : tr('끔'), desc: tr('강한 공격, 마법, 폭발이 벽에서 조각을 떼어 냅니다 · 같은 곳에 거듭하면 이미 걸어서 갈 수 있는 곳으로 구멍이 뚫립니다 · 땅에는 구덩이가 파입니다 (협동 플레이 제외)') },
+      { text: tr('큰 마법'), id: 'greatSpells', right: s.greatSpells === false ? tr('끔') : tr('켬'), desc: tr('게임의 마법이 블랙홀, 폭풍, 불길, 치유의 정원처럼 크게 펼쳐집니다 · 피해, MP, 횟수는 원래 그대로입니다 (협동 플레이 제외)') },
       { text: tr('전투 BGM'), id: 'bgm', right: (s.battleBgm || 'boss') === 'all' ? tr('모든 전투 (원작)') : tr('보스전만'), desc: tr('보스전만: 전용 곡이 있는 전투만 음악이 바뀝니다 · 모든 전투: 일반 전투도 전투곡') },
       { text: tr('피격 붉은 테두리'), id: 'hitFlash', right: s.hitFlash === false ? tr('끔') : tr('켬'), desc: tr('공격에 맞으면 시야 가장자리가 잠깐 붉게 물듭니다') },
       { text: tr('피격 흔들림'), id: 'hitShake', right: s.hitShake === false ? tr('끔') : tr('켬'), desc: tr('공격에 맞으면 시야가 맞은 방향으로 살짝 흔들립니다 (멀미가 나면 끄세요)') },
       { text: tr('강한 공격에 밀려남'), id: 'knock', right: s.hitKnockback === false ? tr('끔') : tr('켬'), desc: tr('보스의 돌진에 맞으면 밀려나고, 뛰어올라 내려찍는 공격에 맞으면 위로 튀어오릅니다 (멀미가 나면 끄세요)') },
+      { text: tr('풍부한 풍경'), id: 'scenery', right: s.scenery === false ? tr('끔') : tr('켬'), desc: tr('바람에 흔들리는 풀과 꽃, 움직이는 하늘, 햇빛과 그림자, 반짝이는 물 · 느려지면 끄세요') },
+      { text: tr('입체 그림'), id: 'solidArt', right: s.solidArt === false ? tr('끔') : tr('켬'), desc: tr('사람, 몬스터, 나무, 물건이 납작한 그림이 아니라 원작 그림으로 만든 입체로 서 있습니다 · 느려지면 끄세요') },
       { text: tr('하늘 배경'), id: 'sky', right: s.sky === false ? tr('끔') : tr('켬'), desc: tr('야외 맵의 원작 배경 그림(하늘·바다·우주 등)을 하늘에 두릅니다 (끄면 원작처럼 검은 하늘)') },
       { text: tr('행동 불가 상태이상'), id: 'restrain', right: s.restrainStates === true ? tr('켬') : tr('끔'), desc: tr('수면·스턴 등에 걸리면 원작처럼 그동안 움직이거나 공격할 수 없습니다 (끄면 움직일 수 있음)') },
       { text: tr('순간 노이즈 때 화면'), id: 'noiseView', right: s.noiseView === 'follow' ? tr('머리를 따라옴') : tr('멈춤 (원작)'), desc: tr('원작은 순간 노이즈 동안 화면이 그대로 멈춥니다 · 헤드셋에서 어지러우면 머리를 따라오게 바꾸세요 (게임은 어느 쪽이든 멈춥니다)') },
@@ -2900,9 +2910,16 @@ export class UI {
         if (it.id === 'respawn') s.respawn = cycle(['map', 'slow', 'original'], s.respawn || 'map');
         if (it.id === 'bgm') s.battleBgm = (s.battleBgm || 'boss') === 'all' ? 'boss' : 'all';
         if (it.id === 'break') s.breakRule = (s.breakRule || 'original') === 'easy' ? 'original' : 'easy';
+        if (it.id === 'groundMagic') s.groundMagic = s.groundMagic !== true;
+        if (it.id === 'breakables') s.breakables = s.breakables !== true;
+        if (it.id === 'spellArt') s.spellArt = s.spellArt === false;
+        if (it.id === 'breakWalls') s.breakWalls = s.breakWalls !== true;
+        if (it.id === 'greatSpells') s.greatSpells = s.greatSpells === false;
         if (it.id === 'hitFlash') s.hitFlash = s.hitFlash === false;
         if (it.id === 'hitShake') s.hitShake = s.hitShake === false;
         if (it.id === 'knock') s.hitKnockback = s.hitKnockback === false;
+        if (it.id === 'scenery') { s.scenery = s.scenery === false; G.rebuildMapView?.(G.arena?.open || null); }
+        if (it.id === 'solidArt') { s.solidArt = s.solidArt === false; G.combat?.allies?.relook(true); G.combat?.reshape?.(); G.rebuildMapView?.(G.arena?.open || null); }
         if (it.id === 'sky') { s.sky = s.sky === false; G.sky?.refresh(); }
         if (it.id === 'restrain') s.restrainStates = s.restrainStates !== true;
         if (it.id === 'fxNoise') s.fxNoise = s.fxNoise === false;
@@ -3579,4 +3596,7 @@ export class UI {
 // (the macro menu's own methods - macro-menu.js)
 for (const k of Object.getOwnPropertyNames(MacroMenuPart.prototype)) {
   if (k !== 'constructor') Object.defineProperty(UI.prototype, k, Object.getOwnPropertyDescriptor(MacroMenuPart.prototype, k));
+}
+for (const Part of [SandboxMenuPart]) for (const k of Object.getOwnPropertyNames(Part.prototype)) {
+  if (k !== 'constructor') Object.defineProperty(UI.prototype, k, Object.getOwnPropertyDescriptor(Part.prototype, k));
 }

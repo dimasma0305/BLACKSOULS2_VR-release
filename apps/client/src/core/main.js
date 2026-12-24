@@ -33,6 +33,7 @@ import { Poke } from '../game/poke.js';
 import { WorldPickup } from '../game/world-pickup.js';
 import { normalizeMoveSpeed } from '../game/movement-speed.js';
 import { Sky } from '../world/sky.js';
+import { Scenery } from '../world/scenery.js';
 import { MapAtmosphere } from '../world/atmosphere.js';
 import { EnvironmentEffects } from '../world/environment-effects.js';
 import { WorldTone } from '../world/world-tone.js';
@@ -53,6 +54,7 @@ import { Coop } from '../network/coop.js';
 import { SteamAchievements } from '../game/steam-achievements.js';
 import { CoopChat } from '../network/coopchat.js';
 import { VoiceChat } from '../network/coopvoice.js';
+import { Sandbox, freshState } from '../game/sandbox.js';
 import { LiftRide } from '../world/lift.js';
 import { USER_RULES_CHANNEL, userRules } from '../game/userrules.js';
 import { applyItemRules } from '../game/itemrules.js';
@@ -153,6 +155,7 @@ G.combat = new CombatSystem(scene);
 G.arena = new BossArena(scene);
 G.theater = new Theater(scene);
 G.coop = new Coop(scene);                // (co-op: another player in this world, or this one in theirs - coop.js)
+G.sandbox = new Sandbox();               // (a place apart from the story to play with magic in - sandbox.js)
 G.lift = new LiftRide();                 // (a lift's ride: the platform under the player - lift.js)
 G.chat = new CoopChat(scene);      // (co-op chat: lines over heads, the log - coopchat.js)
 G.voice = new VoiceChat();               // (co-op voice: listen only at first - coopvoice.js)
@@ -165,6 +168,7 @@ G.floorAt = () => 0;
 G.hands = new Hands();
 G.poke = new Poke();
 G.sky = new Sky(scene);
+G.scenery = new Scenery(scene, renderer);
 G.environment = new EnvironmentEffects(scene);
 G.onControllerConnected = (hand, ctrl, grip) => {
   G.hands.attach(hand, ctrl);
@@ -227,6 +231,7 @@ function clearMapView() {
   G.lift?.end();
   markers.clear();
   G.floorAt = () => 0;
+  G.scenery.strip();
   if (view.mesh) { scene.remove(view.mesh.group); view.mesh.dispose(); view.mesh = null; }
   for (const c of view.loop?.copies || []) {
     scene.remove(c.obj);
@@ -241,6 +246,8 @@ function clearMapView() {
 // rebuild: the same map again, the old view kept until the new one is ready (and dropped if a transfer
 // came first); open: cells to build as open floor (the dark a boss fight opened - arena.js)
 let presentToken = 0;
+// the light, sky and weather again by the map's note as it is now
+G.relight = () => { if (G.map?.grid) atmosphere.setMap(G.map.map, { mapId: G.map.mapId, tileset: G.map.grid.tileset, screen: G.screen, sky: G.sky, environment: G.environment, scenery: G.scenery }); };
 async function presentMap(seeds = [], rebuild = false, open = null) {
   const token = ++presentToken;
   const exitRevision = G.map.exitRevision;
@@ -260,6 +267,7 @@ async function presentMap(seeds = [], rebuild = false, open = null) {
   view.analysis = ana;
   view.mesh = mesh;
   view.mapId = G.map.mapId;
+  G.scenery.dress(mesh, grid, { map: G.map.map, mapId: G.map.mapId, loops: G.map.loopX || G.map.loopY });
   scene.add(mesh.group);
   // a looping map: copies of it all round (they share its geometry), kept around the player (updateLoopView) - as many
   // rings of them as reach the end of the view (the fog's far end), so the world never ends in sight
@@ -278,8 +286,8 @@ async function presentMap(seeds = [], rebuild = false, open = null) {
     view.loop = { copies, w: W, h: H };
   }
   // (a cell a stage set lies on - stageset.js: that set's ground)
-  G.floorAt = (fx, fy) => { const s = G.terrain?.setAt(Math.round(fx), Math.round(fy)); return s ? s.floorAt(fx, fy) : mesh.floorAt(G.map.wrapFX(fx), G.map.wrapFY(fy)) * T; };
-  G.solidTopAt = (x, y) => { const s = G.terrain?.setAt(x, y); return s ? s.solidTopAt(x, y) : mesh.solidTopAt(G.map.wrapX(x), G.map.wrapY(y)); };
+  G.floorAt = (fx, fy) => { const s = G.terrain?.setAt(Math.round(fx), Math.round(fy)); return s ? s.floorAt(fx, fy) : G.breach?.floorAt(fx, fy) ?? mesh.floorAt(G.map.wrapFX(fx), G.map.wrapFY(fy)) * T; };
+  G.solidTopAt = (x, y) => { const s = G.terrain?.setAt(x, y), w = G.sandbox?.works?.topAt(x, y) ?? -Infinity; if (w > -Infinity) return w; return s ? s.solidTopAt(x, y) : G.breach?.cell(x, y) ? -Infinity : mesh.solidTopAt(G.map.wrapX(x), G.map.wrapY(y)); };
   markers.build(ana.exits);
   view.exitRevision = exitRevision;
   // events
@@ -293,8 +301,21 @@ async function presentMap(seeds = [], rebuild = false, open = null) {
   for (const ev of G.map.eventList) view.sprites.push(new CharacterSprite(ev, scene, mapInfo));
   // lighting / atmosphere per map
   atmosphere.setMap(G.map.map, { mapId: G.map.mapId, tileset: grid.tileset, rebuild,
-    screen: G.screen, sky: G.sky, environment: G.environment });
+    screen: G.screen, sky: G.sky, environment: G.environment, scenery: G.scenery });
   if (!G.vr) void spectator.prepare();
+}
+
+// who bends the grass they walk through (scenery.js): the player, and the enemies about (their feet and how wide, m)
+const walkerPool = Array.from({ length: 5 }, () => ({ x: 0, y: 0, z: 0, r: 0 }));
+function grassWalkers() {
+  const pc = G.map.playerChar, out = [];
+  const put = (fx, fy, r) => { const p = walkerPool[out.length]; p.x = (fx + 0.5) * T; p.z = (fy + 0.5) * T; p.y = G.floorAt(fx, fy); p.r = r; out.push(p); };
+  put(pc.fx, pc.fy, 0.75);
+  for (const e of G.combat.enemies || []) {
+    if (out.length >= walkerPool.length) break;
+    if (e.alive && Math.hypot(e.fx - pc.fx, e.fy - pc.fy) < 12) put(e.fx, e.fy, (e.hr || 0.4) * T + 0.4);
+  }
+  return out;
 }
 
 // Active event pages can unlock or remove a route after the map was built.
@@ -361,7 +382,7 @@ let reseeding = false;
 function checkReach() {
   const p = G.map.playerChar;
   // (not while a stage set lies over the map - stageset.js: the ground under the player is that set's, not this map's tops)
-  if (reseeding || transferBusy || G.terrain?.set || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
+  if (reseeding || transferBusy || G.terrain?.set || G.breach?.cell(p.x, p.y) || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
   reseeding = true;
   presentMap([...(view.seeds || []), [p.x, p.y]], true).catch(e => console.error('map rebuild failed', e)).finally(() => { reseeding = false; });
 }
@@ -396,13 +417,13 @@ async function performTransfer() {
     if (t.dir) m.playerChar.direction = t.dir;
     G.player.teleportTo(t.x, t.y, t.dir);
     m.afterTransfer();
-    if (changed) G.combat.onMapLoaded();
+    if (changed) { G.combat.onMapLoaded(); G.sandbox.onMap(); }
     // (one reserved while this one loaded - the way into a co-op world taken in the middle of an opening's transfer - is
     // not dropped with it: it goes next)
     if (m.transfer === t) { m.transfer = null; m.transferring = false; }
     m.requestRefresh();
     G.coop.onTransfer(m.mapId, t.x, t.y, t.dir);
-    setStatus(destinationName(m.mapId));
+    setStatus(G.sandbox.active ? '' : destinationName(m.mapId));      // (there the corner is for what the magic has to say)
     if (t.fade !== 2) G.screen.fadeIn(16);
     else G.screen.setBrightness(255);
     if (changed) autosave();
@@ -430,11 +451,13 @@ async function autosave() {
 // kind 'world': a community-server save (its own slots, saves/world/ - kept apart from the game's own)
 async function saveVr(slot = 1, silent = false, kind = 'vr') {
   if (!G.state || !G.map?.grid) return false;
+  if (G.sandbox.active) return false;     // (nor anything of the sandbox - sandbox.js)
   if (G.coop.phantom) return false;       // (in another player's world: nothing there is this game's - coop.js)
   if ((kind === 'world') !== (G.coop.role === 'world')) return false;      // (never the one kind of save for the other)
   if (DEV_RUN) { if (!silent) G.ui.toast(tr('개발용 실행: 저장하지 않습니다')); return false; }
   const pc = G.map.playerChar;
-  G.state.start = { x: pc.x, y: pc.y, dir: pc.direction, moveSpeed: normalizeMoveSpeed(pc.moveSpeed) };
+  const [startX, startY] = G.breach ? G.breach.outside(pc.x, pc.y) : [pc.x, pc.y];     // (never saved inside a wall one has broken)
+  G.state.start = { x: startX, y: startY, dir: pc.direction, moveSpeed: normalizeMoveSpeed(pc.moveSpeed) };
   G.state.mapId = G.map.mapId;
   const leader = G.state.party.leader();
   const state = G.state.toJSON();
@@ -531,6 +554,7 @@ async function readRmSave(file) {
 let mode = 'loading'; // loading | title | game | gameover
 async function startGame(state, overridePos) {
   if (!state) return;
+  if (G.sandbox.active) G.sandbox.drop();
   G.coop.end('another game', { stay: true });       // (a save loaded or a new game: a co-op visit ends there)
   enterWorld(state, overridePos);
 }
@@ -556,9 +580,11 @@ function enterWorld(state, overridePos) {
 G.enterWorld = enterWorld;
 // (what was going on in the game left goes with it: an event's run, the common events waiting - else a new game took them on)
 G.returnToTitle = () => {
+  // (out of the sandbox one goes back to the story it was opened from, never past it)
+  if (G.sandbox.active) { if (G.sandbox.home) { G.sandbox.leave(); return; } G.sandbox.drop(); }
   G.movies.clear(); moviePresentation.restore();
   G.ui.clearDialoguePresentation();
-  G.coop.end('title', { stay: true }); G.combat.reset(); G.pictures?.clear(); clearMapView(); atmosphere.clear(); G.sky.clear(); G.audio.stopBgm(); G.audio.stopBgs();
+  G.coop.end('title', { stay: true }); G.combat.reset(); G.pictures?.clear(); clearMapView(); atmosphere.clear(); G.scenery.clear(); G.sky.clear(); G.audio.stopBgm(); G.audio.stopBgs();
   if (G.map) { G.map.interpreter.clear(); G.map.reservedCommon = []; }
   if (gameOverPanel) gameOverPanel.visible = false;
   G.state = null; mode = 'title'; showTitle();
@@ -589,6 +615,7 @@ async function gameOverArt() {
   return gameOverPanel;
 }
 G.gameOver = async () => {
+  if (G.sandbox.active) { G.sandbox.fall(); return; }
   if (mode !== 'game') return;
   G.movies.clear(); moviePresentation.restore();
   G.ui.clearDialoguePresentation();
@@ -603,7 +630,7 @@ G.gameOver = async () => {
   G.screen.fadeOut(60);
   await waitFrames(62);
   if (mode !== 'gameover') return;
-  G.combat.reset(); G.pictures?.clear(); clearMapView(); atmosphere.clear(); G.sky.clear();
+  G.combat.reset(); G.pictures?.clear(); clearMapView(); atmosphere.clear(); G.scenery.clear(); G.sky.clear();
   G.ui.hud.mesh.visible = false;
   const panel = await gameOverArt();
   const head = G.player.headWorld(new THREE.Vector3()), fwd = G.player.forwardVec();
@@ -654,6 +681,8 @@ async function showTitle() {
   items.push({ text: tr('원작 세이브 불러오기'), id: 'rm', desc: tr('원작의 Save01~16 진행 상황으로 VR에서 시작') });
   items.push({ text: tr('원작 세이브로 내보내기'), id: 'export', desc: tr('VR 세이브를 원작 게임에서 이어 할 수 있는 세이브 파일로 만듭니다'), enabled: vrSlots.length > 0 });
   items.push({ text: tr('새 게임'), id: 'new', desc: tr('오프닝부터 시작') });
+  const shut = G.sandbox.reason();
+  items.push({ text: tr('샌드박스'), id: 'sandbox', enabled: !shut, desc: shut || tr('모든 마법을 자유롭게 써 보는 별도의 장소입니다 · 세이브는 바뀌지 않습니다') });
   G.ui.placeRoot(true);
   G.ui.list.open('BLACK SOULS Ⅱ  VR', items, {
     onSelect: async (i, it) => {
@@ -662,6 +691,12 @@ async function showTitle() {
       if (it.id === 'export') showOriginalSaveExport({ back: showTitle, listSaves: listVrSaves, metaDate, slotDesc });
       if (it.id === 'vr') showVrLoadMenu(showTitle);
       if (it.id === 'world') showVrLoadMenu(showTitle, 'world');
+      if (it.id === 'sandbox') {
+        // (as the character of the newest save, which is only read)
+        const last = [...vrSlots].sort((a, b) => (b.meta?.time || 0) - (a.meta?.time || 0))[0];
+        const state = last && await loadVrSave(last.slot);
+        if (mode === 'title') G.sandbox.enter(state || freshState());
+      }
       if (it.id === 'new') { const s = new GameState(); s.newGame(); startGame(s); }
     },
     onCancel: () => {},
@@ -829,6 +864,7 @@ function frameBody(xrFrame) {
           G.player.update(dt);
           checkReach();
           G.combat.update(dt);
+          G.sandbox.update(dt, G.combat.paused());
           G.arena.update();
           G.theater.update(dt);
         } else G.combat.updateBonusActions(0, true);
@@ -851,6 +887,7 @@ function frameBody(xrFrame) {
       if (markers.update(held ? 0 : dt, head)) refreshExitMarkers(true);
       view.mesh.update(G.time);
       atmosphere.update(head);
+      G.scenery.update(dt, head, { dim: (G.screen.weatherDimness || 0) / 255, walkers: grassWalkers(), field: G.combat.groundMagic?.field });
       G.environment.update(dt, head);
       G.chat.update(head);
       G.coop.update(dt, head);               // (last: a visit that ends here sends the player elsewhere at once)

@@ -517,6 +517,7 @@ export class GameActor extends BattlerBase {
       .map(id => $data.skills[id]).filter(s => s && s.name);
   }
   skillTypeUsable(skill) {
+    if (G.sandbox?.free(this)) return true;           // (the sandbox's free magic - sandbox.js)
     if (!this.skillWeaponUsable(skill)) return false;
     if (!skill.stype_id) return true;
     return this.featuresSet(41).includes(skill.stype_id) && !this.featuresSet(42).includes(skill.stype_id);
@@ -530,8 +531,8 @@ export class GameActor extends BattlerBase {
   itemSealed() { return this.featureObjects().some(o => o && (o._itemSeal ??= /<アイテム封印>/.test(o.note || ''))); }
   skillMpCost(skill) { return Math.floor(skill.mp_cost * this.mcr); }
   // (an HP cost cannot be paid with the last of the HP - script 128)
-  skillCostPayable(skill) { const hp = this.skillHpCost(skill); return this.mp >= this.skillMpCost(skill) && this.tp >= skill.tp_cost && (hp <= 0 || this.hp > hp); }
-  paySkillCost(skill) { const hp = this.skillHpCost(skill); this.mp -= this.skillMpCost(skill); this.tp -= skill.tp_cost; if (hp > 0) this.hp = Math.max(1, this.hp - hp); }
+  skillCostPayable(skill) { if (G.sandbox?.free(this)) return true; const hp = this.skillHpCost(skill); return this.mp >= this.skillMpCost(skill) && this.tp >= skill.tp_cost && (hp <= 0 || this.hp > hp); }
+  paySkillCost(skill) { if (G.sandbox?.free(this)) return; const hp = this.skillHpCost(skill); this.mp -= this.skillMpCost(skill); this.tp -= skill.tp_cost; if (hp > 0) this.hp = Math.max(1, this.hp - hp); }
   forgetSkill(id) { this.skills = this.skills.filter(s => s !== id); }
   weapons() { return actorEquipment(this).filter(e => e.kind === 'weapon' && e.id).map(e => $data.weapons[e.id]); }
   armors() { return actorEquipment(this).filter(e => e.kind === 'armor' && e.id).map(e => $data.armors[e.id]); }

@@ -25,12 +25,17 @@ export class MapAtmosphere {
     scene.add(this.ambient, this.hemi, this.headlight);
     this.profile = null;
   }
-  setMap(map, { mapId = 0, tileset = null, rebuild = false, screen, sky, environment } = {}) {
+  setMap(map, { mapId = 0, tileset = null, rebuild = false, screen, sky, environment, scenery = null } = {}) {
     this.screen = screen;
     this.environment = environment;
     this.profile = areaProfile(map, { mapId, tileset });
     const p = this.profile;
+    // (the richer scenery's daylight - scenery.js: the open sky's part here, its sun or moon there)
+    const look = this.look = scenery?.lookOf(p, map) || null;
     this.hemi.groundColor.set(p.groundColor);
+    this.hemi.color.set(0xffffff);
+    if (look) this.hemi.color.lerp(new THREE.Color(look.zenith), 0.22);
+    scenery?.light(p, look);
     this.headlight.intensity = p.headlightIntensity;
     this.headlight.distance = p.headlightRange;
     if (!this.scene.fog) this.scene.fog = new THREE.Fog(p.fogColor, p.fogNear, p.fogFar);
@@ -46,7 +51,7 @@ export class MapAtmosphere {
     }
     // Sky owns its sampled horizon after loading. Its fallback must agree with
     // this area while absent, disabled, failed, or still loading.
-    Promise.resolve(sky?.setMap(map, { background: p.background, fogColor: p.fogColor, fallbackSky: p.fallbackSky }))
+    Promise.resolve(sky?.setMap(map, { background: p.background, fogColor: p.fogColor, fallbackSky: p.fallbackSky, ...(look ? { living: { ...look, name: p.kind } } : {}) }))
       .catch(error => console.warn('Map sky unavailable', error));
     this.update();
     return p;
@@ -54,15 +59,16 @@ export class MapAtmosphere {
   update(head) {
     if (!this.profile) return;
     const cloud = 1 - bound(this.screen?.weatherDimness, 0, 54) / 255;
-    this.ambient.intensity = this.profile.ambient * cloud;
-    this.hemi.intensity = this.profile.hemi * cloud;
+    const fill = this.look?.fill ?? 1;
+    this.ambient.intensity = this.profile.ambient * cloud * fill;
+    this.hemi.intensity = this.profile.hemi * cloud * fill;
     if (head) this.headlight.position.set(head.x, head.y + 0.2, head.z);
   }
   clear() {
     this.screen?.clearWeather();
     this.screen?.startTone({ red: 0, green: 0, blue: 0, gray: 0 }, 0);
     this.environment?.clear();
-    this.profile = null;
+    this.profile = null; this.look = null;
   }
   dispose() {
     this.clear();
