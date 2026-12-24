@@ -2,6 +2,7 @@ import { combatMotion } from './helpers/combat-motion.mjs';
 import { DESK_REST } from '../src/combat/deskswing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { canvasContext, fakeDocument } from './helpers/canvas.mjs';
 import * as THREE from 'three';
 import { desktopRest, desktopSwing, desktopModel, desktopShieldGuardPoint } from '../src/combat/desktop-weapon.js';
 import { archivedIconCanvas, sheetForIcon } from '../src/data/iconfallback.js';
@@ -50,8 +51,8 @@ test('the Hunter pistol uses archived icon pixels in its held model and inventor
   t.after(() => { for (const [name, descriptor] of Object.entries(globals)) {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name];
   } });
-  const makeCanvas = () => ({ width: 0, height: 0, getContext: () => ({
-    drawImage() {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
+  const makeCanvas = () => ({ width: 0, height: 0, getContext: () => canvasContext({
+    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
   }) });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: makeCanvas } });
   Object.defineProperty(globalThis, 'addEventListener', { configurable: true, value: () => {} });
@@ -200,6 +201,8 @@ test('PC equipment disappears during dialogue, choices, menus and transfers, the
 });
 
 test('gameplay frames hide cached PC equipment for a shop dialogue and restore it when the dialogue closes', async t => {
+  const before = globalThis.document; globalThis.document = fakeDocument();
+  t.after(() => { if (before === undefined) delete globalThis.document; else globalThis.document = before; });
   const { combat, equip } = await equipmentScene(t);
   equip(4, 'gun');
   const weapon = combat.weapon, shield = combat.shield;

@@ -10,17 +10,19 @@ function fixture(t) {
   const prior = { ...G }; t.after(() => Object.assign(G, prior));
   const event = id => {
     const list = [{ code: 102, indent: 0, parameters: [['Talk', 'Kill', 'Capture'], 0] }];
-    return { id, trigger: 0, erased: false, transparent: false, page: { list }, list,
+    const page = { list };
+    // (the choices that kill are known by their place in the game's events: map 5, events 17 and 18, first page)
+    return { id, trigger: 0, erased: false, transparent: false, page, event: { pages: [page] }, list,
       viewPos: { x: id, y: 0, z: 0 }, lock() { this.locked = true; } };
   };
-  const ev = event(1), other = event(2), battle = { event: ev, done: false };
+  const ev = event(17), other = event(18), battle = { event: ev, done: false };
   const combat = Object.assign(Object.create(CombatSystem.prototype), {
     symbols: new Map(), battles: [battle], detached: [], defeated: new Map(),
   });
   let hitChecks = 0, feedback = 0;
   Object.assign(G, { combat, time: 10, coop: null, audio: null, arena: null, scripts: {},
     input: { haptic() { feedback++; } },
-    map: { mapId: 1, events: { 1: ev, 2: other }, eventList: [ev], interpreter: new Interpreter(0, true) },
+    map: { mapId: 5, events: { 17: ev, 18: other }, eventList: [ev], interpreter: new Interpreter(0, true) },
   });
   const strike = target => combat.swingAtNpcs(c => { hitChecks++; return c.x === target.id; });
   const twice = target => { strike(target); G.time += 0.6; strike(target); };
@@ -66,8 +68,15 @@ test('an encounter begun between two weapon hits prevents the second NPC action'
   assert.equal(f.hitChecks(), 1);
 });
 
-test('a separate visible NPC keeps its ordinary two-hit kill action', t => {
+test('no other NPC can be cut down while a fight an event began is on', t => {
   const f = fixture(t); G.map.eventList.push(f.other);
+  f.twice(f.other); f.combat.startNpcKill(f.other);
+  assert.equal(G.map.interpreter.running(), false); assert.equal(f.other.locked, undefined);
+  assert.equal(f.hitChecks(), 0);
+});
+
+test('a separate visible NPC keeps its ordinary two-hit kill action beside a roaming fight', t => {
+  const f = fixture(t); G.map.eventList.push(f.other); f.battle.symbol = {};
   f.twice(f.other);
   assert.equal(G.map.interpreter.eventId, f.other.id);
   assert.equal(G.map.interpreter.killMode, true);

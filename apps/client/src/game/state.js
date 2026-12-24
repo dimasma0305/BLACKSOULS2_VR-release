@@ -941,6 +941,7 @@ export class GameState {
         encounterDisabled: !!sys.encounter_disabled, formationDisabled: !!sys.formation_disabled,
         saveCount: sys.save_count || 0, battleCount: sys.battle_count || 0,
         winCount: sys.win_count || 0, escapeCount: sys.escape_count || 0, playFrames: sys.frames_on_save || 0,
+        richFog: !!sys.rich_fog, filmNoise: !!sys.r_noise_effect,      // (the mist / the film noise left on - atmosphere.js)
         battleBgm: sys.battle_bgm?.name !== undefined ? { name: sys.battle_bgm.name, volume: sys.battle_bgm.volume, pitch: sys.battle_bgm.pitch } : null,
         battleEndMe: sys.battle_end_me?.name !== undefined ? { name: sys.battle_end_me.name, volume: sys.battle_end_me.volume, pitch: sys.battle_end_me.pitch } : null,
       });
@@ -961,7 +962,7 @@ export class GameState {
       switches: this.switches, variables: this.variables, selfSwitches: [...this.selfSwitches.keys()],
       actors: [...this.actorMap.values()].map(a => a.toJSON()), party: this.party.toJSON(),
       system: this.system, mapId: this.mapId, start: this.start, importedFrom: this.importedFrom,
-      quickSlots: this.quickSlots || null,
+      quickSlots: this.quickSlots || null, macros: this.macros || null,
     };
   }
   static fromJSON(o) {
@@ -973,6 +974,7 @@ export class GameState {
     Object.assign(s.system, o.system);
     s.mapId = o.mapId; s.start = o.start; s.importedFrom = o.importedFrom;
     s.quickSlots = Array.isArray(o.quickSlots) ? o.quickSlots : null;
+    s.macros = Array.isArray(o.macros) ? o.macros : null;
     return s;
   }
 }

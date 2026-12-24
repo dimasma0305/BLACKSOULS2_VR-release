@@ -3,10 +3,12 @@
 // sends. A message, a picture or a sound comes as a place in the game's events (src: ['c', common event], ['t', troop,
 // page] or ['e', map, event, page], then the command's index), never as a text or a file name: the guest puts up that
 // command's own text, picture or sound from its own copy of the game - and nothing where the place is one left out:
-// the adult scenes (the common events named シーン, and every common event one of them calls), the death ones
-// (全滅処理: a player's death is its own), and whatever stands in a branch that runs only with switch 20
-// (Hシーン表示しない) off. Music, which goes on from map to map, is taken only if the game's maps or events play it
-// (those same ones left out). The adult scenes are known here by their names alone: nothing in them is looked into.
+// the adult scenes (BLACK SOULS II's scene common events, and every common event one of them calls), the death ones
+// (a player's death is its own), and whatever stands in a branch that runs only with switch 20 (Hシーン表示しない) off.
+// Music, which goes on from map to map, is taken only if the game's maps or events play it (those same ones left out).
+// The adult scenes are known here by their numbers alone (skilljudge.js - the same in every translation): nothing in them
+// is looked into.
+import * as J from '../game/skilljudge.js';
 import { $data, loadMap } from '../data/data.js';
 import { G } from '../core/globals.js';
 import { convertEscapes, bannerOf, localSpeakerName } from '../ui/ui.js';
@@ -24,9 +26,9 @@ export function shutEvents() {
   for (const ce of ces) if (ce?.list) calls.set(ce.id, ce.list.filter(c => c.code === 117).map(c => c.parameters?.[0]));
   const out = new Set(), todo = [];
   own = new Set();
-  for (const ce of ces) if (ce && /シーン/.test(ce.name || '')) { out.add(ce.id); own.add(ce.id); todo.push(ce.id); }
+  for (const id of J.commonEventIds('scene')) { out.add(id); own.add(id); todo.push(id); }
   while (todo.length) for (const id of calls.get(todo.pop()) || []) if (isI(id, 1, 99999) && !out.has(id)) { out.add(id); todo.push(id); }
-  for (const ce of ces) if (ce && /全滅処理/.test(ce.name || '')) { out.add(ce.id); own.add(ce.id); }
+  for (const id of J.commonEventIds('death')) { out.add(id); own.add(id); }
   return (shut = out);
 }
 const shared = new Map();        // `${common event}:${map}` -> called by the game's other events there
@@ -169,8 +171,8 @@ export async function sayAt(ref, { names = null, vis = null, name = '' } = {}) {
   const ci = cmd.code === 102 ? at.i : cmd.code === 101 && list[i + 1]?.code === 102 ? i + 1 : -1;
   if (ci >= 0) msg.choices = choicesAt(list, ci, vis).map(t => ({ text: conv(t), enabled: true }));
   msg.lines = raw.map(conv);
-  if (msg.lines.some(l => /YOU\s*DIED/i.test(l))) return null;
-  const banner = cmd.code === 101 ? bannerOf({ face: msg.face, choices: msg.choices, lines: raw }) : null;
+  if (J.youDiedAt(ref)) return null;
+  const banner = cmd.code === 101 ? bannerOf({ face: msg.face, choices: msg.choices, lines: raw }, ref) : null;
   if (banner) return { banner };
   if (typeof name === 'string' && name && name.length <= 40) {
     const playerNames = new Set(Object.values(nm)), ok = new Set(playerNames);
@@ -239,8 +241,37 @@ export function musicOk(kind, name) {
   return !!music[kind]?.has(name);
 }
 
+// ---- battle backs: a foe with no battle picture of its own is drawn as the battle back its fight's event set
+// (combat/common.js build) - one is taken only if the game's events set it (Change Battle Back, 283: the troops', the
+// common events', the events of the maps this player has been on - those left out aside)
+const backs = new Set(), backMaps = new Set();
+let backsKnown = false;
+function noteBacks(lists) {
+  for (const list of lists) {
+    const g = gating(list);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], n = c?.parameters?.[0];
+      if (c?.code === 283 && typeof n === 'string' && n && !g[i]) backs.add(n);
+    }
+  }
+}
+export function battleBackOk(name) {
+  if (!backsKnown) {
+    backsKnown = true;
+    const out = shutEvents();
+    noteBacks(($data.commonEvents || []).filter(ce => ce?.list && !out.has(ce.id)).map(ce => ce.list));
+    noteBacks(($data.troops || []).flatMap(t => (t?.pages || []).map(p => p?.list).filter(Boolean)));
+  }
+  const m = G.map?.mapId, raw = G.map?.map;
+  if (m && raw && !backMaps.has(m)) {
+    backMaps.add(m);
+    for (const [, ev] of raw.events || []) noteBacks((ev?.pages || []).map(p => p?.list).filter(Boolean));
+  }
+  return typeof name === 'string' && backs.has(name);
+}
+
 // (for the tests: the parts, to look at and to try out - leaveOut: a common event left out as the adult scenes are;
 // leaveOut(id, true): as one they call)
 const leaveOut = (id, called = false) => { shutEvents().add(id); if (!called) own.add(id); shared.clear(); };
 const takeBack = id => { shutEvents().delete(id); own.delete(id); shared.clear(); };
-export const guard = { shutEvents, hGated, refOf, musicOk, music, leaveOut, takeBack };
+export const guard = { shutEvents, hGated, refOf, musicOk, music, battleBackOk, leaveOut, takeBack };

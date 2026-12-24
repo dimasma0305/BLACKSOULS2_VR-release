@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { fakeDocument } from './helpers/canvas.mjs';
+import { reflectionsLandAtOnce } from './helpers/reflection.mjs';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { BattlerBase, GameActor } from '../src/game/state.js';
 import { AllySystem } from '../src/entities/allies.js';
 globalThis.addEventListener ||= () => {};
+globalThis.document ||= fakeDocument();
 const { CombatSystem } = await import('../src/combat/combat.js');
 const trait = (code, data_id, value) => ({ code, data_id, value });
 const effect = (code, data_id, value1 = 1, value2 = 0) => ({ code, data_id, value1, value2 });
@@ -38,6 +41,7 @@ function setup(t) {
     player: { headWorld: () => new THREE.Vector3() }, input: { haptic: (...args) => haptics.push(args) },
     audio: { playSystemSe: id => sounds.push(id) }, screen: { hurtFlash: v => flashes.push(v) },
   });
+  reflectionsLandAtOnce(combat);
   const enemy = { b: new Battler(), alive: true, hidden: false, h: 2, state: 'chase', battle,
     worldPos: () => new THREE.Vector3(1, 0, 1), drawBar() {} };
   battle.enemies.push(enemy);

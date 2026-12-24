@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const threeRoot = dirname(dirname(require.resolve('three')));
@@ -52,5 +53,7 @@ export default defineConfig({
     // Game scripts use dynamic formulas. Preserve readable names during the source migration.
     minify: false,
     emptyOutDir: true,
+    // the game, and the rule editor's page beside it
+    rollupOptions: { input: { index: fileURLToPath(new URL('./index.html', import.meta.url)), mapedit: fileURLToPath(new URL('./mapedit.html', import.meta.url)) } },
   },
 });

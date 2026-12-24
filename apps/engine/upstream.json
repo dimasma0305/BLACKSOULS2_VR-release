@@ -1,5 +1,5 @@
 {
-  "commit": "14de54f9bd3d07552b1bbdfe63384d8256d6ce3b",
+  "commit": "9c6541013a1f85131734500704eac93a29f31032",
   "normalization": "utf8-lf",
   "repository": "https://github.com/Lobewarms/BLACKSOULS2_VR-release",
   "repository_paths": {
@@ -8,12 +8,12 @@
   },
   "schema": 1,
   "source_sha256": {
-    "BlacksoulsVR.cs": "d8781ffa2b4329ed35ea01069a856e25cb78b7c582bb60f2d87d18137a64a23e",
-    "BuildInfo.cs": "66758da636e7ae3163631f79ac62208490211647e8526c373c6380a2338b3fc7"
+    "BlacksoulsVR.cs": "41fcb2e71f87fa50238dfd410b9de23efb1b5cde106b2afbabfa430b476600df",
+    "BuildInfo.cs": "8065dc540a776b5c136f409c6eeded94ac63fd5d6870f7d97eb15b599b890e99"
   },
   "upstream_source_sha256": {
-    "BlacksoulsVR.cs": "b9e72c3bc704ea970bc97c4d0168f10cf5a3f119cda937ad8e535c1d643e2915",
-    "BuildInfo.cs": "47c50ab30d63d09b01d75325f2e797cf77829efca1f79676419a0981c6d84d3d"
+    "BlacksoulsVR.cs": "1bcd2b3dd9cf172d155b8f38fac8aa58fa7e62506563c2eb3e262367575a12ce",
+    "BuildInfo.cs": "22e2e7199093373605e80abbc56b180b124d0c6507a94f96edd81be3e64c23b5"
   },
-  "version": "2026.10.26-9"
+  "version": "2026.12.12-4"
 }

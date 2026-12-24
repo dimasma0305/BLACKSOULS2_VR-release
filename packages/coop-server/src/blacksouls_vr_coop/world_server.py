@@ -24,6 +24,9 @@ Settings in world_server.json in the selected working directory (made on the fir
     shareLoot    true: what one player gets from the world - a chest's or another event's gift, a fight's drops and souls -
                  everyone on the server then gets as well (default false: only the one who got it)
     bans        tags of players kept out (a tag is shown in this window as each one comes in)
+Everyone here has a name (one with none is not let in), and no two are here under one name at once - the same by their
+letters and digits, capitals, spaces, - and _ aside (coop_server.py name_key): the one coming second is told so.
+Before any PIN the server says how many are on it and how many may be (the game's server list shows it) - no more.
 --reset puts the world aside (a backup) and starts an empty one; --restore FILE takes a backup back as the world.
 The world is saved a few seconds after each change and backed up every ten minutes (backups/, the last 72 kept).
 
@@ -43,10 +46,14 @@ import shutil
 import sys
 import time
 
-from .server import (frame, read_message, handshake, Closed, clean_name, tag_of, is_loopback, say, Player,
+from .server import (frame, read_message, handshake, Closed, clean_name, name_taken, clear_dead, tag_of, is_loopback, say, Player,
                          lan_addresses, AUTH_WAIT, IDLE, FAILS, FAIL_WINDOW, BAN, MAX_HEADER)
 
 WORLD_VERSION = 2                    # told to every player ('ready' sv); the game's world protocol (2: the rules, the admin)
+SERVER_BUILD = 1                     # which world_server.py this is ('ready' sb, and with the challenge): unlike the
+                                     # protocol above a game of another build comes in all the same - it only says an
+                                     # older server is to be replaced (1: how many are on it told before the PIN, nobody
+                                     # without a name, no two players of one name; a server from before says none)
 RULE_FLAGS = ('pvp', 'bossSpectate', 'bossScale', 'shareLoot')     # the yes / no rules (maxPlayers besides)
 ADMIN_ROUNDS = 200000                                 # PBKDF2-SHA256 rounds of the admin key (the game makes it the same)
 RULE_ON = ('bossSpectate', 'bossScale')               # (those on unless set off)
@@ -56,7 +63,8 @@ MAX_CONNECTIONS = 40
 PER_ADDRESS = 16                     # connections at once from one address (players behind one router)
 # why one could not come in, as the window says it
 REFUSED = {'bad': '접속이 잘못됨', 'pin': 'PIN이 틀림', 'version': 'VR 모드(또는 서버) 버전이 다름', 'banned': '차단된 사람',
-           'full': '인원이 다 참', 'game': '게임 판본(버전·번역)이 다름', 'blocked': 'PIN을 여러 번 틀려 잠시 막힌 주소'}
+           'full': '인원이 다 참', 'game': '게임 판본(버전·번역)이 다름', 'blocked': 'PIN을 여러 번 틀려 잠시 막힌 주소',
+           'name': '같은 이름의 플레이어가 이미 있음', 'noname': '이름이 없음'}
 NO_H_SWITCH = 20                     # Hシーン表示しない: never the world's - each game keeps it on itself
 MAX_ID = 99999
 SELF_KEY = re.compile(r'^\d{1,5},\d{1,5},[ABCD]$')
@@ -392,6 +400,21 @@ class Hub:
         if isinstance(k, str) and self.locks.get(k, (None,))[0] == p.id:
             del self.locks[k]
 
+    def rename(self, player, name):
+        """A player's name changed while it is here (its co-op menu): taken unless it is none (no letter or digit in
+        it - clean_name), or another here goes by it - the player hears which, and the name it has here now; the others
+        hear its name anew."""
+        name = clean_name(name)
+        ok = bool(name) and not name_taken([p for p in self.players.values() if p is not player], name)
+        if ok and name != player.name:
+            say(f'이름 바꿈: {player.name or "?"} -> {name} [{player.tag or "-"}] {player.id}', 'renamed')
+            player.name = name
+            for p in self.players.values():
+                if p is not player:
+                    p.send({'t': 'peer', **player.info(), 'on': True})
+            self.roster_due = True
+        player.send({'t': 'name', 'ok': 1 if ok else 0, 'name': player.name})
+
     def note_fail(self, address, loopback=False):
         if loopback:
             return
@@ -415,17 +438,22 @@ class Hub:
         player = None
         try:
             await asyncio.wait_for(handshake(reader, writer), AUTH_WAIT)
+            nonce = secrets.token_hex(16)
+            # (with the challenge: how many are on this server and how many may be - what a game's server list shows
+            # beside its name before anyone comes in. One that only looks ends there: it sends nothing, so no try at the
+            # PIN is made and nothing is counted against its address)
+            writer.write(frame(1, json.dumps({'t': 'challenge', 'nonce': nonce, 'v': WORLD_VERSION, 'world': 1, 'sb': SERVER_BUILD,
+                                              'n': len(self.players), 'max': self.cfg['maxPlayers']}).encode()))
+            await writer.drain()
+            auth = json.loads(await asyncio.wait_for(read_message(reader, writer), AUTH_WAIT))
             if self.banned.get(address, 0) > time.monotonic():
-                # (shut out for a while - a few wrong PINs from this address: told so; it heard only that the server did
-                # not answer, and so did everyone else behind the same router)
+                # (shut out for a while - a few wrong PINs from this address: told so as it tries to come in, its proof
+                # not looked at; it heard only that the server did not answer, and so did everyone else behind the same
+                # router)
                 say(f'들어오지 못함: ({address}) - {REFUSED["blocked"]}', 'refused: blocked (wrong PINs)')
                 writer.write(frame(1, json.dumps({'t': 'deny', 'why': 'blocked'}).encode()))
                 await writer.drain()
                 return
-            nonce = secrets.token_hex(16)
-            writer.write(frame(1, json.dumps({'t': 'challenge', 'nonce': nonce, 'v': WORLD_VERSION, 'world': 1}).encode()))
-            await writer.drain()
-            auth = json.loads(await asyncio.wait_for(read_message(reader, writer), AUTH_WAIT))
             if not isinstance(auth, dict):
                 return
             proof = auth.get('proof')
@@ -444,8 +472,15 @@ class Hub:
                 why = 'banned'
             elif self.world.seeded and self.world.fp and fp != self.world.fp:
                 why = 'game'
+            elif not name:
+                why = 'noname'           # (nobody is here without a name: who is who is plain to all)
             elif len(self.players) >= self.cfg['maxPlayers']:
                 why = 'full'
+            elif name_taken(self.players.values(), name):
+                # (among those here now - nothing is kept for anyone. Is whoever has it here at all? - coop_server.py
+                # clear_dead; that took a moment: asked again)
+                await clear_dead(self.players, name)
+                why = 'full' if len(self.players) >= self.cfg['maxPlayers'] else 'name' if name_taken(self.players.values(), name) else None
             if why:
                 # (said here too: whoever runs the server sees why one could not come in - it heard only the buzzer)
                 say(f'들어오지 못함: {name or "?"} [{tag or "-"}] ({address}) - {REFUSED.get(why, why)}', f'refused: {why}')
@@ -456,7 +491,7 @@ class Hub:
             player = Player(self, pid, 'world', address, writer, name, tag)
             player.map, player.arr, player.wf, player.wf_warned, player.fp = 0, time.monotonic(), [], False, fp
             player.nonce, player.admin = nonce, False
-            player.send({'t': 'ready', 'id': pid, 'sv': WORLD_VERSION, 'tag': tag, 'max': self.cfg['maxPlayers'], 'rules': self.rules(),
+            player.send({'t': 'ready', 'id': pid, 'sv': WORLD_VERSION, 'sb': SERVER_BUILD, 'tag': tag, 'max': self.cfg['maxPlayers'], 'rules': self.rules(),
                          'as': self.cfg['adminSalt'], 'ar': ADMIN_ROUNDS,
                          'peers': [p.info() for p in self.players.values()], 'roster': self.roster(),
                          'leads': sorted([m, i] for m, i in self.leads.items()),
@@ -467,7 +502,7 @@ class Hub:
             self.roster_due = True
             say(f'접속: {name or "?"} [{tag or "-"}] {pid} ({address}) - 지금 {len(self.players)}명', f'joined: {pid}, {len(self.players)} now')
             while True:
-                text = await read_message(reader, writer, IDLE)
+                text = await read_message(reader, writer, IDLE, player.hears)
                 try:
                     m = json.loads(text)
                 except ValueError:
@@ -507,6 +542,8 @@ class Hub:
                     self.lock(player, m.get('k'))
                 elif kind == 'unlock':
                     self.unlock(player, m.get('k'))
+                elif kind == 'name':
+                    self.rename(player, m.get('name'))
                 else:
                     break
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ConnectionError,

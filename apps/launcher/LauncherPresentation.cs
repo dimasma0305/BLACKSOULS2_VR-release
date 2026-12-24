@@ -233,6 +233,12 @@ namespace BlacksoulsCommunity
             box.ForeColor = Color.FromArgb(36, 29, 34);
         }
 
+        private static void StyleCheck(CheckBox box)
+        {
+            box.AutoSize = true; box.Dock = DockStyle.Fill; box.ForeColor = Ink; box.Margin = new Padding(0, 0, 0, 10);
+            box.FlatStyle = FlatStyle.Flat; box.UseVisualStyleBackColor = false; box.BackColor = Card;
+        }
+
         private static void StyleButton(Button button)
         {
             button.AutoSize = false; button.Dock = DockStyle.Fill; button.MinimumSize = new Size(0, 34);
@@ -264,8 +270,7 @@ namespace BlacksoulsCommunity
             panel.Controls.Add(rtpBrowse, 2, 3);
             var rtpState = Field<Label>("rtpState"); StyleLabel(rtpState, false); rtpState.Margin = new Padding(0, 4, 0, 12);
             panel.Controls.Add(rtpState, 0, 4); panel.SetColumnSpan(rtpState, 3);
-            steamRuntime.AutoSize = true; steamRuntime.Dock = DockStyle.Fill; steamRuntime.ForeColor = Ink; steamRuntime.Margin = new Padding(0, 0, 0, 10);
-            steamRuntime.FlatStyle = FlatStyle.Flat; steamRuntime.UseVisualStyleBackColor = false; steamRuntime.BackColor = Card;
+            StyleCheck(steamRuntime);
             steamRuntime.Paint += delegate(object sender, PaintEventArgs e) {
                 if (!steamRuntime.Enabled)
                 {
@@ -279,8 +284,13 @@ namespace BlacksoulsCommunity
             panel.Controls.Add(steamRuntime, 0, 5); panel.SetColumnSpan(steamRuntime, 3);
             var steam = Field<Button>("steamBtn"); StyleButton(steam); steam.Height = 40;
             panel.Controls.Add(steam, 0, 6); panel.SetColumnSpan(steam, 3);
+            // The engine's own switch for the game-specific fixes, and its rule editor (saves/user_rules.json).
+            var mapRules = Field<CheckBox>("mapRulesBox"); StyleCheck(mapRules); mapRules.Margin = new Padding(0, 4, 0, 10);
+            panel.Controls.Add(mapRules, 0, 7); panel.SetColumnSpan(mapRules, 3);
+            var editor = Field<Button>("editorBtn"); StyleButton(editor); editor.Name = "openRuleEditor"; editor.Height = 40;
+            panel.Controls.Add(editor, 0, 8); panel.SetColumnSpan(editor, 3);
             var xr = Field<Label>("xrLabel"); StyleLabel(xr, false); xr.MaximumSize = Size.Empty; xr.Margin = new Padding(0, 5, 0, 0);
-            panel.Controls.Add(xr, 0, 7); panel.SetColumnSpan(xr, 3);
+            panel.Controls.Add(xr, 0, 9); panel.SetColumnSpan(xr, 3);
             return panel;
         }
 

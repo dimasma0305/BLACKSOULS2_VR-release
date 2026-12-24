@@ -133,7 +133,7 @@ class WorldWireTests(unittest.IsolatedAsyncioTestCase):
         self.socket.close()
         await self.socket.wait_closed()
 
-    async def connect(self, name, map_id=1):
+    async def connect(self, name, map_id=1, expect='ready'):
         reader, writer = await asyncio.open_connection('127.0.0.1', self.port)
         self.writers.append(writer)
         key = base64.b64encode(b'0123456789abcdef').decode()
@@ -146,7 +146,9 @@ class WorldWireTests(unittest.IsolatedAsyncioTestCase):
         writer.write(client_frame({'t': 'auth', 'role': 'world', 'proof': proof, 'wv': world.WORLD_VERSION,
                                    'name': name, 'key': '0123456789abcdef', 'fp': 'a' * 32}))
         ready = await read_frame(reader)
-        self.assertEqual(ready['t'], 'ready')
+        self.assertEqual(ready['t'], expect)
+        if expect != 'ready':
+            return reader, writer, ready
         writer.write(client_frame({'t': 'at', 'm': map_id}))
         return reader, writer, ready
 
@@ -175,5 +177,36 @@ class WorldWireTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_temporarily_blocked_address_gets_explicit_deny_after_valid_handshake(self):
         self.hub.banned['127.0.0.1'] = time.monotonic() + 10
-        _r, _w, response = await self.connect('Blocked')
+        _r, _w, response = await self.connect('Blocked', expect='deny')
         self.assertEqual(response, {'t': 'deny', 'why': 'blocked'})
+
+    async def test_nobody_enters_nameless_or_under_a_name_already_here(self):
+        _a, aw, _ = await self.connect('Alice')
+        for twin in ('alice', 'A l i c e', 'Alice_'):
+            _r, _w, response = await self.connect(twin, expect='deny')
+            self.assertEqual(response, {'t': 'deny', 'why': 'name'})
+        _r, _w, response = await self.connect(' - _ ', expect='deny')
+        self.assertEqual(response, {'t': 'deny', 'why': 'noname'})
+        aw.close()
+        await aw.wait_closed()
+        for _ in range(100):
+            if not self.hub.players:
+                break
+            await asyncio.sleep(0.005)
+        await self.connect('alice')
+
+    async def test_a_player_can_change_name_while_connected_but_not_to_one_in_use(self):
+        a, aw, aid = await self.connect('Alice')
+        await self.connect('Bob')
+
+        async def answer():
+            for _ in range(20):
+                message = await read_frame(a)
+                if message.get('t') == 'name':
+                    return message
+            self.fail('the rename was not answered')
+        aw.write(client_frame({'t': 'name', 'name': 'b o b'}))
+        self.assertEqual(await answer(), {'t': 'name', 'ok': 0, 'name': 'Alice'})
+        aw.write(client_frame({'t': 'name', 'name': 'Carol'}))
+        self.assertEqual(await answer(), {'t': 'name', 'ok': 1, 'name': 'Carol'})
+        self.assertEqual(self.hub.players[aid['id']].name, 'Carol')

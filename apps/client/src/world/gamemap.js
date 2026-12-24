@@ -227,6 +227,8 @@ export class GameMap {
   }
   // tile passability for a character, including region rules
   passableFor(ch, x, y, d) {
+    const set = G.terrain?.setAt(x, y);          // (a stage set lying there: its ground - stageset.js)
+    if (set) return set.passable(x, y, d);
     const g = this.grid;
     const r = g.region(x, y);
     if (ch.isPlayer) {
@@ -235,8 +237,12 @@ export class GameMap {
     } else if (EVENT_PASS_REGIONS.includes(r)) return true;
     return g.passable(x, y, d, this.tilesAt(x, y));
   }
-  // can one stand on this cell (the dark a boss arena opened counts - arena.js)
-  walkable(x, y) { return this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y); }
+  // can one stand on this cell (the dark or a way a boss arena opened counts, what it shut does not - arena.js)
+  walkable(x, y) {
+    const set = G.terrain?.setAt(x, y);          // (a stage set lying there: its floor)
+    if (set) return set.walkable(x, y);
+    return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y)) && !G.arena?.shuts?.(x, y);
+  }
   // used by the free-moving player collision: can the player cross from (x,y) in direction d?
   playerEdgePassable(x, y, d) {
     const dx = d === 4 ? -1 : d === 6 ? 1 : 0, dy = d === 8 ? -1 : d === 2 ? 1 : 0;
@@ -244,9 +250,13 @@ export class GameMap {
     const x2 = this.wrapX(x + dx), y2 = this.wrapY(y + dy);
     const g = this.grid;
     if (!g.valid(x2, y2)) return false;
+    // (a stage set on either side - stageset.js: its own edges on its side; the map's side, a cell one can stand on)
+    const sa = G.terrain?.setAt(x, y), sb = G.terrain?.setAt(x2, y2);
+    if (sa || sb) return (sa ? sa.passable(x, y, d) : G.terrain.standable(x, y)) && (sb ? sb.passable(x2, y2, 10 - d) : G.terrain.standable(x2, y2));
     if (this.blockedCells?.has(x2 + y2 * g.w)) return false;
     if (G.arena?.blocksCell(x2, y2)) return false;      // a way out walled with fog during a boss fight
-    // (the dark opened round a boss fight: open both ways between it and the floor)
+    if (G.arena?.shuts?.(x2, y2)) return false;         // (beyond the ways a boss fight opened: a solid block - arena.js)
+    // (the dark opened round a boss fight, a way it opened: open both ways between it and the floor)
     if ((G.arena?.opens(x2, y2) || G.arena?.opens(x, y)) && this.walkable(x, y) && this.walkable(x2, y2)) return true;
     const r1 = g.region(x, y), r2 = g.region(x2, y2);
     if (PLAYER_BLOCK_REGIONS.includes(r2)) return false;
@@ -285,7 +295,7 @@ export class GameMap {
       if (this.interpreter.running()) return;
       if (this.interpreter.eventId > 0) {
         this.events[this.interpreter.eventId]?.unlock();
-        G.coop?.eventDone?.(this.interpreter.mapId, this.interpreter.eventId);     // (the developer's world: its lock goes)
+        G.coop?.eventDone?.(this.interpreter.mapId, this.interpreter.eventId, this.interpreter);     // (the developer's world: its lock goes)
         this.interpreter.clear();
       }
       if (this.transferring) return;

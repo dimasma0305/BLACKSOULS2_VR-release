@@ -383,6 +383,8 @@ export function exportRmSave(vr, template, ctx) {
   iset(sys, '@version_id', ctx.versionId === 0 ? 1 : 0);
   for (const [k, v] of [['@save_disabled', vs.saveDisabled], ['@menu_disabled', vs.menuDisabled], ['@encounter_disabled', vs.encounterDisabled],
     ['@formation_disabled', vs.formationDisabled]]) if (iget(sys, k) !== undefined && v !== undefined) iset(sys, k, !!v);
+  // (the drifting mist / the film noise left on - atmosphere.js)
+  for (const [k, v] of [['@rich_fog', vs.richFog], ['@r_noise_effect', vs.filmNoise]]) if (iget(sys, k) !== undefined) iset(sys, k, !!v);
   if (vs.saveCount != null) iset(sys, '@save_count', int(vs.saveCount));
   if (vs.battleCount != null) iset(sys, '@battle_count', int(vs.battleCount));
   if (vs.playFrames != null) iset(sys, '@frames_on_save', int(vs.playFrames));

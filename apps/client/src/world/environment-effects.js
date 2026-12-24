@@ -72,7 +72,7 @@ export class EnvironmentEffects {
     this.root = new THREE.Group(); this.root.name = 'Original region effects'; scene.add(this.root);
     this.head = new THREE.Vector3(); this.entries = new Map(); this.pending = new Map();
     this.signatures = new Map(); this.versions = new Map(); this.time = 0; this.map = null; this.disposed = false;
-    this.cues = normalizeEnvironmentState();
+    this.cues = normalizeEnvironmentState(); this.remoteFog = null;
     this.dummy = new THREE.Object3D();
   }
 
@@ -102,10 +102,13 @@ export class EnvironmentEffects {
     return true;
   }
 
+  // (co-op: the mist of the one running this map, in place of this game's own; null: its own)
+  setRemoteFog(on) { if (this.remoteFog === on) return; this.remoteFog = on; this.sync(); }
+
   sync() {
     if (!this.map || this.disposed) return Promise.resolve();
     return Promise.all([
-      this.cues.richFog ? this.ensure('richFog', { name: 'RichFog' }, image => this.buildFog(image)) : this.remove('richFog'),
+      this.remoteFog ?? this.cues.richFog ? this.ensure('richFog', { name: 'RichFog' }, image => this.buildFog(image)) : this.remove('richFog'),
       this.mapFog && !this.mapFog.darkness && this.mapFog.opacity > 0
         ? this.ensure('mapFog', this.mapFog, image => this.buildFog(image, this.mapFog), 'Graphics/Parallaxes') : this.remove('mapFog'),
       this.cues.sunshineType ? this.ensure('sunshine', { name: `Sunshine_${this.cues.sunshineType}`, position: this.cues.sunshinePosition },

@@ -60,10 +60,13 @@ test('passable checkerboard room stays at one level around floor islands', async
   assert.deepEqual(data, beforeData); assert.deepEqual(flags, beforeFlags);
 });
 
-test('same autotile slot on unrelated art retains actual cliff/stair inference', async t => {
+test('same autotile slot on unrelated art follows the general wall-face rules, not the verified floor', async t => {
   await environment(t); const { grid } = room({ sheet: 'Synthetic wall stair artwork' });
   const mesh = await buildMapMesh(grid, { analysisOnly: true });
-  assert.equal(mesh.floorAt(9, 4) - mesh.floorAt(9, 10), 5, 'a source guard must not flatten unverified wall faces');
+  // (wall-side tiles one walks off sideways onto more of them are a floor whatever their sheet - mapmesh.js sideways; the
+  // sheet alone is what the verified kind is told by)
+  assert.equal(isAuthoredFloorAutotile(7952, namesFor('Synthetic wall stair artwork')), false);
+  assert.equal(mesh.floorAt(9, 4) - mesh.floorAt(9, 10), 0);
 });
 
 test('floor-art classification does not open blocked tiles', async t => {

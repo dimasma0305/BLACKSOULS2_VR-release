@@ -81,21 +81,21 @@ function environment(t) {
 test('PC melee awards once after its active window and the final follow-up retains its own normal recovery', t => {
   const e = environment(t);
   e.combat.updatePlayerAttack(0); e.press(false);
-  assert.equal(e.combat.swing.duration, 0.32); assert.equal(e.combat.bonusStatus(), null);
-  e.advance(0.1, { attack: true }); assert.equal(e.hits.length, 1); assert.equal(e.rolls, 0);
-  e.advance(0.13, { attack: true }); assert.equal(e.combat.bonusStatus()?.count, 1); assert.equal(e.rolls, 1);
+  assert.ok(Math.abs(e.combat.swing.duration - 0.4) < 1e-12); assert.equal(e.combat.bonusStatus(), null);
+  e.advance(0.13, { attack: true }); assert.equal(e.hits.length, 1); assert.equal(e.rolls, 0);
+  e.advance(0.16, { attack: true }); assert.equal(e.combat.bonusStatus()?.count, 1); assert.equal(e.rolls, 1);
   const firstStamina = e.combat.stamina;
   e.press(true); e.combat.updatePlayerAttack(0); e.press(false);
   assert.equal(e.combat.swing.action.ticket.bonus, true); assert.equal(e.combat.bonusStatus(), null);
-  assert.ok(Math.abs(firstStamina - e.combat.stamina - 0.1) < 1e-9); assert.equal(e.combat.swing.duration, 0.32);
-  e.advance(0.23, { attack: true }); assert.equal(e.combat.swing, null); assert.equal(e.rolls, 1);
+  assert.ok(Math.abs(firstStamina - e.combat.stamina - 0.1) < 1e-9); assert.ok(Math.abs(e.combat.swing.duration - 0.4) < 1e-12);
+  e.advance(0.29, { attack: true }); assert.equal(e.combat.swing, null); assert.equal(e.rolls, 1);
   const bonusStamina = e.combat.stamina;
   e.press(true); e.combat.updatePlayerAttack(0);
   assert.equal(e.combat.swing, null, 'finishing the follow-up active animation does not finish its trailing recovery');
   assert.equal(e.combat.stamina, bonusStamina);
   e.press(false); e.advance(0.05, { attack: true }); assert.equal(e.combat.swing, null);
   assert.equal(e.combat.stamina, bonusStamina, 'the buffered press cannot pay or bypass the remaining recovery');
-  e.advance(0.05, { attack: true });
+  e.advance(0.07, { attack: true });
   assert.ok(e.combat.swing, 'the upstream input buffer releases that same press after recovery without another edge');
   assert.equal(e.combat.swing.action.ticket.bonus, false);
   assert.ok(Math.abs(bonusStamina - e.combat.stamina - 0.1) < 1e-9);
@@ -258,10 +258,10 @@ test('a long menu or headset pause cannot finish pending burst actions or wait o
 });
 
 test('PC active swing work does not complete while a menu pauses gameplay', t => {
-  const e = environment(t); e.combat.updatePlayerAttack(0); e.press(false); e.advance(0.1, { attack: true });
+  const e = environment(t); e.combat.updatePlayerAttack(0); e.press(false); e.advance(0.13, { attack: true });
   G.ui.menuOpen = true; e.advance(100, { paused: true });
-  assert.equal(e.combat.swing.t, 0.1); assert.equal(e.combat.bonusStatus(), null); assert.equal(e.rolls, 0);
-  G.ui.menuOpen = false; e.advance(0.13, { attack: true }); assert.equal(e.combat.bonusStatus()?.count, 1);
+  assert.equal(e.combat.swing.t, 0.13); assert.equal(e.combat.bonusStatus(), null); assert.equal(e.rolls, 0);
+  G.ui.menuOpen = false; e.advance(0.16, { attack: true }); assert.equal(e.combat.bonusStatus()?.count, 1);
 });
 
 test('dialogue continuity pauses pending actions even when the caller reports an otherwise unpaused frame', t => {
@@ -275,7 +275,7 @@ test('dialogue continuity pauses pending actions even when the caller reports an
 
 test('a target leaving before the melee hit window cannot farm normal-action rolls', t => {
   const e = environment(t); e.combat.updatePlayerAttack(0); e.press(false); e.targets([]);
-  e.advance(0.23, { attack: true });
+  e.advance(0.29, { attack: true });
   assert.equal(e.hits.length, 0); assert.equal(e.rolls, 0); assert.equal(e.combat.bonusStatus(), null);
 });
 

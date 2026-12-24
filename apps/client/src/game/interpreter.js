@@ -3,6 +3,8 @@ import { G, SCENE_REQUESTS } from '../core/globals.js';
 import { BALLOON_TIME } from '../ui/balloons.js';
 import { tr } from '../ui/i18n.js';
 import { $data } from '../data/data.js';
+import * as J from './skilljudge.js';
+import { refOf } from '../network/coopguard.js';
 import { runRuby, evalRuby } from './rubyexpr.js';
 import { commonEventList } from '../entities/character.js';
 import { itemData } from './state.js';
@@ -14,6 +16,9 @@ import { captureSceneMoveSpeed, validSceneMoveSpeed } from './movement-speed.js'
 // (coopworld.js writeSyncs)
 let running = null;
 export const runningInterpreter = () => running;
+// runs begun so far: each run of an event its own number (run) - the map's interpreter goes on to run other events after
+// one, the same object (coop.js bringFightAlong tells the run that began a boss fight by it)
+let runs = 0;
 
 export class Interpreter {
   // kind: what kind of run it is - 'main', the map's own (what a player began, a cutscene, a fight an event began);
@@ -30,7 +35,7 @@ export class Interpreter {
     this.child?.terminate();
     this.movieHandle = null;
     this.killMode = false;
-    this.mapId = 0; this.eventId = 0; this.list = null; this.index = 0;
+    this.mapId = 0; this.eventId = 0; this.list = null; this.index = 0; this.battleBack = '';
     this.waitCount = 0; this.waitMode = ''; this.child = null; this.branch = {};
     this.saveRequest = null;
     this.indent = 0; this.params = null; this.choiceGroup = null; this.choiceGroups = new Map(); this.battle = null;
@@ -38,6 +43,7 @@ export class Interpreter {
     this.battlebacks = undefined;
     this.undo = null;
     this.sceneMoveSpeed = null;
+    this.carried = false;
   }
   // what an event's run changed (switches, variables, self switches: key -> the value before), kept on its root so a
   // fight it starts and that is never finished can be undone with all of it (combat.js undoFightEvent): its scene then
@@ -52,6 +58,7 @@ export class Interpreter {
   setup(list, eventId = 0) {
     this.clear();
     this.executionId = (this.executionId || 0) + 1;
+    this.run = ++runs;
     this.mapId = G.map.mapId;
     this.eventId = eventId;
     this.list = list;
@@ -140,11 +147,14 @@ export class Interpreter {
 
   // ---------------------------------------------------------------- messages
   // killMode (NPC cut down with the sword): messages before the kill choice are skipped and the
-  // "살해한다" option is chosen automatically; everything after it runs normally.
+  // "살해한다" option is chosen automatically; everything after it runs normally. Which option kills: by the event's
+  // number, its page and the command's place in it (BLACK SOULS II's - skilljudge.js), never by the option's words
   killChoice() {
     const msg = { lines: [] };
     this.setupChoices(msg);
-    const i = msg.choices.findIndex(c => /살해|殺害|殺す|殺し|杀害|杀死|\bkill/i.test(c.text));
+    const ev = this.event(), page = ev?.event?.pages ? ev.event.pages.findIndex(p => p.list === this.list) : -1;
+    const at = this.choiceGroup?.indices || [];
+    const i = page < 0 ? -1 : msg.choiceAt.findIndex(([b, k]) => J.killOptions(this.mapId, this.eventId, page, at[b])?.includes(k));
     if (i < 0) { this.killMode = false; return false; }
     msg.onChoice(i);
     this.killMode = false;
@@ -165,7 +175,7 @@ export class Interpreter {
     const [faceName, faceIndex, background, position] = this.params;
     const lines = [], at = this.index;          // (at: where it stands - co-op guests put it up from their own copy, coop.js onSay)
     while (this.nextCode() === 401) { this.index++; lines.push(this.list[this.index].parameters[0]); }
-    const msg = { face: faceName, faceIndex, background, position, lines, choices: null, number: null, at };
+    const msg = { face: faceName, faceIndex, background, position, lines, choices: null, number: null, at, ref: refOf(this, at) };
     switch (this.nextCode()) {
       case 102: this.index++; this.setupChoices(msg); break;
       case 103: this.index++; this.setupNumberInput(msg, this.list[this.index].parameters); break;
@@ -610,6 +620,10 @@ export class Interpreter {
       const speed = c === G.map.playerChar ? captureSceneMoveSpeed(c, this.params[1], root.sceneMoveSpeed) : null;
       if (speed) root.sceneMoveSpeed = speed;
       c.forceMoveRoute(this.params[1], speed);
+      // (the player carried past what stands in its way - a route that lets it through: a boss fight's event taking it on
+      // through doors that shut behind it, 보스 러시. Co-op: the others in that fight come along when the event is done -
+      // coop.js eventDone)
+      if (c === G.map.playerChar && this.params[1].list?.some(mc => mc.code === 37)) (this.root || this).carried = true;
       if (this.params[1].wait) { this.waitMode = 'route'; this.waitChar = c; }
     }
     return true;
@@ -775,7 +789,7 @@ export class Interpreter {
     if (p[0] === 2) troopId = G.combat?.randomEncounterTroop?.() || 0;
     if (!$data.troops[troopId]) { this.branch[this.indent] = 0; return true; }
     this.battle = G.combat.startBattle({
-      troopId, canEscape: p[2], canLose: p[3], event: this.event(), interpreter: this,
+      troopId, canEscape: p[2], canLose: p[3], event: this.event(), interpreter: this, battleBack: (this.root || this).battleBack || '',
     });
     const owner = this.root || this;
     if (validSceneMoveSpeed(owner.sceneMoveSpeed, G.map.playerChar)) this.battle.sceneMoveSpeed = owner.sceneMoveSpeed;

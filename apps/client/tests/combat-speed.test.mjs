@@ -52,10 +52,10 @@ test('extra-action equipment does not passively accelerate player swing animatio
   const { actor, combat } = environment(t);
   actor.equips = [{ kind: 'weapon', id: 1 }, { kind: 'armor', id: 1 }];
   actor.addState(2); assert.equal(combat.bonusStatus(), null, 'traits alone cannot mint a bonus before an action');
-  combat.updatePlayerAttack(0); assert.equal(combat.swing.duration, 0.32);
+  combat.updatePlayerAttack(0); assert.ok(Math.abs(combat.swing.duration - 0.4) < 1e-12);
   assert.equal(actor.agi, 40);
   actor.equips = []; actor.addBuff(6, 3); assert.equal(actor.agi, 50);
-  assert.equal(combat.swing.duration, 0.32, 'AGI remains available to formulas without changing animation cadence');
+  assert.ok(Math.abs(combat.swing.duration - 0.4) < 1e-12, 'a blow already begun keeps its own pace');
 });
 
 test('speed equipment and expiring AGI effects change real damage formulas and enemy windups', t => {
@@ -79,11 +79,11 @@ test('a desktop swing crosses its hit window at low frame rates, pays once and k
   const e = environment(t); e.actor.addState(2); $data.states[2].features.push({ code: 61, value: 1 });
   let npcActions = 0; e.combat.swingAtNpcs = () => npcActions++;
   e.combat.updatePlayerAttack(0); e.press(false);
-  assert.equal(e.combat.swing.duration, 0.32);
+  assert.ok(Math.abs(e.combat.swing.duration - 0.4) < 1e-12);
   assert.equal(e.combat.stamina, 0.9); assert.equal(e.combat.handsBusy(), true);
-  G.time += 0.2; e.combat.updatePlayerAttack(0.2);
+  G.time += 0.25; e.combat.updatePlayerAttack(0.25);
   assert.equal(e.hits.length, 1); assert.equal(npcActions, 1, 'the short active window cannot vanish between frames');
-  G.time += 0.2; e.combat.updatePlayerAttack(0.2);
+  G.time += 0.25; e.combat.updatePlayerAttack(0.25);
   assert.equal(e.combat.swing, null); assert.equal(e.combat.handsBusy(), false);
   assert.equal(e.hits.length, 1); assert.equal(npcActions, 1); assert.equal(e.combat.stamina, 0.9);
 });
@@ -93,10 +93,10 @@ test('the deliberate charge and active swing time remain unchanged by extra-acti
   e.combat.updatePlayerAttack(0.01); assert.equal(e.combat.swing, undefined);
   G.time += 0.65; e.press(false); e.held(false); e.combat.updatePlayerAttack(0);
   assert.ok(Math.abs(e.combat.swing.charge - 0.5) < 1e-12); assert.equal(e.combat.stamina, 0.8);
-  assert.equal(e.combat.swing.duration, 0.32);
-  e.actor.removeState(2); G.time += 0.32; e.combat.updatePlayerAttack(0.32); assert.equal(e.combat.swing, null);
+  assert.ok(Math.abs(e.combat.swing.duration - 0.4) < 1e-12);
+  e.actor.removeState(2); G.time += 0.41; e.combat.updatePlayerAttack(0.41); assert.equal(e.combat.swing, null);
   e.press(true); e.combat.updatePlayerAttack(0);
-  assert.equal(e.combat.swing.duration, 0.32, 'neither a state nor its removal changes the active animation');
+  assert.ok(Math.abs(e.combat.swing.duration - 0.4) < 1e-12, 'neither a state nor its removal changes the active animation');
 });
 
 for (const vr of [false, true]) test(`${vr ? 'VR' : 'PC'} ranged recovery observes cooldown and still requires a fresh attack input`, t => {

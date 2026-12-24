@@ -22,12 +22,20 @@ export const G = {
     weaponWeight: 2,         // VR blade follow-through: 0 off, 1 light, 2 normal, 3 heavy
     fxBrightness: 0.5,       // flashes, glows and animation sprites (0.25 .. 1)
     skillAnims: 'all',       // RPG Maker animation sprites: 'all' | 'skills' (not plain attacks) | 'off'
-    enemyThroughWalls: true, // chasing enemies pass through walls and props instead of getting stuck
-    respawn: 'map',          // defeated field enemies: 'map' (back after leaving the map) | 'slow' | 'original' (10 s)
     battleBgm: 'boss',       // battle music: 'boss' (only fights with their own BGM) | 'all' (every fight, like the original)
-    breakRule: 'original',   // Break: 'original' (the enemy's rate; most open up only while charging / guarding) | 'easy'
     hitFlash: true,          // being hit: the edges of the view flush red
     hitShake: true,          // being hit: the view is knocked a little (it can make some people sick in a headset)
+    // (No settings that change how the game plays - the user, 2026-12-11. Gone, each fixed at one value and whatever a
+    // settings file still says of it ignored: difficulty, held-item size, stageSets; swingLevel (the '강하게' swing),
+    // weaponWeight (as it is), crosshair (shown), enemyThroughWalls (through), respawn (the original's: by the enemy's own event),
+    // breakRule (the original's), hitKnockback (knocked away), restrainStates (no state holds the player))
+    // (bladefx.js: on unless turned off) bladeTrail: the afterimage a cutting blade leaves; wallSparks: sparks where it meets a wall or the ground
+    // wallSound: 0 - no sound at the sprays of sparks off a wall (anything else: bladefx.js WALL_SOUND is heard at every one);
+    // wallVolume: how loud, of that sound's own volume (0.2 .. 1; not set: 0.4)
+    // (the original's screen effects - atmosphere.js: on unless turned off) fxFog: the maps' fog pictures (not the 'darkness'
+    // ones: those shade the original's screen rim only) and the drifting mist; fxWeather: rain, storm, snow; fxNoise: the film noise and the flash of noise.
+    // noiseView: 'follow' - a headset's view goes on following the head while the flash of noise holds the game still
+    // (not set: the picture stands still with it, as the original's screen)
   },
   frame: 0,          // logic frame counter (60 Hz)
   time: 0,           // seconds since start

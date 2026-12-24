@@ -7,8 +7,7 @@ import * as THREE from 'three';
 import { G } from '../core/globals.js';
 
 // the spring back: damped near to still (damping ratio ~0.65 - one small give past rest, then still in about 0.4 s).
-// It was 170 / 7.5 (ratio 0.29: 40 % past rest and a second of wobbling) with a deeper squash that bulged out -
-// the user found people like pudding
+// It was 170 / 7.5 (ratio 0.29: 40 % past rest and a second of wobbling) with a deeper squash that bulged out
 const K = 200, DAMP = 18.5;
 const SQUASH_MIN = 0.86;                // a press squashes to this much of the height at most
 const STRETCH_MAX = 1.16;               // a pull stretches to this much at most

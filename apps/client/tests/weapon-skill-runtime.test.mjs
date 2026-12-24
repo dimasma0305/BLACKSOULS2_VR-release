@@ -2,6 +2,7 @@ import { combatMotion } from './helpers/combat-motion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { fakeDocument } from './helpers/canvas.mjs';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { GameState, BattlerBase } from '../src/game/state.js';
@@ -14,6 +15,7 @@ import { initAssets } from '../src/data/assets.js';
 
 globalThis.location = { search: '?lang=en' };
 globalThis.addEventListener ||= () => {};
+globalThis.document ||= fakeDocument();
 const { CombatSystem } = await import('../src/combat/combat.js');
 const { loadUiAssets } = await import('../src/ui/ui.js');
 const trait = (code, data_id, value = 1) => ({ code, data_id, value });
@@ -23,6 +25,7 @@ const skill = (id, extra = {}) => ({ __class: 'RPG::Skill', id, name: `Art ${id}
   damage: { type: 1, formula: 'a.atk', element_id: 0, variance: 0, critical: false }, effects: [], ...extra });
 
 function environment(t, extra = {}) {
+  const artId = extra.id ?? 101;
   const previous = { ...G }, data = { ...$data };
   t.after(() => { Object.assign(G, previous); Object.assign($data, data); });
   const params = [1000, 200, 80, 30, 100, 30, 30, 30];
@@ -36,13 +39,14 @@ function environment(t, extra = {}) {
     classes: [null, { exp_params: [30, 20, 30, 30], learnings: [], note: '',
       features: [trait(41, 1), trait(51, 1), trait(51, 2), trait(52, 1), trait(22, 0)],
       params: { xsize: 8, ysize: 2, data: new Int16Array([...params, ...params]) } }],
-    weapons: [null, weapon(1, []), weapon(2, [trait(43, 101), trait(23, 4, 0.5)], 120),
-      weapon(3, [trait(43, 101)], 400), weapon(4, [trait(43, 104)])],
+    weapons: [null, weapon(1, []), weapon(2, [trait(43, artId), trait(23, 4, 0.5)], 120),
+      weapon(3, [trait(43, artId)], 400), weapon(4, [trait(43, 104)])],
     armors: [], items: [], skills: [], states: [], animations: [], commonEvents: [],
     system: { currency_unit: 'Souls', sounds: [], skill_types: ['', 'Skills'] },
   });
-  $data.skills[101] = skill(101, extra); $data.skills[102] = skill(102, { mp_cost: 4 });
+  $data.skills[102] = skill(102, { mp_cost: 4 });
   $data.skills[104] = skill(104); $data.skills[105] = skill(105);
+  $data.skills[artId] = skill(artId, extra);
   $data.states[30] = { id: 30, name: 'Synthetic effect', features: [], note: '', restriction: 0,
     auto_removal_timing: 0, min_turns: 1, max_turns: 1 };
   const state = G.state = new GameState(); state.party.actors = [1, 2];
@@ -81,7 +85,7 @@ function environment(t, extra = {}) {
   };
   const snapshot = () => JSON.stringify({ actor: actor.toJSON(), party: state.party.toJSON(), slots: state.quickSlots, cd: combat.skillCD });
   const advance = milliseconds => { const dt = milliseconds / 1000; G.time += dt; combat.updateDelayedActions(dt, false); };
-  return { actor, state, map, combat, root, camera, addTarget, blocked, animations, toasts, gains, snapshot, advance, art: $data.skills[101] };
+  return { actor, state, map, combat, root, camera, addTarget, blocked, animations, toasts, gains, snapshot, advance, art: $data.skills[artId] };
 }
 
 test('owned menu arts use bag weapons and combat offhands without teaching skills or borrowing storage/other actors', t => {
@@ -310,7 +314,7 @@ for (const reason of ['generation', 'map', 'leader', 'state', 'death', 'transfer
 });
 
 test('a borrowed native Break retains its original armed timing and source calculation until the actual hit', t => {
-  const e = environment(t, { name: 'Synthetic Break', effects: [{ code: 21, data_id: 8, value1: 1 }] });
+  const e = environment(t, { id: 105, name: 'Synthetic Break', effects: [{ code: 21, data_id: 8, value1: 1 }] });
   const enemy = e.addTarget();
   assert.equal(e.combat.useSkillFromMenu(e.art), true); assert.equal(enemy.b.hp, 10000);
   assert.equal(e.combat.breakArm.until, G.time + 3); assert.equal(e.combat.breakArmed(), e.art);
@@ -344,7 +348,7 @@ test('co-op PvP sends every delayed hit with borrowed stats and normal serializa
 });
 
 test('borrowed Break expires or disarms without leaving gear or a free attack behind', t => {
-  const e = environment(t, { name: 'Synthetic Break', effects: [{ code: 21, data_id: 8, value1: 1 }] });
+  const e = environment(t, { id: 105, name: 'Synthetic Break', effects: [{ code: 21, data_id: 8, value1: 1 }] });
   const enemy = e.addTarget(), before = e.snapshot();
   assert.equal(e.combat.useSkillFromMenu(e.art), true); G.time += 4;
   assert.equal(e.combat.breakArmed(), null); assert.equal(e.combat.heldSpecs().weapon.item.id, 1);

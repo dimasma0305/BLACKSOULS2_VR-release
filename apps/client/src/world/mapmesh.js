@@ -22,8 +22,11 @@ import { isBridgeDeckTile } from './bridges.js';
 import { isAuthoredFloorAutotile } from './floor-autotiles.js';
 import { completePassagePockets, gradePassageChains } from './passage-grades.js';
 import { billboardGeometryChunks, ordinaryGeometryChunks } from './map-geometry.js';
+import { worldFx } from './worldfx.js';
 
 export const T = 1.5; // meters per tile
+// (a stage set laid over the map takes the map's part of its circle - worldfx.js)
+const ofMap = mat => worldFx(mat, 'map');
 
 // ---------------------------------------------------------------------------
 // Map grid: tile data + passability (VX Ace rules)
@@ -222,6 +225,8 @@ export function makeBillboardMaterial(params) {
         vec2 bbDir = uViewer.xz - (modelMatrix * vec4(center, 1.0)).xz;   // (where the map stands: a looping map moves it)
         float bbLen = length(bbDir);
         bbDir = bbLen > 0.0001 ? bbDir / bbLen : vec2(0.0, 1.0);
+        // (told in the map's own axes: a map laid turned - a stage set, stageset.js - still shows its pictures to the viewer)
+        bbDir = normalize((vec3(bbDir.x, 0.0, bbDir.y) * mat3(modelMatrix)).xz);
         vec3 objectNormal = vec3(bbDir.x, 0.0, bbDir.y);`)
       .replace('#include <begin_vertex>', `
         vec3 bbRight = vec3(bbDir.y, 0.0, -bbDir.x);
@@ -555,12 +560,29 @@ export async function buildMapMesh(grid, opts = {}) {
     }
     return 0;
   };
+  // a floor drawn with wall-side tiles the map lets one walk on (무한음식 ２●'s shop: checkered, all of it): a cell of it only
+  // a thing drawn over it stops one on - a candy lying there - is that floor with the thing on it, not a pillar of the floor's
+  // checks with the candy on its top. (its own tile passable every way, the thing drawn - not a clear tile that only stops one -
+  // and two or more cells round it walked on of such tiles - got to: a wall's face the map lets one through, out of reach, with
+  // a barred window drawn on it, is a wall - 정신병원 ３; a thing by itself: no cell beside it stopped by more of a drawing -
+  // 퀸・랜드's dark doorway, three cells wide, stays whole)
+  const sideFloor = (x, y, wt) => {
+    if (!isWallSide(wt) || (grid.flag(wt) & (F.ALL | F.STAR)) || objType[idx(x, y)] !== 2 || !(tileAvg(grid.tile(x, y, 2)).cover > 0)) return false;
+    let n = 0;
+    for (const [dx, dy] of N4) {
+      const nx = x + dx, ny = y + dy;
+      if (!valid(nx, ny)) continue;
+      if (!grid.anyPassable(nx, ny) && objType[idx(nx, ny)] === 2) return false;      // (a piece of something bigger drawn there)
+      if (grid.anyPassable(nx, ny) && !offLimits(idx(nx, ny)) && (isWallSide(grid.tile(nx, ny, 0)) || isWallSide(grid.tile(nx, ny, 1)))) n++;
+    }
+    return n >= 2;
+  };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
     const t0 = grid.tile(x, y, 0), t1 = grid.tile(x, y, 1), t2 = grid.tile(x, y, 2);
     if (!isVisible(t0) && !isVisible(t1) && !isVisible(t2)) { empty[i] = 1; continue; }
     const wt = isWallType(t1) ? t1 : isWallType(t0) ? t0 : doorTop.has(i) ? wallBeside(x, y) : 0;
-    if (wt && !wallFloor[i] && (!grid.anyPassable(x, y) || offLimits(i) || doorTop.has(i))) {
+    if (wt && !wallFloor[i] && (!grid.anyPassable(x, y) || offLimits(i) || doorTop.has(i)) && !(!grid.anyPassable(x, y) && sideFloor(x, y, wt))) {
       if (grid.anyPassable(x, y)) raisedTop[i] = 1;
       solid[i] = SOLID_WALL;
       const k = autotileKind(wt);
@@ -973,6 +995,22 @@ export async function buildMapMesh(grid, opts = {}) {
     return grid.passable(x, y, d) && grid.passable(nx, ny, 10 - d);
   };
   const levelCell = i => !solid[i] && !empty[i] && !sideCell[i] && !pit[i] && !stairCell[i];
+  // (a walkable cell of the column x, rows y0..y1, opens sideways onto a walkable wall-side cell whose run down its own column
+  // is not the same rows - not the next column of the same stairs)
+  const sideRun = (x, y) => { let a = y, b = y; while (valid(x, a - 1) && sideCell[idx(x, a - 1)]) a--; while (valid(x, b + 1) && sideCell[idx(x, b + 1)]) b++; return [a, b]; };
+  const sideways = (x, y0, y1) => {
+    for (let y = y0; y <= y1; y++) {
+      if (solid[idx(x, y)] || pit[idx(x, y)] || !grid.anyPassable(x, y)) continue;
+      for (const [dx, d] of [[-1, 4], [1, 6]]) {
+        const nx = x + dx;
+        if (!valid(nx, y) || !sideCell[idx(nx, y)] || solid[idx(nx, y)] || pit[idx(nx, y)]) continue;
+        if (!grid.passable(x, y, d) || !grid.passable(nx, y, 10 - d)) continue;
+        const [a, b] = sideRun(nx, y);
+        if (a !== y0 || b !== y1) return true;
+      }
+    }
+    return false;
+  };
   const BIG_AREA = 30;
   const bands = [];
   for (let x = 0; x < w; x++) {
@@ -1008,6 +1046,10 @@ export async function buildMapMesh(grid, opts = {}) {
       for (let yy = ys; yy <= y1 && !stairs; yy++) if (!solid[idx(x, yy)] && !pit[idx(x, yy)] && grid.anyPassable(x, yy)) stairs = true;
       // the gap under a jump is not a way down: the face is a cliff, its top row the edge jumped from
       if (gapRows) stairs = fall = false;
+      // wall-side tiles one walks off sideways onto more of them, a run of another length beside (passable both ways): a floor
+      // drawn with wall tiles, not a cliff with stairs on it - nobody walks along a cliff's face (무한음식 ２●: its shop's checkered
+      // floor, wall tiles all of it, the strip between the carpet and a display case had gone 7.5 m down as a cliff's stairs)
+      if (stairs && !fall && sideways(x, y0, y1)) continue;
       bands.push({ x, y0: ys, y1, k: y1 - ys + 1, uI, lI, lowFloor, fall, stairs, rim });
     }
   }
@@ -1168,6 +1210,7 @@ export async function buildMapMesh(grid, opts = {}) {
       if (complete) { climbBands.add(b); climbPairs.add(pairOf(A, B)); }
     }
     const edges = new Map(); // "A>B" -> ks (A above B)
+    const proved = new Set();
     for (const b of bands) {
       if (!b.lowFloor) continue;
       const A = comp[b.uI], B = comp[b.lI];
@@ -1179,6 +1222,19 @@ export async function buildMapMesh(grid, opts = {}) {
       const key = A + '>' + B;
       if (!edges.has(key)) edges.set(key, []);
       edges.get(key).push(b.k);
+      if (b.stairs || b.fall) proved.add(key);
+    }
+    // two places each said to stand above the other (혼돈 던전 51's fort: its front, three rows of wall with the ladder up it, says
+    // its top stands 3 above the yard; the strip of wall along its back, the yard beyond, says the yard is 1 above the top - and
+    // the top had gone under the yard): the side stairs or a fall's lip prove wins, else the side more of the faces say - as
+    // many either way, neither (혼돈 던전 11's wooden stairs through the log wall: a row of wall above the step between their
+    // flights and one below it, the step had sunk a tile between the two floors at one level)
+    for (const key of [...edges.keys()]) {
+      const rev = key.split('>').reverse().join('>');
+      if (!edges.has(key) || !edges.has(rev)) continue;
+      const p1 = proved.has(key), p2 = proved.has(rev), n1 = edges.get(key).length, n2 = edges.get(rev).length;
+      if (p1 === p2 && n1 === n2) { edges.delete(key); edges.delete(rev); continue; }
+      edges.delete(p1 !== p2 ? (p1 ? rev : key) : n1 > n2 ? rev : key);
     }
     const adj = compCells.map(() => []);
     for (const [key, ks] of edges) {
@@ -1326,13 +1382,23 @@ export async function buildMapMesh(grid, opts = {}) {
       floorE[i] = (surfNArr[i] + surfSArr[i]) / 2;
     }
   }
-  // remaining walkable wall-side cells (stairs on a wall that is not a cliff) sit at their neighbours' level
-  for (let i = 0; i < w * h; i++) {
-    if (!sideCell[i] || slope[i] || solid[i] || empty[i] || pit[i]) continue;
-    const x = i % w, y = (i / w) | 0;
-    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      if (valid(x + dx, y + dy) && levelCell(idx(x + dx, y + dy))) { floorE[i] = floorE[idx(x + dx, y + dy)]; break; }
+  // remaining walkable wall-side cells (stairs on a wall that is not a cliff) sit at their neighbours' level - and one with only
+  // such cells beside it at theirs, in turn (옥스・워드 대학교 ５: two cells of rock by its lift's top that the drawing over them lets
+  // one across - the far one had stayed at the bottom, a hole 100 m deep beside the top)
+  const sideSet = new Uint8Array(w * h);
+  for (let pass = 0; pass < 64; pass++) {
+    const now = [];
+    for (let i = 0; i < w * h; i++) {
+      if (sideSet[i] || !sideCell[i] || slope[i] || solid[i] || empty[i] || pit[i]) continue;
+      const x = i % w, y = (i / w) | 0;
+      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        if (!valid(x + dx, y + dy)) continue;
+        const k = idx(x + dx, y + dy);
+        if (pass === 0 ? levelCell(k) : sideSet[k] === 1) { now.push([i, floorE[k]]); break; }
+      }
     }
+    if (!now.length) break;
+    for (const [i, e] of now) { floorE[i] = e; sideSet[i] = 1; }
   }
   for (let i = 0; i < w * h; i++) if (!slope[i]) { surfNArr[i] = floorE[i]; surfSArr[i] = floorE[i]; }
   if (opts.terraces) {
@@ -1474,6 +1540,7 @@ export async function buildMapMesh(grid, opts = {}) {
       }
     }
     const flat = i => walk(i) && runLen[i] >= 3 && !stairAt(i);
+    const narrow = i => walk(i) && (runLen[i] < 3 || stairAt(i));
     const node = new Int32Array(w * h).fill(-1);
     const nodeSize = [], nodeRows = [];
     for (let s0 = 0; s0 < w * h; s0++) {
@@ -1769,6 +1836,30 @@ export async function buildMapMesh(grid, opts = {}) {
           surfSArr[j] += a + (b - a) * (k + 1) / L;
           floorE[j] = (surfNArr[j] + surfSArr[j]) / 2;
           if (Math.abs(surfNArr[j] - surfSArr[j]) > 0.01) slope[j] = 1;
+        }
+      }
+      // a narrow cell no run up or down the screen ties to an area - stepped onto sideways off one that moved, the end of a
+      // ledge - moves as that one did, in turn (옥스・워드 대학교 ５: of two rock cells by its lift's top the drawing lets one across,
+      // the far one had stayed where the lift starts - a hole 100 m deep beside the top)
+      {
+        const placed = new Uint8Array(w * h);
+        for (let i = 0; i < w * h; i++) if (node[i] >= 0 ? delta.has(node[i]) : floorE[i] !== floorE0[i]) placed[i] = 1;
+        for (const r of runs) {
+          if ((r.top >= 0 && delta.has(r.top)) || (r.bot >= 0 && delta.has(r.bot))) for (let y = r.y0; y <= r.y1; y++) placed[idx(r.x, y)] = 1;
+        }
+        for (let pass = 0; pass < 64; pass++) {
+          const now = [];
+          for (let i = 0; i < w * h; i++) {
+            if (placed[i] || !narrow(i)) continue;
+            const x = i % w, y = (i / w) | 0;
+            for (const [dx, dy, d] of STEPS) {
+              if (!link(x, y, dx, dy, d)) continue;
+              const j = idx(x + dx, y + dy);
+              if (placed[j] === 1) { now.push([i, floorE[j] - floorE0[j]]); break; }
+            }
+          }
+          if (!now.length) break;
+          for (const [i, d] of now) { floorE[i] += d; surfNArr[i] += d; surfSArr[i] += d; placed[i] = 1; }
         }
       }
       // Upstream source-marked flights share one gradient across their width.
@@ -2642,7 +2733,6 @@ export async function buildMapMesh(grid, opts = {}) {
     invisibleCells.push(i);
   }
 
-  // (developer checks: what the cells became, without building any geometry)
   if (opts.analysisOnly) {
     return {
       isSolid, floorAt, eventPieces: new Map([...pieceAt.values()].map(p => [p.id, p.tile])),
@@ -2661,7 +2751,6 @@ export async function buildMapMesh(grid, opts = {}) {
       dispose() {},
     };
   }
-
   // ---- geometry -------------------------------------------------------------------------
   const bufs = {
     static: new GeoBuf(), anim: new GeoBuf(),
@@ -3347,14 +3436,14 @@ export async function buildMapMesh(grid, opts = {}) {
     mat.customProgramCacheKey = () => 'map-backshaded';
     return mat;
   };
-  const matStatic = backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: staticTex }));
-  const matAnim = backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: animTex }));
-  const matBbStatic = makeBillboardMaterial({ ...matOpts, map: staticTex, side: THREE.DoubleSide });
-  const matBbAnim = makeBillboardMaterial({ ...matOpts, map: animTex, side: THREE.DoubleSide });
+  const matStatic = ofMap(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: staticTex })));
+  const matAnim = ofMap(backShaded(new THREE.MeshLambertMaterial({ ...matOpts, map: animTex })));
+  const matBbStatic = ofMap(makeBillboardMaterial({ ...matOpts, map: staticTex, side: THREE.DoubleSide }));
+  const matBbAnim = ofMap(makeBillboardMaterial({ ...matOpts, map: animTex, side: THREE.DoubleSide }));
   // the boxes of upright pictures: a side shows only from outside, so through a clear part of the near
   // side you see what is behind the box, not its far sides
-  const matObj = new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: staticTex });
-  const matObjAnim = new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: animTex });
+  const matObj = ofMap(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: staticTex }));
+  const matObjAnim = ofMap(new THREE.MeshLambertMaterial({ ...matOpts, side: THREE.FrontSide, map: animTex }));
   const meshes = [
     [bufs.static, matStatic], [bufs.anim, matAnim], [bufs.bbStatic, matBbStatic], [bufs.bbAnim, matBbAnim],
     [bufs.obj, matObj], [bufs.objAnim, matObjAnim],
@@ -3389,7 +3478,7 @@ export async function buildMapMesh(grid, opts = {}) {
     for (const g of geos) g.dispose();
     for (const g of byTile.values()) g?.dispose();
     if (merged) {
-      const mesh = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true }));
+      const mesh = new THREE.Mesh(merged, ofMap(new THREE.MeshLambertMaterial({ vertexColors: true })));
       mesh.matrixAutoUpdate = false;
       mesh.name = 'standing-pictures';
       group.add(mesh);
@@ -3423,17 +3512,19 @@ export async function buildMapMesh(grid, opts = {}) {
         const rx = (w * TS) / img.width, ry = (h * TS) / img.height;
         tex.repeat.set(rx, ry);
         tex.offset.set(0, Math.ceil(ry) - ry);          // (the drawing's top-left corner at the map's)
-        parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), new THREE.MeshLambertMaterial({ map: tex }));
+        parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), ofMap(new THREE.MeshLambertMaterial({ map: tex })));
         parallaxFloor.position.set(mw / 2, -0.02, mh / 2);
       } else {
         tex.wrapS = tex.wrapT = backdrop ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
         const grow = parKind === 'sky' || backdrop ? 3 : 1;   // sky far below / the sea seen from a height: reach past the map edges
         tex.repeat.set((w * TS) * grow / img.width, (h * TS) * grow / img.height);
-        const mat = new THREE.MeshLambertMaterial({ map: tex });
+        const mat = ofMap(new THREE.MeshLambertMaterial({ map: tex }));
         if (parKind === 'water') mat.color.setRGB(0.75, 0.8, 0.85);
         parallaxFloor = new THREE.Mesh(new THREE.PlaneGeometry(mw * grow, mh * grow), mat);
         parallaxFloor.position.set(mw / 2, openVoid ? OPEN_LEVEL * T : -0.03, mh / 2);
         parallaxFloor.userData.scroll = [grid.map.parallax_sx || 0, grid.map.parallax_sy || 0];
+        // (told apart, for a stage set that goes round - stageset.js show: its picture goes on from copy to copy)
+        parallaxFloor.userData.floorPicture = true;
       }
       parallaxFloor.rotation.x = -Math.PI / 2;
       group.add(parallaxFloor);
@@ -3452,6 +3543,8 @@ export async function buildMapMesh(grid, opts = {}) {
       return surfNArr[i] + (surfSArr[i] - surfNArr[i]) * v;
     }
     if (isFloorIdx(i)) return floorE[i];
+    // a ledge (maphints lips): its top - one is walked over where a boss fight opens the way over it (arena.js openWays)
+    if (!Number.isNaN(lipH[i]) && solid[i] === SOLID_LOW) return solidTop[i];
     // inside a solid (should not happen): use the highest neighbouring floor
     let best2 = 0, found = false;
     for (const [dx, dy] of N4) if (isFloor(x + dx, y + dy)) { const e = floorE[idx(x + dx, y + dy)]; if (!found || e > best2) { best2 = e; found = true; } }
@@ -3641,8 +3734,10 @@ export async function buildMapMesh(grid, opts = {}) {
   };
 }
 
-// 2D top-down render (debug / minimap)
-export async function render2D(grid, scale = 1) {
+// 2D top-down render (debug / minimap). part: all of it - or what the original's screen draws under its characters
+// ('under') and over them ('over': the tiles flagged ☆ - RGSS3's Tilemap draws those at z 200, the others at z 0; a map
+// with none: null), for the characters to be drawn between (minimap.js)
+export async function render2D(grid, scale = 1, part = null) {
   const images = await loadTilesetImages(grid.tileset);
   const drawer = new TileDrawer(images, grid.flags);
   const c = document.createElement('canvas');
@@ -3650,11 +3745,20 @@ export async function render2D(grid, scale = 1) {
   const ctx = c.getContext('2d');
   ctx.imageSmoothingEnabled = false;
   ctx.scale(scale, scale);
+  const over = part === 'over';
+  let drawn = 0;
+  const tile = (x, y, z, px, py) => {
+    const id = grid.tile(x, y, z);
+    if (!id || (part && !!(grid.flag(id) & F.STAR) !== over)) return;
+    drawer.draw(ctx, id, px, py);
+    drawn++;
+  };
   for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
-    drawer.draw(ctx, grid.tile(x, y, 0), x * TS, y * TS);
-    drawer.draw(ctx, grid.tile(x, y, 1), x * TS, y * TS);
-    drawer.drawShadow(ctx, grid.shadow(x, y), x * TS, y * TS);
-    drawer.draw(ctx, grid.tile(x, y, 2), x * TS, y * TS);
+    const px = x * TS, py = y * TS;
+    tile(x, y, 0, px, py);
+    tile(x, y, 1, px, py);
+    if (!over) drawer.drawShadow(ctx, grid.shadow(x, y), px, py);
+    tile(x, y, 2, px, py);
   }
-  return c;
+  return over && !drawn ? null : c;
 }

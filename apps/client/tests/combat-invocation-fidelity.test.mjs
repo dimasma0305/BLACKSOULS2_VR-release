@@ -2,6 +2,8 @@ import { combatMotion } from './helpers/combat-motion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { canvasContext } from './helpers/canvas.mjs';
+import { reflectionsLandAtOnce } from './helpers/reflection.mjs';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { GameState, BattlerBase, stateInstance } from '../src/game/state.js';
@@ -26,7 +28,7 @@ function environment(t) {
     if (doc) Object.defineProperty(globalThis, 'document', doc); else delete globalThis.document;
   });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({
-    width: 128, height: 18, getContext: () => ({ clearRect() {}, fillRect() {} }),
+    width: 128, height: 18, getContext: () => canvasContext(),
   }) } });
   t.mock.method(Math, 'random', () => 0.5);
   const params = [10000, 1000, 100, 100, 100, 100, 100, 100];
@@ -74,6 +76,7 @@ function environment(t) {
     liftInfo: () => ({ states: new Set() }), isBlocking: () => false,
     startCounter: (_enemy, skill) => { counters.push({ id: skill?.id, enemyHP: b.hp }); return true; },
   });
+  reflectionsLandAtOnce(combat);
   combat.allies = new AllySystem(combat);
   combat.pickTargets = () => [enemy];
   return { state, actor, companion, combat, enemy, b, battle, counters,

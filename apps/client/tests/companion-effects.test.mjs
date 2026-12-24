@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { canvasContext } from './helpers/canvas.mjs';
+import { reflectionsLandAtOnce } from './helpers/reflection.mjs';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { BattlerBase } from '../src/game/state.js';
@@ -26,7 +28,7 @@ async function environment(t) {
     if (document) Object.defineProperty(globalThis, 'document', document); else delete globalThis.document;
   });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({
-    width: 128, height: 18, getContext: () => ({ clearRect() {}, fillRect() {} }),
+    width: 128, height: 18, getContext: () => canvasContext(),
   }) } });
   $data.actors = [null, { id: 1 }, { id: 2 }]; $data.system = { opt_followers: true, sounds: [] }; $data.skills = [null, skill()];
   $data.states = [null, { id: 1, restriction: 4, features: [] }, { id: 2, features: [], min_turns: 2, max_turns: 2, auto_removal_timing: 2 },
@@ -45,6 +47,7 @@ async function environment(t) {
     audio: { playSystemSe: id => sounds.push(id) },
   });
   t.mock.method(Math, 'random', () => 0.5);
+  reflectionsLandAtOnce(combat);
   const allies = combat.allies = new AllySystem(combat); allies.update(0, true);
   const unit = allies.list[0]; await unit.ready; t.after(() => allies.reset());
   const enemy = { alive: true, hidden: false, b: new Battler(3), h: 1.6, fx: 10, fy: 8, battle: {},

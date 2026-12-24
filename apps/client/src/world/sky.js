@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { G } from '../core/globals.js';
 import { loadImage } from '../data/assets.js';
 import { skyPicture, skyAllOver } from './maphints.js';
+import { worldFx } from './worldfx.js';
 
 const R = 200;                              // m: its corners stay inside the camera's far plane
 const REACH = Math.tan(40 * Math.PI / 180); // the band reaches about 40° up and down from eye level
@@ -96,6 +97,7 @@ export class Sky {
     this.fallback = { background: FOG, fogColor: FOG, fallbackSky: '' };
     this.horizon = null;
     this.isFallback = false;
+    this.turn = 0;          // quarter turns it stands turned by, clockwise from above (a stage set laid turned: stageset.js)
   }
   // the picture this map shows round its sky ('' none)
   wanted(map) {
@@ -159,12 +161,13 @@ export class Sky {
     const bandH = 2 * Math.PI * R / n * H / W;
     const bandGeo = new THREE.CylinderGeometry(R, R, bandH, 160, 1, true);
     bandGeo.scale(-1, 1, 1);                   // seen from inside, the right way round
-    const band = new THREE.Mesh(bandGeo, new THREE.MeshBasicMaterial({ map: tex, fog: false, depthWrite: false }));
+    // (the sky takes the original's fog picture and mist as the map does, as far off as can be - worldFx)
+    const band = new THREE.Mesh(bandGeo, worldFx(new THREE.MeshBasicMaterial({ map: tex, fog: false, depthWrite: false })));
     const fillGeo = new THREE.SphereGeometry(R * 1.04, 48, 24);
     const cols = [], pos = fillGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) { const c = pos.getY(i) > 0 ? top : bottom; cols.push(c.r, c.g, c.b); }
     fillGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    const fill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+    const fill = new THREE.Mesh(fillGeo, worldFx(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
     fill.renderOrder = -10; band.renderOrder = -9;
     const cap = this.horizonCap(name, cv, bandH, n);
     for (const m of [fill, band, cap].filter(Boolean)) m.frustumCulled = false;
@@ -224,7 +227,7 @@ export class Sky {
     const tileU = 2 * Math.PI / n, tileV = Math.max(tileU * H / W, seamV ? 0 : NEED);
     tex.wrapT = seamV ? THREE.RepeatWrapping : THREE.MirroredRepeatWrapping;
     tex.repeat.set(1, 1);
-    const mat = alpha => new THREE.MeshBasicMaterial({ map: tex, fog: false, depthWrite: false, vertexColors: alpha, transparent: alpha });
+    const mat = alpha => worldFx(new THREE.MeshBasicMaterial({ map: tex, fog: false, depthWrite: false, vertexColors: alpha, transparent: alpha }));
     // round the horizon
     const bandGeo = new THREE.SphereGeometry(R, 128, 48, 0, 2 * Math.PI, Math.PI / 2 - E1, 2 * E1);
     bandGeo.scale(-1, 1, 1);
@@ -250,7 +253,7 @@ export class Sky {
     };
     const top = cap(true), bottom = cap(false);
     const all = color(avg(0, 0, W, H));
-    const fill = new THREE.Mesh(new THREE.SphereGeometry(R * 1.04, 32, 16), new THREE.MeshBasicMaterial({ color: all, side: THREE.BackSide, fog: false, depthWrite: false }));
+    const fill = new THREE.Mesh(new THREE.SphereGeometry(R * 1.04, 32, 16), worldFx(new THREE.MeshBasicMaterial({ color: all, side: THREE.BackSide, fog: false, depthWrite: false })));
     fill.renderOrder = -10; band.renderOrder = -9; top.renderOrder = bottom.renderOrder = -8;
     for (const m of [fill, band, top, bottom]) m.frustumCulled = false;
     this.group = new THREE.Group();
@@ -287,5 +290,6 @@ export class Sky {
     if (!this.group) return;
     const h = G.player?.headWorld ? G.player.headWorld(this.group.position) : null;
     if (h) this.group.position.y += this.offset;
+    this.group.rotation.y = this.turn ? -this.turn * Math.PI / 2 : 0;
   }
 }

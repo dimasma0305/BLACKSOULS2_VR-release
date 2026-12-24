@@ -21,7 +21,8 @@ import { Input } from './input.js';
 import { UI, loadUiAssets, FONT } from '../ui/ui.js';
 import { AudioManager } from '../ui/audio.js';
 import { ScreenFx } from '../ui/screen.js';
-import { CombatSystem } from '../combat/combat.js';
+import { ScreenNoise } from '../ui/screen-noise.js';
+import { CombatSystem, holdsPlace } from '../combat/combat.js';
 import { BossArena } from '../combat/arena.js';
 import { Theater } from '../ui/theater.js';
 import { MoviePlayer } from '../ui/movie-player.js';
@@ -46,13 +47,15 @@ import { Spectator } from '../vr/spectator.js';
 import { ViewMode } from '../vr/viewmode.js';
 import { PictureLayer } from '../ui/pictures.js';
 import { Hands } from '../vr/hands.js';
-import { loadUserHints, MAP_HINTS } from '../world/maphints.js';
+import { loadUserHints, hintsOf } from '../world/maphints.js';
 import { adjustStore, replaceAdjustStore, onAdjustChange } from '../combat/weapons.js';
 import { Coop } from '../network/coop.js';
 import { SteamAchievements } from '../game/steam-achievements.js';
 import { CoopChat } from '../network/coopchat.js';
 import { VoiceChat } from '../network/coopvoice.js';
 import { LiftRide } from '../world/lift.js';
+import { USER_RULES_CHANNEL, userRules } from '../game/userrules.js';
+import { applyItemRules } from '../game/itemrules.js';
 
 const statusEl = document.getElementById('status');
 const setStatus = t => { if (statusEl) statusEl.textContent = t; };
@@ -68,12 +71,16 @@ renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
 document.getElementById('app').appendChild(renderer.domElement);
 
+// how far the view reaches: the camera's far plane. The distance fog lies only at its end (since 2026-11-11:
+// the close fog before - 9-36 m indoors, 16-70 m outdoors - felt stuffy): a map clear all through, and what lies further
+// off fades into the sky's colour (sky.js) instead of being cut off where the camera stops
+const VIEW_FAR = 300, FOG_FROM = 200;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x030305);
-scene.fog = new THREE.Fog(0x030305, 10, 38);
+scene.fog = new THREE.Fog(0x030305, FOG_FROM, VIEW_FAR);
 const rig = new THREE.Group();
 scene.add(rig);
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.08, 300);
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.08, VIEW_FAR);
 camera.position.set(0, G.settings.eyeHeight, 0);
 rig.add(camera);
 const atmosphere = new MapAtmosphere(scene);
@@ -136,6 +143,7 @@ G.input = new Input(renderer, renderer.domElement);
 G.input.setupXR(scene, rig);
 G.audio = new AudioManager();
 G.screen = new ScreenFx(camera);
+G.noise = new ScreenNoise(scene);        // (the original's film noise and its flash - screen-noise.js)
 G.ui = new UI(scene, camera, rig);
 G.movies = new MoviePlayer(scene, camera, { isAway: () => G.vr && (G.xrAway || viewMode.awaitingPose) });
 const moviePresentation = new MoviePresentation();
@@ -253,22 +261,25 @@ async function presentMap(seeds = [], rebuild = false, open = null) {
   view.mesh = mesh;
   view.mapId = G.map.mapId;
   scene.add(mesh.group);
-  // a looping map: copies of it all round (they share its geometry), kept around the player (updateLoopView)
+  // a looping map: copies of it all round (they share its geometry), kept around the player (updateLoopView) - as many
+  // rings of them as reach the end of the view (the fog's far end), so the world never ends in sight
   view.loop = null;
   if (G.map.loopX || G.map.loopY) {
-    const copies = [];
-    for (const i of G.map.loopX ? [-1, 0, 1] : [0]) {
-      for (const j of G.map.loopY ? [-1, 0, 1] : [0]) {
+    const copies = [], W = grid.w * T, H = grid.h * T;
+    const ring = size => { const k = Math.max(1, Math.ceil(scene.fog.far / size)); return Array.from({ length: 2 * k + 1 }, (_, n) => n - k); };
+    for (const i of G.map.loopX ? ring(W) : [0]) {
+      for (const j of G.map.loopY ? ring(H) : [0]) {
         if (!i && !j) continue;
         const obj = mesh.group.clone();
         scene.add(obj);
         copies.push({ obj, i, j });
       }
     }
-    view.loop = { copies, w: grid.w * T, h: grid.h * T };
+    view.loop = { copies, w: W, h: H };
   }
-  G.floorAt = (fx, fy) => mesh.floorAt(G.map.wrapFX(fx), G.map.wrapFY(fy)) * T;
-  G.solidTopAt = (x, y) => mesh.solidTopAt(G.map.wrapX(x), G.map.wrapY(y));
+  // (a cell a stage set lies on - stageset.js: that set's ground)
+  G.floorAt = (fx, fy) => { const s = G.terrain?.setAt(Math.round(fx), Math.round(fy)); return s ? s.floorAt(fx, fy) : mesh.floorAt(G.map.wrapFX(fx), G.map.wrapFY(fy)) * T; };
+  G.solidTopAt = (x, y) => { const s = G.terrain?.setAt(x, y); return s ? s.solidTopAt(x, y) : mesh.solidTopAt(G.map.wrapX(x), G.map.wrapY(y)); };
   markers.build(ana.exits);
   view.exitRevision = exitRevision;
   // events
@@ -312,13 +323,23 @@ function refreshExitMarkers(force = false) {
 
 // the view again with the dark round a boss fight opened up (or closed again: null) - arena.js
 G.rebuildMapView = open => presentMap(view.seeds || [], true, open).catch(e => console.error('map rebuild failed', e));
-// the map editor saved its rules (mapedit.html, open in this browser): the map the player is on is built again with them at
-// once - not only when it is next entered
+// the player's own rules read again (the rule editor - userrules.js): the map's (put in by maphints.js), and the companions out
+// and the enemies here made as they now say
+async function readUserRules() {
+  const all = await loadUserHints();
+  if (!all) return null;
+  applyItemRules(all);                      // (its equipment and skills: over the game's own - itemrules.js)
+  G.combat?.allies?.relook();
+  for (const e of G.combat?.enemies || []) if (e.b?.enemyId) e.stationary = holdsPlace(e.b.enemyId);
+  return all;
+}
+// the rule editor saved (mapedit.html, open in this browser): the map the player is on is built again with its rules at once -
+// not only when it is next entered
 try {
-  new BroadcastChannel('bsvr-maphints').onmessage = async () => {
-    const id = G.map?.mapId, before = JSON.stringify(MAP_HINTS[id] ?? null);
-    await loadUserHints();
-    if (id && JSON.stringify(MAP_HINTS[id] ?? null) !== before && view.mesh && view.mapId === id && !transferBusy && !G.map.transferring) G.rebuildMapView(G.arena?.open || null);
+  new BroadcastChannel(USER_RULES_CHANNEL).onmessage = async () => {
+    const id = G.map?.mapId, before = JSON.stringify(hintsOf(id) ?? null);
+    if (!(await readUserRules())) return;
+    if (id && JSON.stringify(hintsOf(id) ?? null) !== before && view.mesh && view.mapId === id && !transferBusy && !G.map.transferring) G.rebuildMapView(G.arena?.open || null);
   };
 } catch { /* no BroadcastChannel */ }
 // an event laid a tile that opens the way (or took it away again) - gamemap.js onEventPageChanged: the view again, once for all
@@ -339,7 +360,8 @@ G.onMapTilesChanged = () => {
 let reseeding = false;
 function checkReach() {
   const p = G.map.playerChar;
-  if (reseeding || transferBusy || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
+  // (not while a stage set lies over the map - stageset.js: the ground under the player is that set's, not this map's tops)
+  if (reseeding || transferBusy || G.terrain?.set || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
   reseeding = true;
   presentMap([...(view.seeds || []), [p.x, p.y]], true).catch(e => console.error('map rebuild failed', e)).finally(() => { reseeding = false; });
 }
@@ -365,7 +387,7 @@ async function performTransfer() {
       setStatus(tr('맵 로딩: {map}', { map: destinationName(t.mapId) }));
       G.screen.setBrightness(0);
       await m.load(t.mapId);
-      await loadUserHints();            // (the map editor's rules as saved now - mapedit.html)
+      await readUserRules();            // (the player's rules as saved now - the rule editor)
       await presentMap([[t.x, t.y]]);
       G.state.mapId = t.mapId;
       G.audio.autoplayMap(m.map);
@@ -729,14 +751,16 @@ function updateLoopView(head) {
   const inX = head.x - kx * L.w, inZ = head.z - kz * L.h;
   for (const c of L.copies) {
     c.obj.position.set((kx + c.i) * L.w, 0, (kz + c.j) * L.h);
-    const dx = c.i < 0 ? inX : c.i > 0 ? L.w - inX : 0, dz = c.j < 0 ? inZ : c.j > 0 ? L.h - inZ : 0;
+    // (how far its nearest edge is: the copies between, and the player's way across its own)
+    const dx = c.i < 0 ? inX + (-c.i - 1) * L.w : c.i > 0 ? c.i * L.w - inX : 0;
+    const dz = c.j < 0 ? inZ + (-c.j - 1) * L.h : c.j > 0 ? c.j * L.h - inZ : 0;
     c.obj.visible = Math.hypot(dx, dz) < reach;
   }
 }
 function frameBody(xrFrame) {
   if (renderer.xr.isPresenting) { const rt = renderer.getRenderTarget(); if (rt?.isXRRenderTarget) xrTarget = rt; }
   const dt = Math.min(clock.getDelta(), 0.1);
-  G.time += dt;
+  if (!G.noise.holding()) G.time += dt;         // (the flash of noise: the original's game stands still for its frames)
   G.input.update();
   moviePresentation.restore();
   // Consume the transition frame too: skipping with B/Esc must not also open
@@ -786,17 +810,21 @@ function frameBody(xrFrame) {
       else acc = 0;
       let steps = 0;
       while (acc >= STEP && steps < 4 && !worldMenuPaused()) {
+        // (the flash of noise: the original's game stands still while it lasts - only its frames are counted)
+        if (G.noise.holding()) { G.noise.tickHold(); acc -= STEP; steps++; continue; }
         for (const ev of m.eventList) { ev.prevRealX = ev.realX; ev.prevRealY = ev.realY; }
         m.update();
         if (worldMenuPaused()) { acc = 0; break; }
         G.combat.updateLogic();
         G.screen.updateLogic();
+        G.noise.updateLogic();
         G.frame++;
         G.state.system.playFrames++;
         acc -= STEP; steps++;
       }
       if (steps === 4) acc = 0;
-      if (!away) {
+      const held = G.noise.holding();          // (nobody moves, nothing is struck: the player neither)
+      if (!away && !held) {
         if (!wasMovie && !G.movies.busy()) {
           G.player.update(dt);
           checkReach();
@@ -820,7 +848,7 @@ function frameBody(xrFrame) {
       G.sky.update();
       updatePlayerBalloon(head);
       refreshExitMarkers();
-      if (markers.update(dt, head)) refreshExitMarkers(true);
+      if (markers.update(held ? 0 : dt, head)) refreshExitMarkers(true);
       view.mesh.update(G.time);
       atmosphere.update(head);
       G.environment.update(dt, head);
@@ -835,12 +863,15 @@ function frameBody(xrFrame) {
     G.screen.apply();
     G.ui.update(dt);
   }
+  G.noise.frame(dt, mode === 'game' && !!G.map?.grid && !!view.mesh);
   G.voice.update();
   G.audio.updateListener(camera);
   moviePresentation.apply(G);
   G.input.endFrame();
   G.screen.beginShake(G.three?.rig, dt);
-  renderWithXrStatus(renderer, scene, camera, xrFrame, session => vrButton.notifyPose(session));
+  // (drawn as ever - but for the flash of noise: screen-noise.js)
+  renderWithXrStatus(renderer, scene, camera, xrFrame, session => vrButton.notifyPose(session),
+    () => G.noise.render(renderer, scene, camera));
   spectator.render();
   G.screen.endShake(G.three?.rig);
 }
@@ -863,11 +894,12 @@ if (new URLSearchParams(location.search).has('timer')) {
     await loadServerSettings();
     // (the developer's server this game came with - devserver.json beside it: its co-op menu's 커뮤니티 서버)
     try { const r = await fetch('/devserver.json'); if (r.ok) G.coop.setDevServers(await r.json()); } catch { /* none */ }
-    await loadUserHints();              // (the map rules changed in the map editor - mapedit.html, src/maphints.user.json)
+    await loadUserHints();              // (the player's own rules - the rule editor, saves/user_rules.json)
     await initAssets();
     if (!hasFile('Data/System.rvdata2')) throw new Error(tr('Data/System.rvdata2를 찾을 수 없습니다. 게임 폴더 설정을 확인하세요'));
     setStatus(tr('데이터베이스 로딩 중...'));
     await loadDatabase((p, name) => setStatus(tr('데이터베이스 로딩 중... {p}% ({name})', { p: Math.round(p * 100), name })));
+    applyItemRules(userRules());        // (the player's own rules for equipment and skills, read above - itemrules.js)
     // (the fonts the game's scripts name, once they are read - fonts.js)
     await Promise.all([loadScriptData().then(loadGameFonts), loadUiAssets()]);
     G.ui.refreshFonts();
@@ -894,9 +926,11 @@ if (new URLSearchParams(location.search).has('timer')) {
       await showTitle();
     }
     // debug: co-op between two windows of this browser (?coop=host / ?coop=join, &room= to pair them) - coop.js
-    // (or through a co-op server: &hub=address:port&pin=..&hostpin=..)
+    // (or through a co-op server: &hub=address:port&pin=..&hostpin=.. - and &name=: this window's player, as nobody goes
+    // onto a server without a name)
     if (['host', 'join'].includes(p.get('coop'))) {
       const role = p.get('coop') === 'host' ? 'host' : 'guest', room = (p.get('room') || 'dev').slice(0, 40);
+      if (p.get('name')) G.coop.setMyName(p.get('name'), false);
       const hub = /^([0-9.]{7,15}):(\d{1,5})$/.exec(p.get('hub') || '');
       if (hub) {
         // (a host PIN given: hosting as from another PC, with it)

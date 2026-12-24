@@ -25,7 +25,7 @@ import { getAdjust } from '../combat/weapons.js';
 import { resolveImage, resolveAudio } from '../data/assets.js';
 import { T } from '../world/mapmesh.js';
 import { CoopAvatar } from './coopavatar.js';
-import { LocalLink, RtcLink, LocalSignal, HubLink, WorldLink, takeRules, isTag, cleanName, SERVER_VERSION, WORLD_VERSION } from './coopnet.js';
+import { LocalLink, RtcLink, LocalSignal, HubLink, WorldLink, takeRules, isTag, cleanName, SERVER_VERSION, WORLD_VERSION, WORLD_BUILD, nameKey, probeServer } from './coopnet.js';
 import { worldSwitch, worldVariable, writeSyncs, changesWorld, worldPart, mergeWorld, senIds, LIT_FROM_START } from './coopworld.js';
 import { convertEscapes, textColor } from '../ui/ui.js';
 import { FloorMarker, MARK } from '../combat/telegraph.js';
@@ -35,8 +35,10 @@ import { tr } from '../ui/i18n.js';
 import { packEnemyBuffs, readEnemyBuffs } from './enemy-status.js';
 import { packEnemyMp, readEnemyMp } from './enemy-resources.js';
 import { packEnemyArt, readEnemyArt } from './enemy-art.js';
-import { NO_H_SWITCH, refOf, indexMap, isRef, sayAt, pictureAt, soundAt, animationAt, musicOk, guard } from './coopguard.js';
+import { NO_H_SWITCH, refOf, indexMap, isRef, sayAt, pictureAt, soundAt, animationAt, musicOk, battleBackOk, guard } from './coopguard.js';
 import { voiceCode } from './voicemarks.js';
+import * as J from '../game/skilljudge.js';
+import { SHOT_STYLES, shotStyleOf } from '../combat/shotlooks.js';
 
 const PROTO = 11;
 export const MAX_PLAYERS = 4;         // the host and up to three in its world (unless the server's rules say more)
@@ -86,31 +88,35 @@ const PLAN_SHAPES = ['circle', 'ring', 'sector', 'line', 'multi', 'none'];
 // a boss's moves (combat.js bossFamily) - nothing else is taken
 const BOSS_MOVES = new Set(['charge', 'lunge', 'leap', 'fissure', 'quake', 'roar', 'breath', 'spin', 'flurry', 'thrust', 'grab', 'sweep',
   'execute', 'nova', 'wave', 'cross', 'field', 'pursuit', 'orbs', 'rain', 'volley', 'dice', 'chess', ...NEW_MOVES]);
-const FX_PER_SEND = 8;         // the host's event sounds, animations and flashes sent at once (more are dropped)
+const FX_PER_SEND = 8;
+         // the host's event sounds, animations and flashes sent at once (more are dropped)
 // The host's scenes stay its own. What its events show - messages, pictures, their sounds, animations and flashes - goes
 // to its guests only on the game's own route without the adult scenes (switch 20 Hシーン表示しない on: the prologue's
-// question sets it) and never out of one of those scenes (the common events named シーン), wherever one is called from -
+// question sets it) and never out of one of those scenes (BLACK SOULS II's scene common events, by number - skilljudge.js),
+// wherever one is called from -
 // the recollection room as well. A guest takes them only as places in the game's events it checks itself and shows
 // from its own copy of the game (coopguard.js), whatever the other game sends
+// (the lists of BLACK SOULS II's common events of a kind - skilljudge.js, by number)
+const listsOf = kind => new Set([...J.commonEventIds(kind)].map(id => $data.commonEvents?.[id]?.list).filter(Boolean));
 let sceneLists = null;
 function inScene(interp) {
-  if (!sceneLists) sceneLists = new Set(($data.commonEvents || []).filter(c => c && /シーン/.test(c.name || '')).map(c => c.list));
+  if (!sceneLists) sceneLists = listsOf('scene');
   for (let it = interp?.root || interp; it; it = it.child) if (it.list && sceneLists.has(it.list)) return true;
   return false;
 }
-// The host's death is its own: what its death's common events (全滅処理: the YOU DIED, its sound, the dark) show its
+// The host's death is its own: what its death's common events (the YOU DIED, its sound, the dark) show its
 // guests do not see or hear, nor its screen going dark for it (deathOn) - nor a YOU DIED an event writes elsewhere
 let deathLists = null;
 function inDeath(interp) {
-  if (!deathLists) deathLists = new Set(($data.commonEvents || []).filter(c => c && /全滅処理/.test(c.name || '')).map(c => c.list));
+  if (!deathLists) deathLists = listsOf('death');
   for (let it = interp?.root || interp; it; it = it.child) if (it.list && deathLists.has(it.list)) return true;
   return false;
 }
-const YOU_DIED = /YOU\s*DIED/i;
-// the bonfire common event an event's page rests at (the original's 篝火 ones, called at its top), or null
+// the bonfire common event an event's page rests at (the original's bonfire ones - by number, skilljudge.js - called at its
+// top), or null
 let fireIds = null;
 function bonfireOf(list) {
-  if (!fireIds) fireIds = new Set(($data.commonEvents || []).filter(c => c && /篝火/.test(c.name || '')).map(c => c.id));
+  if (!fireIds) fireIds = J.commonEventIds('bonfire');
   const call = (list || []).find(c => c.indent === 0 && c.code === 117 && fireIds.has(c.parameters[0]));
   return call ? $data.commonEvents[call.parameters[0]] : null;
 }
@@ -126,7 +132,7 @@ function eventLoot() {
   if (!root || !(root.eventId > 0) || (root.kind !== 'main' && root.kind !== 'symbol')) return false;
   const cmd = it.list?.[it.index];
   if (!cmd || cmd.code < 125 || cmd.code > 128 || cmd.parameters[cmd.code === 125 ? 1 : 2] !== 0) return false;
-  if (!ownCes) ownCes = new Set(($data.commonEvents || []).filter(c => c && /篝火|全滅処理/.test(c.name || '')).map(c => c.id));
+  if (!ownCes) ownCes = new Set([...J.commonEventIds('bonfire'), ...J.commonEventIds('death')]);
   for (let x = root; x; x = x.child) if (ownCes.has(x.commonEventId)) return false;
   const ev = root.event();
   return !(root.kind === 'symbol' && ev && G.combat?.privateSymbol?.(ev));
@@ -187,9 +193,8 @@ function hazardOf(list) {
     if (c.code === 311 && p[2] === 1) get().hits.push({ c: p[3] === 0 ? p[4] : null, v: p[3] === 0 ? 0 : p[4], knockout: !!p[5] });
     else if (c.code === 353) get().death = true;
     else if (c.code === 117) {
-      const name = $data.commonEvents?.[p[0]]?.name || '';
-      if (/罠死亡判定/.test(name)) get().check = true;
-      else if (/全滅処理/.test(name)) get().death = true;
+      if (J.commonEventIs('trapDeath', p[0])) get().check = true;
+      else if (J.commonEventIs('death', p[0])) get().death = true;
     }
   }
   if (h) for (const c of list) {
@@ -227,7 +232,9 @@ function checkUse(u) {
   if (u === undefined || u === null) return null;
   if (!u || typeof u !== 'object' || !['t', 'k', 's', 'm', 'n', 'r'].includes(u.k) || !isInt(u.i, 0, 99999) || !isInt(u.c, 0, 0xffffff) || !['right', 'left'].includes(u.h)) return undefined;
   if (u.k !== 's' && u.i < 1) return undefined;
-  return { k: u.k, i: u.i, c: u.c, h: u.h };
+  // (a spell's look - combat/shotlooks.js; one this side does not know, or none from an older version: the plain light)
+  const st = u.k === 's' && SHOT_STYLES.includes(u.st) ? u.st : undefined;
+  return st ? { k: u.k, i: u.i, c: u.c, h: u.h, st } : { k: u.k, i: u.i, c: u.c, h: u.h };
 }
 function checkLook(m) {
   const c = m.chr;
@@ -240,7 +247,7 @@ function checkLook(m) {
   const hv = Array.isArray(m.hv) && m.hv.length <= 64 && m.hv.every(k => typeof k === 'string' && HALL_KEY.test(k)) && isInt(m.hm, 1, 9999) ? m.hv : null;
   // (its voice setting - 0 off, 1 listen only, 2 talk too -, for the marks by its name; -1: an older version telling none)
   const vc = [0, 1, 2].includes(m.vc) ? m.vc : -1;
-  return { chr: [name, c[1]], R, L, U, nm: cleanName(m.nm), pv: m.pv === 1, hv, hm: hv ? m.hm : 0, vc };
+  return { chr: [name, c[1]], R, L, U, nm: cleanName(m.nm), pv: m.pv === 1, hv, hm: hv ? m.hm : 0, vc, rs: m.rs === 1, rt: m.rt === 1 };
 }
 // a place and turn in the world: x, y, z, then a quaternion
 const checkXf = a => (a === undefined || a === 0 ? null : nums(a, 7, 1e5) ? a : undefined);
@@ -423,17 +430,20 @@ export class Coop {
   }
   // the co-op server is older than this game (coopnet.js SERVER_VERSION): its rules and their defaults are not this
   // game's - the co-op menu says so (its coop_server.py is to be replaced by this game's)
-  // (the developer's world: its own version - world_server.py WORLD_VERSION, not the co-op server's)
-  get serverOld() { const l = this.link; return !!l && l.open === true && 'serverVersion' in l && l.serverVersion < (this.role === 'world' ? WORLD_VERSION : SERVER_VERSION); }
+  // (the developer's world: its own version - world_server.py WORLD_VERSION, not the co-op server's - and, a game of
+  // another one being let in all the same, its build: SERVER_BUILD there, WORLD_BUILD here)
+  get serverOld() {
+    const l = this.link;
+    if (!l || l.open !== true || !('serverVersion' in l)) return false;
+    return this.role === 'world' ? l.serverVersion < WORLD_VERSION || l.serverBuild < WORLD_BUILD : l.serverVersion < SERVER_VERSION;
+  }
   // (host) the server's join PIN, as the server told this host - and a new one for it (4-12 digits)
   get serverPin() { return this.role === 'host' ? this.link?.pin || null : null; }
   setPin(pin) { return this.role === 'host' && !!this.link?.setPin?.(String(pin)); }
   // (a guest running an event of the host's world - interpreter.js c117) the common events it leaves out: the adult scenes
-  // (シーン - as none are ever shown to a guest) and the death ones (全滅処理: its own fall goes by the server's rules)
-  skipsCommonEvent(id) {
-    const name = $data.commonEvents?.[id]?.name || '';
-    return /シーン|全滅処理/.test(name);
-  }
+  // (as none are ever shown to a guest) and the death ones (its own fall goes by the server's rules) - BLACK SOULS II's, by
+  // number (skilljudge.js)
+  skipsCommonEvent(id) { return J.commonEventIs('scene', id) || J.commonEventIs('death', id); }
   // a guest in the host's world: its own events do not run, nothing is saved
   get phantom() { return this.role === 'guest' && this.summoned; }
   guests() { return [...this.peers.values()].filter(p => !p.host); }
@@ -509,13 +519,53 @@ export class Coop {
   // the tag is made here
   myName() { return cleanName(G.settings.coopName) || cleanName(G.state?.actor(1)?.name) || '?'; }
   hasName() { return this.myName() !== '?'; }
-  setMyName(name) {
+  // (keep false - a dev link's &name=: this window's only, not kept with the settings, which two windows of one
+  // browser share)
+  setMyName(name, keep = true) {
     const n = cleanName(name);
     if (!n) return false;
+    // (on a server: another there goes by that name - this player's stays as it was, and why is said; the server has the
+    // last word - onNameAnswer)
+    if (this.nameTaken(n)) { G.ui?.toast?.(G.ui.coopNote('denied name')); return false; }
+    const was = cleanName(G.settings.coopName);
     G.settings.coopName = n;
-    G.saveSettings?.();
+    if (keep) G.saveSettings?.();
+    if (this.link?.rename?.(n)) this.nameWas = was;
     return true;
   }
+  // No two players on one server under one name - the same by their letters and digits; capitals, spaces, - and _ aside
+  // (coopnet.js nameKey; coop_server.py / world_server.py: the one coming second is not let in, 'denied name' - the
+  // co-op menu says so, and it comes in once its name is another).
+  // Whether another on this server goes by that name now, as far as this game knows (the server's list of those on it
+  // at this moment - nothing else: no name is kept for anyone)
+  nameTaken(name) {
+    const l = this.link, k = nameKey(name);
+    if (!l?.keepsNames || !k) return false;
+    for (const p of l.info.values()) if (nameKey(p.name) === k) return true;
+    return false;
+  }
+  // (the server's answer to a name changed while on it: taken - or not, another having come in under it in that very
+  // moment: this player's name is again the one the server has, and why is said)
+  onNameAnswer(ok, name) {
+    const was = this.nameWas;
+    this.nameWas = undefined;
+    if (ok) return;
+    G.settings.coopName = name || was || '';
+    G.saveSettings?.();
+    G.audio?.playSystemSe(3);
+    G.ui?.toast?.(G.ui.coopNote('denied name'));
+    G.ui?.refreshCoopMenu?.();
+  }
+  // (the server told a player's name anew - it changed it there: over its head too)
+  peerNamed(id) {
+    const p = this.peers.get(id), l = this.link;
+    if (!p || !l?.keepsNames) return;
+    const n = l.info.get(id)?.name || '';
+    if (p.name !== n) { p.name = n; p.avatar?.setName(n); }
+  }
+  // is that server up, and how many are on it - asked before going in (coopnet.js probeServer: nothing is sent to it):
+  // what the co-op menu's server lists show beside each server's name
+  askServer(server, wait) { return probeServer(serverUrl(server), wait); }
   myKey() {
     if (/^[0-9a-f]{32}$/.test(this.key)) return this.key;
     let k = G.settings.coopKey;
@@ -531,8 +581,9 @@ export class Coop {
       this.myTag = [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
     } catch { this.myTag = ''; }
   }
-  // another player's name (as it says it) and tag (the server's word; over the dev links its own)
-  nameOf(id) { return this.peers.get(id)?.name || this.link?.info?.get(id)?.name || '?'; }
+  // another player's name and tag: the server's word (the name, on a server from before it kept them - keepsNames - and
+  // over the dev links: as the player itself says it)
+  nameOf(id) { const l = this.link; return (l?.keepsNames ? l.info.get(id)?.name : this.peers.get(id)?.name || l?.info?.get(id)?.name) || '?'; }
   // a chat line's or a voice's sender, as this player knows it (the community server: its list of who is on it too); one
   // this player muted (co-op menu → members: kept by its tag)
   chatName(id) { return this.roster.find(r => r[0] === id)?.[1] || this.nameOf(id); }
@@ -621,13 +672,28 @@ export class Coop {
   // (guest) by how much this player's numbers are brought to the host's now, if at all: { p, hp, mp }
   syncFactors() { const k = this.phantom ? G.state?.party?.leader()?.syncScale : null; return k ? { p: k[2], hp: k[0], mp: k[1] } : null; }
 
+  // Nobody goes onto a server without a name (the servers let none in - 'noname'; a server from before would: not from
+  // this game either). The co-op menu asks for one first (coopmenu.js coopNameFirst); gone at with none all the same,
+  // nothing is begun and why is said, as a server's refusal is
+  nameless(server) {
+    if (this.hasName()) return false;
+    this.lastServer = server;
+    this.lastError = 'denied noname';
+    G.audio?.playSystemSe(3);
+    this.tellWhy();
+    return true;
+  }
   // open this world on a co-op server (this PC's: { local: true, port }; or one elsewhere, with its host PIN)
   openWorld(server) {
+    if (this.nameless(server)) return false;
     this.start('host', () => new HubLink(serverUrl(server), { role: 'host', pin: server.local ? '' : server.hostPin || '', key: this.myKey(), name: this.myName(), bans: this.banTags() }), server);
+    return true;
   }
   // go into the world of whoever hosts on that server (its PIN)
   visit(server) {
+    if (this.nameless(server)) return false;
     this.start('guest', () => new HubLink(serverUrl(server), { role: 'guest', pin: server.pin || '', key: this.myKey(), name: this.myName() }), server);
+    return true;
   }
   // (dev) two windows of this browser: ?coop=host|join&room=.. - over a BroadcastChannel, or WebRTC (&link=rtc,
   // one guest)
@@ -652,7 +718,8 @@ export class Coop {
     const link = makeLink();
     link.onmessage = (text, from) => { if (this.link === link) this.receive(text, from); };
     link.onclose = why => { if (this.link === link && this.role) this.linkLost(why); };
-    link.onpeer = (id, role, on) => { if (this.link === link && !on) this.peerGone(id, 'left'); else if (this.link === link && on) this.lookKey = ''; };
+    link.onpeer = (id, role, on) => { if (this.link === link && !on) this.peerGone(id, 'left'); else if (this.link === link && on) { this.lookKey = ''; this.peerNamed(id); } };
+    link.onname = (ok, name) => { if (this.link === link) this.onNameAnswer(ok, name); };
     link.onrules = rules => { if (this.link === link) this.onRules(rules); };
     link.onworld = m => { if (this.link === link) this.onWorldMsg(m); };
     this.link = link;
@@ -677,7 +744,7 @@ export class Coop {
     this.hostId = null;
     this.flags.clear();
     this.follow = null;
-    this.saying = null; this.pics.clear(); this.ownPics.clear(); this.fxOut.length = 0; this.arenaMsg = null; this.scrOf.clear(); this.lastMusic = null;
+    this.saying = null; this.pics.clear(); this.ownPics.clear(); this.fxOut.length = 0; this.arenaMsg = null; this.scrOf.clear(); G.screen?.setRemoteFx?.(null); this.lastMusic = null;
     this.bossBattle = null; this.bossStarter = null;
     this.bossCall = null; this.hostTrip = null; this.tripNow = null; this.callOpen = null;
     this.leadNow = new Map(); this.leadKey = '';
@@ -805,7 +872,7 @@ export class Coop {
       // (a chat line, a voice: from one this player sees - coopchat.js, coopvoice.js; a muted one's let go)
       case 'ch': if (this.canSee(from)) G.chat?.onChat(from, m, this.chatName(from), this.peers.get(from)?.avatar, this.muted(from)); break;
       case 'vo': if (this.canSee(from)) G.voice?.onVoice(from, m, this.muted(from)); break;
-      case 'tp': if (this.shared && (from === this.hostId || this.joiningTo(from))) this.onBrought(m); break;
+      case 'tp': if (this.shared && (from === this.hostId || from === this.authNow || this.joiningTo(from))) this.onBrought(m); break;     // (the one running this map: bringFightAlong)
       // (the rules, from the host itself - only over the dev links: a server tells them itself)
       case 'rules': if (this.role === 'guest' && fromHost && !this.link?.rules) { this.localRules = takeRules(m.r); this.onRules(this.localRules); } break;
       case 'bossno': if (this.phantom && from === this.hostId) G.audio?.playSystemSe(3); break;
@@ -1016,7 +1083,8 @@ export class Coop {
     const s = G.screen, tone = s.toneTarget || s.tone, a = G.audio;
     const loop = l => (l?.name ? [l.name, Math.round(l.volume ?? 100), Math.round(l.pitch ?? 100)] : null);
     if (!this.lastMusic || !this.sceneOn()) this.lastMusic = { bgm: loop(a?.bgm), bgs: loop(a?.bgs) };
-    return { t: 'scr', tone: [tone.r, tone.g, tone.b, tone.gray].map(v => Math.round(v)), br: this.deathOn() ? 255 : Math.round(s.fadeTarget ?? 255), ...this.lastMusic };
+    return { t: 'scr', tone: [tone.r, tone.g, tone.b, tone.gray].map(v => Math.round(v)), br: this.deathOn() ? 255 : Math.round(s.fadeTarget ?? 255),
+      fx: G.screen.fxState?.() || [0, 0, 0, 0], ...this.lastMusic };          // (fx: the mist, the film noise, the weather)
   }
   // one of the scenes going on (inScene) - on the map's own interpreter, or a fight's
   sceneOn() { return this.running().some(it => inScene(it)); }
@@ -1036,24 +1104,32 @@ export class Coop {
   // fight, 4 not to be aimed at, 8 a player of a stage play put on here - src/theater.js, 16 fading out, 32 a boss, 64 a
   // roaming boss whose fight has not begun - a guest's blow begins it only by the rules, 128 one of a boss fight that
   // guest did not join), groggy %, states, where a plain shot winding up aims (or null), how many times stronger a boss
-  // is for the players in its fight (bossScale; else 1), its place in its troop (-1: none) - a play draws some by it]
+  // is for the players in its fight (bossScale; else 1), its place in its troop (-1: none) - a play draws some by it].
+  // Beside them (bb): the battle back each one with no battle picture of its own is drawn as - [id, name]; and (sy) the
+  // event each roaming one not yet in its fight stands for - [id, event] -, for the guests' map in the corner (minimap.js;
+  // a copy of the game from before 2026-12-02 does not read it). And (rs) the rooms of a stage play this player runs here,
+  // and the one lying now - theater.js netSets: every player on the map stands on the same ground; and (th) how that play's
+  // stage is dressed now - its curtain, its scenery (theater.js netStaging): everyone on the map sees it so
   sendEnemies() {
     if (!this.ready()) return;
-    const m = G.map.mapId, list = [], fights = [];
+    const m = G.map.mapId, list = [], fights = [], roam = [], rs = G.theater?.netSets?.() || null, th = G.theater?.netStaging?.() || null;
+    const rsKey = (rs ? JSON.stringify(rs) : '') + (th ? JSON.stringify(th) : '');
     const syms = new Map([...G.combat.symbols.values()].filter(s => s.enemy).map(s => [s.enemy, s]));
     const enemies = G.combat.netEnemies(), buffs = packEnemyBuffs(enemies), mp = packEnemyMp(enemies), art = packEnemyArt(enemies);
     for (const e of enemies) {
-      list.push(this.enemyEntry(e, e.battle ? null : syms.get(e)));
+      const sym = e.battle ? null : syms.get(e);
+      list.push(this.enemyEntry(e, sym));
       fights.push(e.battle?.coopIn ? e.battle : null);
+      if (sym && !sym.engaged) roam.push([e.netId, sym.ev.id]);
     }
     for (const p of this.guests()) {
       if (p.pose?.m !== m) continue;
       // (out of its boss fight: never in it, or watching it fallen)
       const mine = list.map((n, i) => (fights[i] && (!fights[i].coopIn.has(p.id) || fights[i].coopDead?.has(p.id)) ? n.map((v, k) => (k === 9 ? v | 128 : v)) : n));
-      const key = JSON.stringify(mine);
+      const key = JSON.stringify(mine) + rsKey;
       if (key === p.enKey && !mine.length) continue;          // (nothing there, as last told)
       p.enKey = key;
-      this.send({ t: 'en', m, e: mine, buffs, mp, art }, p.id);
+      this.send({ t: 'en', m, e: mine, buffs, mp, art, ...(roam.length ? { sy: roam } : {}), ...(rs ? { rs } : {}), ...(th ? { th } : {}) }, p.id);
     }
   }
   enemyEntry(e, sym = null) {
@@ -1066,6 +1142,36 @@ export class Coop {
       st < 0 ? 1 : st, flags, gmax ? Math.round(100 * (e.grog ?? gmax) / gmax) : 100, e.b.states.slice(0, 32), aim, e.b.coopK || 1,
       isInt(e.memberIndex, 0, 63) ? e.memberIndex : -1];
   }
+  // the rooms of a stage play told beside the enemies (rs - theater.js netSets), checked field by field: { p, s } - or
+  // null (none told, or not as it should be: no rooms). Only maps that are such rooms
+  setsFrom(rs) {
+    const th = G.theater;
+    if (!rs || typeof rs !== 'object' || !th?.isSetMap || !isList(rs.p, 8) || !rs.p.length || !rs.p.every(x => isInt(x, 1, 9999) && th.isSetMap(x))) return null;
+    const s = rs.s;
+    // (a ninth: the quarter turns it lies by - none told: none, as before 2026-12-12)
+    if (s !== null && !(Array.isArray(s) && (s.length === 8 || (s.length === 9 && isInt(s[8], 0, 3))) && rs.p.includes(s[0]) && isInt(s[1], -999, 999) && isInt(s[2], -999, 999) && isNum(s[3], 100)
+      && isNum(s[4], 1e4) && isNum(s[5], 1e4) && (s[6] === 1 || s[6] === -1) && isInt(s[7], 0, 1e9))) return null;
+    return { p: rs.p.slice(), s: s ? s.slice() : null };
+  }
+  // how a stage play's stage is dressed, told beside the enemies (th - theater.js netStaging), checked field by field:
+  // { g, c, b } - or null (none told, or not as it should be: nothing shown). The stage inside this map; the curtain's
+  // picture one of the play's curtain pictures, the scenery a battle back the game's own events set (coopguard.js)
+  stagingFrom(th) {
+    const g = G.map?.grid, T = G.theater;
+    if (!th || typeof th !== 'object' || !g || !T?.curtainOk) return null;
+    const s = th.g;
+    if (!Array.isArray(s) || s.length !== 5 || !isInt(s[0], 0, g.w - 1) || !isInt(s[1], s[0], g.w - 1) || !isInt(s[2], 0, g.h - 1) || !isInt(s[3], s[2], g.h - 1)
+      || !['n', 's', 'w', 'e'].includes(s[4])) return null;
+    if (typeof th.c !== 'string' || th.c.length > 8 || (th.c && !T.curtainOk(th.c))) return null;
+    if (typeof th.b !== 'string' || th.b.length > 80 || (th.b && !battleBackOk(th.b))) return null;
+    return { g: s.slice(), c: th.c, b: th.b };
+  }
+  // every other player on this map can stand in a stage play's rooms (each says so in its look - rs; a copy of the game
+  // from before 2026-12-11 says nothing): only then are they laid (theater.js setsOn)
+  allTakeSets() { const m = G.map?.mapId; return [...this.peers.values()].every(p => p.pose?.m !== m || p.takesSets === true); }
+  // ... and in a room laid turned (its look's rt; a copy from before 2026-12-12 says nothing: with one here the rooms
+  // are laid as they were until then, to the map's north - theater.js roomTurn)
+  allTakeTurns() { const m = G.map?.mapId; return [...this.peers.values()].every(p => p.pose?.m !== m || p.takesTurns === true); }
   // an enemy as sent (enemyEntry): its fields checked - or null
   enemyFrom(n) {
     const [id, enemyId, fx, fy, lift, hover, hp, mhp, st, flags, grog, states, aim, k, mi] = Array.isArray(n) ? n : [];
@@ -1161,7 +1267,7 @@ export class Coop {
   onSay(interp, msg) {
     if (!this.mirrorOk(interp) || !Number.isInteger(msg.at)) return;
     const ui = G.ui, src = refOf(interp, msg.at), shown = ui.msg === msg;
-    if (!src || (msg.lines || []).some(l => YOU_DIED.test(l)) || (!shown && !(ui.banner?.text && !YOU_DIED.test(ui.banner.text)))) return;
+    if (!src || J.youDiedAt(src) || (!shown && !ui.banner?.text)) return;
     this.sendFlags();                    // (the world's changes first: the numbers in it read the same there)
     const out = { t: 'say', src, nm: this.namesIn(msg), vis: msg.choiceAt || null, name: String(msg.name || '').slice(0, 40) };
     if (shown) this.saying = { msg, out };
@@ -1345,6 +1451,7 @@ export class Coop {
       battle.coopIn = new Set(['host', ...this.guestsHere().map(g => g.id)]);
       battle.coopDead = new Set();
       battle.coopPeak = 1;
+      battle.coopRun = this.runOf(battle);
       this.bossBattle = battle;
       this.scaleBosses(battle);
       // (the guests elsewhere are asked whether to join it, as for the host's - joining brings them here: onJoinAnswer)
@@ -1361,6 +1468,7 @@ export class Coop {
     if (trip) { battle.coopIn.add('host'); battle.coopIn.add(trip.from); }
     battle.coopDead = new Set();
     battle.coopPeak = 1;
+    battle.coopRun = this.runOf(battle);
     this.bossBattle = battle;
     if (trip) this.scaleBosses(battle);
     const b = this.bossIds(battle);
@@ -2140,6 +2248,9 @@ export class Coop {
   onEnemies(m) {
     if (m.m !== G.map.mapId || !isList(m.e, 200) || !this.ready()) return;
     const list = [];
+    // (sy: the event each roaming one stands for - [id, event], an event of this map; none told: 0)
+    const roam = new Map();
+    if (isList(m.sy, 200)) for (const x of m.sy) { if (Array.isArray(x) && x.length === 2 && isInt(x[0], 1, Number.MAX_SAFE_INTEGER) && isInt(x[1], 1, 9999) && G.map.events[x[1]]) roam.set(x[0], x[1]); }
     for (const n of m.e) {
       const e = this.enemyFrom(n);
       if (!e) {
@@ -2152,9 +2263,14 @@ export class Coop {
       e.statusBuffs = readEnemyBuffs(m.buffs, e.id);
       e.mp = readEnemyMp(m.mp, e.id);
       e.battlebacks = readEnemyArt(m.art, e.id);
+      e.ev = roam.get(e.id) || 0;
       list.push(e);
     }
     G.combat.applyPuppets(list);
+    // (the rooms of a stage play run there: the same ground here - theater.js takeNetSets)
+    G.theater?.takeNetSets?.(this.setsFrom(m.rs));
+    // (and how its stage is dressed - the curtain, the scenery: shown here as there - theater.js takeStaging)
+    G.theater?.takeStaging?.(this.stagingFrom(m.th));
   }
   // the host's screen tone, brightness (faded in and out with it - update) and music
   // a screen as the one sending it has it (the host, or a guest leading a map - each one's kept: the one running the map
@@ -2165,11 +2281,13 @@ export class Coop {
     const loop = (l, folder) => (l === null ? null : Array.isArray(l) && l.length === 3 && typeof l[0] === 'string' && l[0].length <= 80
       && isInt(l[1], 0, 100) && isInt(l[2], 50, 150) && resolveAudio(folder, l[0]) && musicOk(folder === 'Audio/BGM' ? 'bgm' : 'bgs', l[0])
       ? { name: l[0], volume: l[1], pitch: l[2] } : undefined);         // (music the game's maps and events play - coopguard.js)
-    const scr = { tone: t.slice(), bgm: loop(m.bgm, 'Audio/BGM'), bgs: loop(m.bgs, 'Audio/BGS'), br: isInt(m.br, 0, 255) ? m.br : 255 };
+    const scr = { tone: t.slice(), bgm: loop(m.bgm, 'Audio/BGM'), bgs: loop(m.bgs, 'Audio/BGS'), br: isInt(m.br, 0, 255) ? m.br : 255,
+      fx: Array.isArray(m.fx) && m.fx.length === 4 && m.fx.every(v => isNum(v, 9)) ? m.fx.slice() : null };     // (none: an older version's)
     this.scrOf.set(from, scr);
     if (from === this.authNow) this.applyScreen(scr);
   }
-  applyScreen({ tone: t, bgm, bgs }) {
+  applyScreen({ tone: t, bgm, bgs, fx }) {
+    G.screen.setRemoteFx?.(fx || null);                     // (its mist, film noise and weather)
     const cur = G.screen.toneTarget || G.screen.tone;
     if ([cur.r, cur.g, cur.b, cur.gray].some((v, i) => Math.abs(v - t[i]) > 0.5)) G.screen.startTone({ red: t[0], green: t[1], blue: t[2], gray: t[3] }, 20);
     const a = G.audio;
@@ -2200,7 +2318,8 @@ export class Coop {
         if (!this.leadsNow && G.map.interpreter.running()) G.map.interpreter.clear();      // (a boss fight's scene of its own)
         if (this.leadsNow) for (const ev of G.map.eventList) ev.net = null;               // (its events are its own now)
         const scr = auth ? this.scrOf.get(auth) : null;
-        if (scr) this.applyScreen(scr); else s.startTone({ red: 0, green: 0, blue: 0, gray: 0 }, 20);
+        if (scr) this.applyScreen(scr);
+        else { s.startTone({ red: 0, green: 0, blue: 0, gray: 0 }, 20); s.setRemoteFx?.(null); }
         G.combat.ownMapMonsters(this.leadsNow);
         console.info('[coop] this map is run by', auth === null ? 'this guest' : auth === this.hostId ? 'the host' : 'the guest ' + auth);
       }
@@ -2235,7 +2354,7 @@ export class Coop {
   // a community server: one this game came with (its number in devserver.json) or one this player added ({ ip, port, pin })
   joinWorld(i = 0) {
     const s = typeof i === 'object' ? i : this.devServers[i];
-    if (!s || this.active) return false;
+    if (!s || this.active || this.nameless(s)) return false;       // (nobody without a name - players.js nameless)
     this.devIndex = typeof i === 'object' ? -1 : i;
     this.devName = typeof i === 'object' ? `${s.ip}:${s.port}` : String(i + 1);
     this.start('world', () => new WorldLink(serverUrl(s), { pin: s.pin, key: this.myKey(), name: this.myName(), fp: fingerprint() }), s);
@@ -2558,10 +2677,33 @@ export class Coop {
     this.releaseLock(k);
   }
   // an event's run ended (gamemap.js, combat.js - a fight it began): its lock goes, what it changed first
-  eventDone(mapId, evId) {
+  eventDone(mapId, evId, interp = null) {
     const k = `${mapId},${evId}`;
     if (this.locks.has(k)) this.releaseLock(k);
+    if (interp?.carried) this.bringFightAlong(interp);
   }
+  // (the one whose events run here - the host, a guest leading its map, the developer's world's lead) the event of a boss
+  // fight won here carried this player on past what stood in its way (보스 러시: through five doors, the last shutting behind
+  // it): the others in that fight on this map come too, beside it - nothing of the event's carried them, and walking they
+  // would find the way shut (the doors look open on their side, but only the host's event let its player through)
+  // Only as the run of the event that began the fight ends, and once: the fight stays this world's boss fight after it is
+  // over, and the map's interpreter that ran an autorun's fight (그랑・기뇰's) goes on to run other events - one of them
+  // carrying the player later brings no one
+  bringFightAlong(interp) {
+    const b = this.bossBattle;
+    if (!this.isAuthority() || !b?.done || b.result !== 0 || !b.coopIn || b.coopAlong || !b.coopRun || interp.run !== b.coopRun) return;
+    b.coopAlong = true;
+    const pc = G.map.playerChar, taken = new Set();
+    for (const id of b.coopIn) {
+      const p = id === 'host' ? null : this.peers.get(id);
+      if (!p?.pose || p.pose.m !== G.map.mapId || b.coopDead?.has(id)) continue;
+      if (Math.hypot(p.pose.h[0] / T - 0.5 - pc.fx, p.pose.h[2] / T - 0.5 - pc.fy) < 3) continue;     // (by it already)
+      const at = this.arrival(pc.x, pc.y, pc.direction || 2, id, taken);
+      this.send({ t: 'tp', x: at.x, y: at.y, d: at.d }, id);
+    }
+  }
+  // the run of the event that began a fight (interpreter.js setup numbers each run)
+  runOf(battle) { const it = battle.interpreter; return (it?.root || it)?.run || 0; }
   releaseLock(k) {
     this.locks.delete(k);
     this.flushWorld();
@@ -2580,8 +2722,8 @@ export class Coop {
     this.send({ t: 'down' }, to);
     return false;
   }
-  // (the developer's world) the common events left out: the adult scenes (シーン)
-  worldSkips(id) { return /シーン/.test($data.commonEvents?.[id]?.name || ''); }
+  // (the developer's world) the common events left out: the adult scenes (BLACK SOULS II's, by number - skilljudge.js)
+  worldSkips(id) { return J.commonEventIs('scene', id); }
 
   // ---- the next cycle is everyone's to say: an event of this player's reaching its preparation (周回プレイ準備) asks
   // the server for a vote (one a player may call once an hour) - everyone on the server says yes or no, more than half
@@ -2798,9 +2940,13 @@ export class Coop {
     if (!this.canSee(from)) return;
     const look = checkLook(m), p = look && this.peerFor(from, true);
     if (!p) return;
+    // (its name: on a server that keeps its players' names - no two there under one - the server's word, not its own)
+    if (this.link?.keepsNames) look.nm = this.link.info.get(from)?.name || '';
     p.name = look.nm;
     p.pvp = look.pv;                    // (the developer's world: its own PvP on)
     p.hv = new Set(look.hv || []); p.hvm = look.hm;      // (the hallucinations it sees there - shared with those who see them too)
+    p.takesSets = look.rs;              // (it can stand in a stage play's rooms - theater.js netSets; a copy from before 2026-12-11: no)
+    p.takesTurns = look.rt;             // (... and in one laid turned - theater.js roomTurn; a copy from before 2026-12-12: no)
     this.avatarOf(p).setLook(look);
   }
   onPose(m, from) {
@@ -2845,6 +2991,8 @@ export class Coop {
     if (s.dest) m.d = v3(s.dest);
     if (s.track) m.tk = s.track;
     if (s.target) m.tg = s.target;
+    if (s.style) m.st = s.style;                              // (how it looks in flight - combat/shotlooks.js - and a meaning's colour over it)
+    if (s.tint != null) m.ti = s.tint | 0;
     this.send(m);
   }
   shareBurst(at, r, color, anim) { if (this.peers.size && this.ready()) this.send({ t: 'sh', k: 'b', at: v3(at), r: r2(r), c: color | 0, a: anim | 0 }); }
@@ -2876,8 +3024,10 @@ export class Coop {
       if (q === undefined || (m.d !== undefined && !d) || !flag(m.al) || !flag(m.tu) || !flag(m.fi)) return;
       if ((m.g !== undefined && (!isNum(m.g, 50) || m.g < 0)) || (m.ln !== undefined && (!isNum(m.ln, 5) || m.ln < 0)) || (m.ao !== undefined && (!isNum(m.ao, 10) || m.ao < 0))) return;
       if ((m.tk !== undefined && !isInt(m.tk, 1, Number.MAX_SAFE_INTEGER)) || (m.tg !== undefined && !isInt(m.tg, 1, Number.MAX_SAFE_INTEGER))) return;
+      // (a look this side does not know - a newer version's: the plain ball; a bad tint: none)
+      const style = SHOT_STYLES.includes(m.st) ? m.st : null, tint = m.ti !== undefined && isInt(m.ti, 0, 0xffffff) ? m.ti : null;
       C.peerShot({ from: f, vel: v, look: m.lk, icon: m.i | 0, color: c, quat: q, life: m.l, gravity: m.g || 0, land: m.ln || 0, align: !!m.al, tumble: !!m.tu,
-        fine: !!m.fi, aoe: m.ao || 0, dest: d, track: m.tk || 0, target: m.tg || 0, anim: a, by: from });
+        fine: !!m.fi, aoe: m.ao || 0, dest: d, track: m.tk || 0, target: m.tg || 0, anim: a, by: from, style, tint });
     } else if (m.k === 'b') {
       const at = vec(m.at), a = anim(m.a), c = col(m.c);
       if (at && a >= 0 && c >= 0 && isNum(m.r, 10) && m.r > 0) { C.burstFx(c, a, at, m.r); C.areaMark(at, m.r, G.time + 0.6); }
@@ -2908,12 +3058,13 @@ export class Coop {
       return { icon: s.item.icon_index | 0, kind: s.kind, wtype: s.wtype | 0, hand: s.hand, large: !!s.large, sz: +s.span || 0, adj: { rot: +a.rot || 0, offset: +a.offset || 0, scale: +a.scale || 1, flip: !!a.flip } };
     };
     const c = G.combat, r = c?.ready, h = c?.held;
-    const U = r ? { k: r.kind === 'item' ? (c.isKnife(r.obj) ? 'k' : 't') : 's', i: r.obj.icon_index | 0, c: r.kind === 'item' ? 0 : c.skillColor(r.obj) | 0, h: 'right' }
+    const U = r ? { k: r.kind === 'item' ? (c.isKnife(r.obj) ? 'k' : 't') : 's', i: r.obj.icon_index | 0, c: r.kind === 'item' ? 0 : c.skillColor(r.obj) | 0, h: 'right',
+      ...(r.kind === 'item' ? {} : { st: shotStyleOf(r.obj) }) }
       : h ? { k: h.how === 'stab' ? 'n' : h.how === 'rub' ? 'r' : 'm', i: h.obj.icon_index | 0, c: 0, h: h.hand === 'left' ? 'left' : 'right' } : null;
     // (while one of the scenes plays: as it looked before it - a scene's own looks stay this player's)
     if (!this.sceneOn()) this.lookChr = [leader?.characterName || '', leader?.characterIndex || 0];
     // (vc: its voice setting - the marks by its name: voicemarks.js)
-    const look = { t: 'look', chr: this.lookChr || ['', 0], R: item(specs.weapon), L: item(specs.offhand), U, nm: this.myName(), vc: voiceCode(G.voice?.mode) };
+    const look = { t: 'look', chr: this.lookChr || ['', 0], R: item(specs.weapon), L: item(specs.offhand), U, nm: this.myName(), vc: voiceCode(G.voice?.mode), rs: 1, rt: 1 };
     if (this.role === 'world' && this.myPvp) look.pv = 1;            // (its own PvP on: a red PVP over its name)
     if (this.role === 'world') { const hv = G.combat?.hallKeysSeen?.() || []; if (hv.length) { look.hv = hv; look.hm = G.map.mapId; } }
     return look;

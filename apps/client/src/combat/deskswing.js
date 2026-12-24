@@ -136,6 +136,12 @@ export class DeskSwing {
     this.blow = swing; this.coming = null;
     this.start = { p: this.pose.p.clone(), q: this.pose.q.clone() };
   }
+  // is the blade cutting now (k: 0-1 of the blow): through the cut itself - not while it is drawn back to the cut's start
+  // nor once it has run out - or on a thrust's way out (thrustPose). What leaves an afterimage (bladefx.js)
+  cutting(swing, k) {
+    if (!this.blade || !swing || swing !== this.blow) return false;
+    return swing.style === 'thrust' ? k >= 0.1 && k < 0.38 : k >= WIND && k < FINISH;
+  }
   // the blade where it is now: the blow's pose (k: 0-1 of it); else, pressed (charge: 0-1 held, or null), drawn back to
   // where its cut starts - or raised into Ochs once it is charged enough for the thrust; else back to rest. body: the
   // turn from the body's own space to the camera's (DESK_REST)

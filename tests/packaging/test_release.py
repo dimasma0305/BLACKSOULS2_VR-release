@@ -94,7 +94,7 @@ class PackagingTests(unittest.TestCase):
         for source in scripts:
             self.assertFalse(source.startswith(('http:', 'https:')))
             self.assertIn(package.PREFIX + 'app/' + source.removeprefix('./'), payload)
-        for name in ['src/maphints.user.json', 'devserver.json', 'version.txt',
+        for name in ['mapedit.html', 'devserver.json', 'version.txt',
                      'models/hands/left.glb', 'models/hands/right.glb']:
             self.assertIn(package.PREFIX + 'app/' + name, payload)
 

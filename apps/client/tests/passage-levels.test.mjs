@@ -116,13 +116,14 @@ test('a blocked rung cannot claim a proven continuous climb', async t => {
   await environment(t); const { grid } = ladderGallery({ blockedRung: true });
   const mesh = await buildMapMesh(grid, { ...meshHintOptions(282), analysisOnly: true });
   assert.equal(grid.passable(7, 8, 8), false);
-  assert.equal(mesh.floorAt(7, 5) - mesh.floorAt(7, 10), -1, 'an interrupted route retains ordinary wall inference');
+  // (its walls say each side stands above the other, as many either way: neither does)
+  assert.equal(mesh.floorAt(7, 5) - mesh.floorAt(7, 10), 0, 'an interrupted route retains ordinary wall inference');
 });
 
 test('climb evidence does not change unopted map inference', async t => {
   await environment(t); const { grid } = ladderGallery();
   const mesh = await buildMapMesh(grid, { ...meshHintOptions(999), analysisOnly: true });
-  assert.equal(mesh.floorAt(7, 5) - mesh.floorAt(7, 10), -1);
+  assert.equal(mesh.floorAt(7, 5) - mesh.floorAt(7, 10), 0);
 });
 
 test('passage-aware level inference is an explicit map opt-in', () => {

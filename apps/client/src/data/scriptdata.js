@@ -429,9 +429,17 @@ export async function loadScriptData() {
   console.log(`[scripts] names ${Object.keys(out.names).length}, bonfires ${out.bonfires.length}, symbols ${Object.keys(out.symbols).length}, synthesis recipes ${out.synthesis?.recipes.length || 0}, storage ${out.keep ? 'up to ' + out.keep.limit : 'none'}, difficulty ${out.difficulty ? 'v' + out.difficulty.variable : 'none'}, font ${out.fontSize || 'default'}, screen ${out.screen ? out.screen.join('x') : 'default'}, SEN ${out.sen ? 'v' + out.sen.variable : 'none'}, menu variable ${out.menuVar ? 'v' + out.menuVar.variable : 'none'}`);
   return out;
 }
+// the tag that lets an event move by itself away from the screen too, by the game's own script for it (self_movable?: the
+// tag in the event's name or in its page's first comments - else only near the screen, as RPG Maker moves them): found
+// by what it does, its tag read from it (character.js updateSelfMovement); '' - no such script
+function uninhibitedTag(live) {
+  if (!/def\s+self_movable\?/.test(live) || !/near_the_screen\?/.test(live)) return '';
+  for (const m of live.matchAll(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*"([^"]+)"/gm)) if (live.includes(`include?(${m[1]})`)) return m[2];
+  return '';
+}
 // what the game's scripts set up, from their sections ([name, source] in the game's order)
 export function readScripts(entries) {
-  const out = { names: {}, nameAliases: {}, bonfires: [], bonfireMap: null, symbols: {}, fontSize: 0, screen: null, sen: null, menuVar: null, synthesis: null, keep: null, difficulty: null, exchangeShop: null, guts: null, regularWindow: null, fonts: null, partnerCommand: '', placeWindow: null };
+  const out = { names: {}, nameAliases: {}, bonfires: [], bonfireMap: null, symbols: {}, fontSize: 0, screen: null, sen: null, menuVar: null, synthesis: null, keep: null, difficulty: null, exchangeShop: null, guts: null, regularWindow: null, fonts: null, partnerCommand: '', placeWindow: null, uninhibitedTag: '' };
   const want = { name: 'ネームウィンドウ', bonfire: '篝火移動', symbol: 'シンボル' };
   // (each by its section's name as the game names it - else by what it holds: a translation may name the section otherwise,
   // and none of it was read - no bonfire to travel to, no speakers' names, the roaming monsters' own settings gone)
@@ -460,6 +468,7 @@ export function readScripts(entries) {
     if (guts !== undefined) out.guts = guts;
     const regularWindow = readRegularWindow(src);
     if (regularWindow !== undefined) out.regularWindow = regularWindow;
+    out.uninhibitedTag = uninhibitedTag(live) || out.uninhibitedTag;
     for (const k of Object.keys(want)) {
       if (name === want[k]) (byName[k] ||= []).push(src);
       else if (!byContent[k] && holds[k](src)) byContent[k] = src;

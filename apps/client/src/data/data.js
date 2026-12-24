@@ -2,6 +2,7 @@
 import { loadMarshal } from './marshal.js';
 import { fetchBinary, resolve } from './assets.js';
 import { tr } from '../ui/i18n.js';
+import { noteMap } from '../world/maphints.js';
 
 export const $data = {
   actors: null, classes: null, skills: null, items: null, weapons: null, armors: null,
@@ -40,6 +41,7 @@ export async function loadMap(mapId) {
   if (mapCache.has(mapId)) return mapCache.get(mapId);
   const map = await loadRvdata(`Map${String(mapId).padStart(3, '0')}`);
   mapTitles.set(mapId, String(map.display_name || '').trim());
+  noteMap(mapId, map);                 // (BLACK SOULS II's own rules apply to its own maps only - maphints.js)
   mapCache.set(mapId, map);
   if (mapCache.size > 6) mapCache.delete(mapCache.keys().next().value);
   return map;

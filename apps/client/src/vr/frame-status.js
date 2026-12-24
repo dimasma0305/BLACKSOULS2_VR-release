@@ -2,8 +2,8 @@
 // XR frame. A granted session or a desktop render does not prove VR is drawing.
 const readySession = new WeakMap();
 
-export function renderWithXrStatus(renderer, scene, camera, frame, onTracked) {
-  renderer.render(scene, camera);
+export function renderWithXrStatus(renderer, scene, camera, frame, onTracked, draw = () => renderer.render(scene, camera)) {
+  draw();
   const xr = renderer.xr, session = xr.getSession?.();
   if (!frame || !xr.isPresenting || !session || frame.session !== session) return;
   if (readySession.get(renderer) === session) return;

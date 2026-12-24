@@ -1,17 +1,26 @@
-BLACK SOULS II VR 0.2.55
+BLACK SOULS II VR 0.2.56
 
-- Export a mod save to continue in the original 2D game. On the title screen,
-  choose Export to an original save, select a save and slot, then open the folder.
-  An existing original save is needed as a template. Exports go to
-  saves/to_original, with the previous export retained as a .bak file.
-- Fixed story events stopping after death processing, including Victoria's event.
-- Dialogue types and pauses at the same speed on ordinary and high-refresh
-  monitors and VR headsets.
-- Fixed split bookshelves, blocked chasm gaps and hidden Library Dream candles.
-  Scripted carrying and blood-stream slides now follow their visible paths.
-- Area attacks show one animation across their full area, anchored near the ground.
-- Updated co-op guidance and six-digit server PIN handling.
-- Existing R Skills, Bonus Actions, player portraits and translucent HUDs remain.
+- Macros: put several actions in one quick slot - change equipment, use items and
+  cast skills in the order you choose. Make them in Menu > Mod tools > Macros.
+- Your own rules: the launcher's Advanced options open a rule editor for maps,
+  companions, enemies, equipment and skills. Your rules are kept with your saves.
+  Its text is in Korean. The same options can turn off the built-in BLACK SOULS II
+  corrections.
+- Weapon swings leave a trail, and striking a wall gives sparks and a sound.
+  Spells have their own look for fire, ice, thunder, holy, dark and more, and
+  a reflected spell now flies back.
+- The Grand Guignol's acts bring their own rooms around you.
+- The original's screen noise is back. Turn these effects on or off in
+  Mod tools > Settings > Combat / display settings.
+- PC weapon swings are slower and closer to the original's pace. Light weapons
+  are quicker, and AGI buffs speed you up.
+- Characters can no longer be struck down by accident while their event's fight
+  is still going on.
+- Co-op: two players on a server can no longer share a name. Everyone in a group
+  should update.
+- More corrections to floors, ledges, stairs and walls.
+- Existing R Skills, Bonus Actions, player portraits, translucent HUDs and
+  exporting to an original save remain.
 
 Download the setup EXE for Windows, or the portable ZIP. Install over your
 existing mod installation to keep its saves and settings. Keep the launcher

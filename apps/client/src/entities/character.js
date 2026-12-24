@@ -311,6 +311,8 @@ export class GameEvent extends GameCharacter {
     if (this.symbolId != null && G.combat?.controlsEvent(this)) return;
     if (G.combat?.eventInBattle?.(this)) return;
     if (this.stopCount <= 30 * (5 - this.moveFrequency)) return;
+    // (as the original: only near the screen, unless the game's script lets it move anywhere - GitHub issue 9's slugs)
+    if (!this.uninhibited && !this.nearTheScreen()) return;
     switch (this.moveType) {
       case 1: {
         const r = Math.floor(Math.random() * 6);
@@ -329,6 +331,18 @@ export class GameEvent extends GameCharacter {
       default: break;
     }
   }
+  // the original's near_the_screen? (Game_Event, 12 tiles across and 8 down at most from the screen's middle): the screen
+  // where the original's camera is - on the player, held at the map's edges (Game_Player#center), the game's screen size
+  nearTheScreen(dx = 12, dy = 8) {
+    const m = G.map, p = m?.playerChar;
+    if (!p || !m.width) return true;
+    const [W, H] = G.scripts?.screen || [544, 416];
+    const tx = Math.floor(W / 32), ty = Math.floor(H / 32);
+    const at = (pos, center, size, tiles, loop) => (loop ? pos - center : Math.max(0, Math.min(pos - center, size - tiles)));
+    const dispX = at(p.realX, (tx - 1) / 2, m.width, tx, m.loopX), dispY = at(p.realY, (ty - 1) / 2, m.height, ty, m.loopY);
+    const ax = m.nearX(this.realX, p.realX) - dispX - Math.floor(W / 2 / 32), ay = m.nearY(this.realY, p.realY) - dispY - Math.floor(H / 2 / 32);
+    return ax >= -dx && ax <= dx && ay >= -dy && ay <= dy;
+  }
   empty() { return !this.list || this.list.length <= 1; }
   triggerIn(triggers) { return triggers.includes(this.trigger); }
   // true when it really starts (an empty page does not, as in RPG Maker: the action button then goes on to the
@@ -339,6 +353,9 @@ export class GameEvent extends GameCharacter {
     // no other event fight starts while one is on (a corridor of twin boss triggers would restart the scene) - the
     // roaming monsters' own fights do not count: a boss's trigger works with monsters still after the player
     if (G.combat?.eventFightOn?.() && this.list.some(c => c.code === 301) && !G.combat.controlsEvent?.(this)) return false;
+    // nor one whose fight - its troop, by number - is on already, a roaming monster's too: a web stepped on while its
+    // spider is after the player (공작 부인의 저택) - the original's battle stops the map (GitHub issue 9)
+    if (!G.combat?.controlsEvent?.(this) && G.combat?.troopFightOn?.(this.list)) return false;
     if (G.combat?.engage(this)) return true;
     // (the developer's world: an event that changes the world is run by one player at a time; a boss fight, by the one
     // running the map - coop.js mayStart)
@@ -391,6 +408,13 @@ export class GameEvent extends GameCharacter {
       this.moveRoute = page.move_route; this.moveRouteIndex = 0; this.moveRouteForcing = false;
       this.walkAnime = page.walk_anime; this.stepAnime = page.step_anime; this.directionFix = page.direction_fix;
       this.through = page.through; this.priorityType = page.priority_type; this.trigger = page.trigger;
+      // (moves by itself away from the screen too: the game's script's tag in its name or its page's first comments -
+      // scriptdata.js uninhibitedTag)
+      const tag = G.scripts?.uninhibitedTag;
+      this.uninhibited = !!tag && (String(this.event?.name || '').includes(tag) || (() => {
+        for (const c of page.list || []) { if (c.code !== 108 && c.code !== 408) break; if (String(c.parameters?.[0] ?? '').includes(tag)) return true; }
+        return false;
+      })());
       this.list = page.list;
       this.symbolId = null;
       for (const mc of page.move_route?.list || []) {

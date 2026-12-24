@@ -214,6 +214,9 @@ internal static class UpdateTests
         Click(advancedToggle); Layout(form);
         Check(content.GetRowHeights()[content.GetRow(advanced)] > 100, "Advanced options reveal the original RTP browser port and Steam controls");
         Check(Object.ReferenceEquals(((Control)EngineHost.Field(form, "rtpBox")).Parent, advanced) && Object.ReferenceEquals(((Control)EngineHost.Field(form, "steamBtn")).Parent, advanced), "Advanced settings retain the original engine event-bound controls");
+        var ruleEditor = Named<Button>(form, "openRuleEditor"); var mapRules = (CheckBox)EngineHost.Field(form, "mapRulesBox");
+        Check(Object.ReferenceEquals(ruleEditor, EngineHost.Field(form, "editorBtn")) && ruleEditor.Parent == advanced && ruleEditor.Text == "Rule editor" && ruleEditor.Height >= 34, "Advanced options reach the engine's own rule editor");
+        Check(mapRules.Parent == advanced && mapRules.Checked && mapRules.Text.Contains("BLACK SOULS"), "The game-specific fixes stay on unless the player turns them off");
         Click(advancedToggle); Click(detailsToggle); Layout(form);
         Check(content.GetRowHeights()[content.GetRow(details)] >= 156 && ((TextBox)EngineHost.Field(form, "logBox")).Parent is ThemedLogScroll && ((Control)EngineHost.Field(form, "logBox")).Parent.Parent == details, "Details reveal the original read-only launcher log");
         Click(detailsToggle);

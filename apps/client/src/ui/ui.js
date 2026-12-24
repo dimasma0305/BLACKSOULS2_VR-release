@@ -11,7 +11,10 @@ import { archivedIconCanvas, sheetForIcon } from '../data/iconfallback.js';
 import { itemData, spiritActorId, BAG_MAX } from '../game/state.js';
 import { exchangeRequirements, exchangeMax, purchaseQuantityValid } from '../game/shop-exchange.js';
 import { quickSlots, quickSlotOf, assignQuickSlot, entryStatus } from './quickslots.js';
-import { cleanName, NAME_LEN } from '../network/coopnet.js';
+import { cleanName, typedName, NAME_LEN } from '../network/coopnet.js';
+import * as J from '../game/skilljudge.js';
+import { WALL_VOLUMES, wallSample } from '../combat/bladefx.js';
+import { MacroMenuPart } from './macro-menu.js';
 import { battlerEffects, effectsKey, fitLabel } from './battler-status.js';
 import { NavigationMap } from './navigation-map.js';
 import { DungeonStatus } from './dungeon-status.js';
@@ -131,12 +134,13 @@ function koreanParticles(t) {
 export function stripEscapes(text) {
   return convertEscapes(text).replace(/\x1b[A-Z]+(\[\d+\])?/gi, '').replace(/\x1b./g, '');
 }
-// a message (its lines as the event has them) that is a big banner - VICTORY ACHIEVED: no face, no choices, big
-// letters, one short line of capitals: { text, color }, or null
-export function bannerOf(msg) {
+// a message (its lines as the event has them) that is a big banner - VICTORY ACHIEVED: no face, no choices, and its place
+// in the game's events (ref - coopguard.js refOf) one of BLACK SOULS II's banners (skilljudge.js - by place, never by its
+// words): { text, color }, or null
+export function bannerOf(msg, ref = msg.ref) {
+  if (msg.face || msg.choices || !J.bannerAt(ref)) return null;
   const plain = msg.lines.map(stripEscapes).join(' ').trim();
   const raw = msg.lines.join('');
-  if (msg.face || msg.choices || !/\\\{\\\{/.test(raw) || !/^[A-Z][A-Z !?.]{2,30}$/.test(plain)) return null;
   const cm = /\\C\[(\d+)\]/i.exec(raw);
   return { text: plain, color: cm ? textColor(+cm[1]) : '#ddd' };
 }
@@ -166,6 +170,8 @@ export function drawIcon(ctx, index, x, y, size = 24) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(sheet, (index % 16) * 24, Math.floor(index / 16) * 24, 24, 24, x, y, size, size);
 }
+
+// ------------------------------------------------------------------ text
 
 // Layout converted text into drawable ops; s = canvas pixels per RM pixel, base = the game's font size
 // (lines are 24 RM px apart, taller only for bigger \{ text, like Window_Base). A line that would still run past
@@ -742,7 +748,7 @@ const CHAT_ROWS = [...KEY_ROWS.slice(0, 4), ['.', ',', '?', '!', "'", ':', ';', 
 const NAME_KEY = /^[A-Za-z0-9 _-]$/;
 const clipName = (s, max) => [...String(s || '')].filter(c => NAME_KEY.test(c)).join('').replace(/ {2,}/g, ' ').replace(/^ /, '').slice(0, max);
 class KeyboardPanel {
-  constructor(rows = KEY_ROWS, clip = clipName, clean = cleanName) {
+  constructor(rows = KEY_ROWS, clip = clipName, clean = typedName) {
     this.rows = rows; this.clip = clip; this.clean = clean;
     this.lang = 'en'; this.ko = new Hangul();
     this.unit = 86; this.keyH = 62; this.rowH = 74; this.top = 196;
@@ -909,6 +915,11 @@ class KeyboardPanel {
     return false;
   }
 }
+
+// A server list's rows say beside each server's name whether it is up and how many are on it (watchServers): asked as
+// the list comes up and every STATUS_EVERY s while it stays; no answer within STATUS_WAIT s is a server that is down;
+// what was heard less than STATUS_KEEP s ago is shown at once when a list comes up again
+const STATUS_EVERY = 10, STATUS_WAIT = 3, STATUS_KEEP = 30;   // (uitext.js)
 
 // ------------------------------------------------------------------ UI
 export class UI {
@@ -1520,7 +1531,6 @@ export class UI {
     if (pick === 0 || pick === 3 || input.xrPressed('right', 4) || (!G.vr && input.confirm())) { G.audio?.playSystemSe(1); this.numberDone(); return; }
     if (input.cancel()) { G.audio?.playSystemSe(2); this.numberDone(); }
   }
-
   // ---------------------------------------------------------------- co-op (coop.js)
   // open this world (on this PC's co-op server, or one elsewhere), go into a friend's world (a server from the list, or
   // a new one: its IP, port and PIN), or end it
@@ -1530,8 +1540,8 @@ export class UI {
     const note = this.coopNote(c.lastError, c.lastServer);
     c.lastError = '';
     if (!c.active) {
-      // (the developer's server this game came with - devserver.json: always here)
-      c.devServers.forEach((s, i) => { if (s) items.push({ text: tr('개발자 서버 {n}', { n: i + 1 }), id: 'dev', dev: i, desc: tr('모두가 함께하는 하나의 세계') }); });
+      // (the developer's server this game came with - devserver.json: always here; its row says whether it is up and how many are on it - watchServers)
+      c.devServers.forEach((s, i) => { if (s) items.push({ text: tr('개발자 서버 {n}', { n: i + 1 }), id: 'dev', dev: i, probe: s, desc: tr('모두가 함께하는 하나의 세계') }); });
       items.push({ text: tr('내 세계 열기 (이 PC의 협력 서버)'), id: 'host-here', desc: tr('이 PC에서 협력 서버(coop_server)를 켜 두면 친구가 이 세계에 올 수 있습니다') });
       items.push({ text: tr('친구의 세계로 가기'), id: 'visit', desc: tr('친구가 켠 협력 서버로 들어갑니다') });
       items.push({ text: tr('내 세계 열기 (다른 곳의 협력 서버)'), id: 'host-there', desc: tr('외부 서버에서 열면 다른 사람들이 내 IP를 모릅니다') });
@@ -1572,13 +1582,14 @@ export class UI {
       items.splice(1, 0, c.role === 'world' ? { text: tr('개발자 서버가 예전 버전입니다'), id: 'server-old', desc: tr('서버의 world_server.py와 coop_server.py를 이 게임의 것으로 바꾸고 다시 켜 주세요') }
         : { text: tr('협력 서버가 예전 버전입니다'), id: 'server-old', desc: tr('서버의 coop_server.py를 이 게임의 것으로 바꾸고 다시 켜 주세요') });
     }
+    this.watchServers(items);
     this.list.open(tr('협력'), items, {
       index,
       onSelect: (i, it) => {
         if (it.id === 'dev') this.coopNameFirst().then(ok => { if (ok && c.joinWorld(it.dev)) this.closeMenu(); });
         else if (it.id === 'world-start') this.showWorldStart();
         else if (it.id === 'members') this.showCoopMembers();
-        else if (it.id === 'host-here') this.coopNameFirst().then(ok => { if (ok) { c.openWorld({ local: true, port: G.settings.coopPort || G.coop.defaultPort }); this.closeMenu(); } });
+        else if (it.id === 'host-here') this.coopNameFirst().then(ok => { if (ok) this.coopConnect('host', { local: true, port: G.settings.coopPort || G.coop.defaultPort }); });
         else if (it.id === 'visit') this.coopNameFirst().then(ok => { if (ok) this.showCoopServers('visit'); });
         else if (it.id === 'host-there') this.coopNameFirst().then(ok => { if (ok) this.showCoopServers('host'); });
         else if (it.id === 'players') this.showCoopPlayers();
@@ -1786,20 +1797,28 @@ export class UI {
     const n = G.coop.bans().length;
     return { text: tr('차단 목록 ({n}명)', { n }), id: 'bans', desc: tr('내 세계에 들어올 수 없는 사람 (고르면 차단 풀기)'), enabled: n > 0 };
   }
-  // (an old game's hero may have no English name yet: the name the others will see, first)
+  // (an old game's hero may have no English name yet: the name the others will see, first.) Nobody goes onto a server
+  // without a name (the servers let none in - 'noname': who is who is plain to all, the user 2026-12-11): asked here before
+  // every way onto one; none given - cancelled, or one of signs only - there is no going, and the menu's first line says why
   async coopNameFirst() {
     const c = G.coop;
     if (c.hasName()) return true;
     const v = await this.askText(tr('내 이름 (다른 플레이어에게 보임)'), '', NAME_LEN);
     if (!this.menuOpen) return false;
-    if (v === null || !c.setMyName(v)) { this.showCoopMenu(0); return false; }
+    if (v === null || !c.setMyName(v)) {
+      if (v !== null) G.audio?.playSystemSe(3);
+      c.lastError = v !== null && !cleanName(v) ? 'bad name' : 'denied noname';
+      this.showCoopMenu(0);
+      return false;
+    }
     return true;
   }
   async changeCoopName(index) {
     const c = G.coop;
     const v = await this.askText(tr('내 이름'), c.hasName() ? c.myName() : '', NAME_LEN);
     if (!this.menuOpen) return;
-    if (v !== null && !c.setMyName(v)) G.audio?.playSystemSe(3);
+    // (not taken: another on this server goes by it - setMyName says so -, or it has no letter or digit)
+    if (v !== null && !c.setMyName(v)) { G.audio?.playSystemSe(3); if (!cleanName(v)) this.toast(this.coopNote('bad name')); }
     this.showCoopMenu(index);
   }
   // (host) the guests in this world - each one sent away, or banned
@@ -1864,6 +1883,10 @@ export class UI {
     if (why === 'denied host') return tr('그 서버에는 이미 세계를 연 사람이 있습니다');
     if (why === 'no host') return tr('그 서버에 아직 세계를 연 사람이 없습니다');
     if (why === 'version' || why === 'game') return tr('게임 판본이나 VR 모드 버전이 서로 다릅니다');
+    if (why === 'denied blocked') return tr('PIN을 여러 번 틀려 이 주소가 잠시(10분) 막혔습니다');
+    if (why === 'denied name') return tr('이 서버에 같은 이름의 플레이어가 이미 있습니다. 이름을 바꿔 주세요.');
+    if (why === 'denied noname') return tr('이름을 먼저 정해 주세요 (메뉴 → 협력 → 내 이름)');
+    if (why === 'bad name') return tr('이름에는 영어 글자나 숫자가 하나 이상 있어야 합니다');
     if (why === 'server closed') return tr('서버와의 연결이 끊겼습니다');
     if (why === 'denied kicked' || why === 'kicked') return tr('호스트가 내보냈습니다');
     if (why === 'denied banned' || why === 'banned') return tr('그 세계의 호스트가 차단했습니다');
@@ -1947,13 +1970,57 @@ export class UI {
     const rows = G.chat.log.map(e => ({ text: G.chat.lineOf(e), desc: new Date(e.t).toLocaleTimeString() }));
     this.list.open(tr('채팅 기록'), rows, { index: rows.length - 1, onSelect: () => {}, onCancel: () => this.showChatMenu(1) });
   }
+  // Before going in: the rows of a list that name a server one could go into (it.probe: the server) say beside its name
+  // whether it is up and how many are on it - "확인 중" until it answers, "온라인 3/8" (on it now / at most; "온라인" alone
+  // for a server from before it told the numbers), "오프라인" when nothing answered. Asked as the list comes up and again
+  // while it stays (coop.js askServer: nothing is sent to the server - no name, key or PIN -, and it answers before any PIN)
+  serverStatus(st) {
+    if (!st) return tr('확인 중');
+    if (!st.on) return tr('오프라인');
+    return st.max ? tr('온라인 {n}/{max}', { n: st.n, max: st.max }) : tr('온라인');
+  }
+  watchServers(items) {
+    clearInterval(this.statusTimer);
+    this.statusTimer = null;
+    const rows = items.filter(it => it.probe);
+    if (!rows.length) return;
+    const heard = (this.serverHeard ||= new Map()), asking = (this.serverAsking ||= new Map());
+    const key = s => `${s.ip}:${s.port}`, age = st => (performance.now() - st.at) / 1000;
+    const shown = () => this.list.visible && this.list.items === items;
+    const ask = again => {
+      for (const it of rows) {
+        const k = key(it.probe), st = heard.get(k);
+        if (!again && st && age(st) < 2) continue;           // (heard just now: the list was only drawn anew)
+        // (one question to a server at a time, whichever lists wait for its answer)
+        let q = asking.get(k);
+        if (!q) {
+          q = G.coop.askServer(it.probe, STATUS_WAIT * 1000).then(a => { asking.delete(k); const s = { ...a, at: performance.now() }; heard.set(k, s); return s; });
+          asking.set(k, q);
+        }
+        q.then(s => {
+          const text = this.serverStatus(s);
+          if (it.right === text) return;
+          it.right = text;
+          if (shown()) this.list.draw();
+        });
+      }
+    };
+    for (const it of rows) { const st = heard.get(key(it.probe)); it.right = this.serverStatus(st && age(st) < STATUS_KEEP ? st : null); }
+    ask(false);
+    const timer = this.statusTimer = setInterval(() => {
+      if (shown()) { ask(true); return; }
+      clearInterval(timer);                                  // (the list is gone: no more asking)
+      if (this.statusTimer === timer) this.statusTimer = null;
+    }, STATUS_EVERY * 1000);
+  }
   // the servers met before (settings), and a new one
   showCoopServers(mode) {
     const list = Array.isArray(G.settings.coopServers) ? G.settings.coopServers : [];
     const usable = list.filter(s => mode !== 'host' || s.hostPin);
-    const items = usable.map(s => ({ text: `${s.ip}:${s.port}`, id: 'go', server: s, desc: mode === 'host' ? tr('호스트 PIN으로 이 서버에 내 세계를 엽니다') : tr('이 서버로 들어갑니다') }));
+    const items = usable.map(s => ({ text: `${s.ip}:${s.port}`, id: 'go', server: s, probe: s, desc: mode === 'host' ? tr('호스트 PIN으로 이 서버에 내 세계를 엽니다') : tr('이 서버로 들어갑니다') }));
     items.push({ text: tr('새 서버 추가 (IP·포트·PIN 입력)'), id: 'add' });
     if (list.length) items.push({ text: tr('목록 비우기'), id: 'clear' });
+    this.watchServers(items);
     this.list.open(mode === 'host' ? tr('내 세계를 열 서버') : tr('들어갈 서버'), items, {
       onSelect: (i, it) => {
         if (it.id === 'go') this.coopConnect(mode, it.server);
@@ -1964,8 +2031,8 @@ export class UI {
     });
   }
   coopConnect(mode, server) {
-    if (mode === 'host') G.coop.openWorld(server); else G.coop.visit(server);
-    this.closeMenu();
+    // (not begun - no name: back in the co-op menu, whose first line says why)
+    if (mode === 'host' ? G.coop.openWorld(server) : G.coop.visit(server)) this.closeMenu(); else this.showCoopMenu(0);
   }
   // a new server, in the game's own number input: its IP (four groups of three digits), port and PIN (and, to host
   // on it, its host PIN); it goes to the top of the list
@@ -2023,7 +2090,7 @@ export class UI {
   openNameInput(actor, max) {
     this.sceneOpen = 'name';
     this.placeRoot(true);
-    this.keyboard.open(tr('이름'), cleanName(actor.name), Math.max(1, Math.min(NAME_LEN, (max || 8) * 2)), {
+    this.keyboard.open(tr('이름'), typedName(actor.name), Math.max(1, Math.min(NAME_LEN, (max || 8) * 2)), {
       onDone: v => { actor.name = v; G.coop?.setMyName(v); this.keyboard.close(); this.sceneOpen = null; },
     });
   }
@@ -2417,7 +2484,7 @@ export class UI {
   }
   reopenMain(id) {
     if (['turn', 'speed', 'diff', 'options', 'spectator'].includes(id)) { this.showSettingsMenu(id); return; }
-    if (['map', 'load', 'coop', 'adjust', 'settings'].includes(id)) { this.showToolsMenu(id); return; }
+    if (['map', 'load', 'coop', 'macros', 'adjust', 'settings'].includes(id)) { this.showToolsMenu(id); return; }
     const order = ['items', 'skills', 'equip', 'status', 'oath', 'save', 'title', 'tools'];
     this.menuIndex = id === 'tools' ? this.mainReturnIndex || 0 : Math.max(0, order.indexOf(id)); this.showMainMenu();
   }
@@ -2436,7 +2503,7 @@ export class UI {
     this.menuGroup(tr('모드 도구'), [
       { text: tr('지도'), id: 'map', right: G.vr ? '' : 'N' },
       { text: tr('불러오기'), id: 'load' }, { text: tr('협력'), id: 'coop' },
-      { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
+      { text: tr('매크로'), id: 'macros' }, { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
     ], selected, 'tools');
   }
   showSettingsMenu(selected = 'options') {
@@ -2466,6 +2533,7 @@ export class UI {
       case 'oath': this.showOath(); break;
       case 'status': this.showStatus(); break;
       case 'map': this.showMap(); break;
+      case 'macros': this.showMacros(); break;
       case 'adjust': this.adjTarget = 'weapon'; this.showAdjust(); break;
       case 'save': this.list.close(); G.openSaveMenu?.(); break;
       case 'load': this.list.close(); G.openLoadMenu?.(); break;
@@ -2796,6 +2864,10 @@ export class UI {
       ...(G.vr ? [{ text: tr('무기 무게감'), id: 'weight', right: WEIGHT[s.weaponWeight ?? 2],
         desc: tr('무거운 무기일수록 세게 휘두르면 늦게 따라오고 멈춰도 더 나가며, 수평으로 들면 처집니다 · 가벼운 무기는 손에 딱 붙어 있습니다 (VR)') }] : []),
       { text: tr('이펙트 밝기'), id: 'fx', right: `${Math.round((s.fxBrightness ?? 0.5) * 100)}%`, desc: tr('번쩍임·빛·스킬 애니메이션의 밝기') },
+      { text: tr('무기 잔상'), id: 'bladeTrail', right: s.bladeTrail === false ? tr('끔') : tr('켬'), desc: tr('무기를 벨 때 지나간 자리에 잔상이 잠깐 남습니다 (PC: 베는 동안 · VR: 공격이 들어가는 세기로 휘두를 때)') },
+      { text: tr('벽 불꽃'), id: 'wallSparks', right: s.wallSparks === false ? tr('끔') : tr('켬'), desc: tr('휘두른 무기가 벽이나 바닥에 닿으면 불꽃이 튑니다') },
+      { text: tr('벽 타격 소리'), id: 'wallSound', right: s.wallSound === 0 ? tr('끔') : tr('켬'), desc: tr('휘두른 무기가 벽이나 바닥에 닿아 불꽃이 튈 때마다 나는 소리 (벽 불꽃이 켜져 있을 때만 납니다)') },
+      { text: tr('벽 타격 음량'), id: 'wallVolume', right: `${Math.round((s.wallVolume ?? 0.4) * 100)}%`, desc: tr('벽 타격 소리의 크기 · 바꿀 때마다 들려줍니다') },
       { text: tr('스킬 애니메이션'), id: 'anims', right: ANIMS[s.skillAnims || 'all'], desc: tr('원작 스킬·공격 애니메이션을 대상 위치에 재생합니다') },
       { text: tr('적이 벽 통과'), id: 'walls', right: s.enemyThroughWalls === false ? tr('끔') : tr('켬'), desc: tr('쫓아오는 적이 벽이나 소품에 끼지 않고 통과합니다') },
       { text: tr('쓰러뜨린 적 부활'), id: 'respawn', right: RESPAWN[s.respawn || 'map'], desc: tr('원작은 10초 뒤에 같은 자리에서 다시 나타납니다') },
@@ -2806,6 +2878,9 @@ export class UI {
       { text: tr('강한 공격에 밀려남'), id: 'knock', right: s.hitKnockback === false ? tr('끔') : tr('켬'), desc: tr('보스의 돌진에 맞으면 밀려나고, 뛰어올라 내려찍는 공격에 맞으면 위로 튀어오릅니다 (멀미가 나면 끄세요)') },
       { text: tr('하늘 배경'), id: 'sky', right: s.sky === false ? tr('끔') : tr('켬'), desc: tr('야외 맵의 원작 배경 그림(하늘·바다·우주 등)을 하늘에 두릅니다 (끄면 원작처럼 검은 하늘)') },
       { text: tr('행동 불가 상태이상'), id: 'restrain', right: s.restrainStates === true ? tr('켬') : tr('끔'), desc: tr('수면·스턴 등에 걸리면 원작처럼 그동안 움직이거나 공격할 수 없습니다 (끄면 움직일 수 있음)') },
+      { text: tr('순간 노이즈 때 화면'), id: 'noiseView', right: s.noiseView === 'follow' ? tr('머리를 따라옴') : tr('멈춤 (원작)'), desc: tr('원작은 순간 노이즈 동안 화면이 그대로 멈춥니다 · 헤드셋에서 어지러우면 머리를 따라오게 바꾸세요 (게임은 어느 쪽이든 멈춥니다)') },
+      { text: tr('화면 노이즈'), id: 'fxNoise', right: s.fxNoise === false ? tr('끔') : tr('켬'), desc: tr('원작 연출의 필름 노이즈와 순간 노이즈를 눈앞에 보여 줍니다 (어지러우면 끄세요)') },
+      { text: tr('필드 몬스터 원작 그림'), id: 'fieldSprites', right: s.fieldSprites === true ? tr('켬') : tr('끔'), desc: tr('돌아다니는 몬스터가 전투가 시작되기 전에는 원작의 필드 그림으로 보입니다 (끄면 처음부터 전투 그림)') },
     ];
     this.list.open(tr('전투·화면 설정'), items, {
       index,
@@ -2815,6 +2890,11 @@ export class UI {
         if (it.id === 'swing') s.swingLevel = ((s.swingLevel ?? 2) + 1) % 4;
         if (it.id === 'weight') { s.weaponWeight = ((s.weaponWeight ?? 2) + 1) % 4; G.combat?.weaponLag?.setSway(G.combat.weaponSway()); }
         if (it.id === 'fx') s.fxBrightness = cycle([0.25, 0.5, 0.75, 1], s.fxBrightness ?? 0.5);
+        if (it.id === 'bladeTrail') s.bladeTrail = s.bladeTrail === false;
+        if (it.id === 'wallSparks') s.wallSparks = s.wallSparks === false;
+        // (on or off; how loud - and what a blade dragged along a wall sounds like then)
+        if (it.id === 'wallSound') { s.wallSound = s.wallSound === 0 ? undefined : 0; wallSample(); }
+        if (it.id === 'wallVolume') { s.wallVolume = cycle(WALL_VOLUMES, s.wallVolume ?? 0.4); wallSample(); }
         if (it.id === 'anims') s.skillAnims = cycle(['all', 'skills', 'off'], s.skillAnims || 'all');
         if (it.id === 'walls') s.enemyThroughWalls = s.enemyThroughWalls === false;
         if (it.id === 'respawn') s.respawn = cycle(['map', 'slow', 'original'], s.respawn || 'map');
@@ -2825,6 +2905,9 @@ export class UI {
         if (it.id === 'knock') s.hitKnockback = s.hitKnockback === false;
         if (it.id === 'sky') { s.sky = s.sky === false; G.sky?.refresh(); }
         if (it.id === 'restrain') s.restrainStates = s.restrainStates !== true;
+        if (it.id === 'fxNoise') s.fxNoise = s.fxNoise === false;
+        if (it.id === 'noiseView') s.noiseView = s.noiseView === 'follow' ? undefined : 'follow';
+        if (it.id === 'fieldSprites') s.fieldSprites = s.fieldSprites !== true;
         G.saveSettings?.();
         this.showOptionsMenu(i);
       },
@@ -2858,8 +2941,7 @@ export class UI {
       onCancel: () => this.reopenMain('spectator'),
     });
   }
-
-  // ---- held model adjustment: the hold pose is set by hand (grip adjust mode), size / mirror here ----
+  // ---- held model adjustment: the hold pose is set by hand (grip adjust mode), mirror here ----
   showAdjust(index = 0) {
     const specs = G.combat?.heldSpecs?.() || {};
     const target = this.adjTarget === 'offhand' && specs.offhand ? 'offhand' : 'weapon';
@@ -3493,4 +3575,8 @@ export class UI {
     }
     if (this.pointerLine) this.pointerLine.visible = !!need;
   }
+}
+// (the macro menu's own methods - macro-menu.js)
+for (const k of Object.getOwnPropertyNames(MacroMenuPart.prototype)) {
+  if (k !== 'constructor') Object.defineProperty(UI.prototype, k, Object.getOwnPropertyDescriptor(MacroMenuPart.prototype, k));
 }

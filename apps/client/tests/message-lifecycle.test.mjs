@@ -79,8 +79,11 @@ function environment(t) {
 
 test('an acknowledged page is removed when the next original message becomes a banner, including the following transfer', t => {
   const { ui, map, frame, until } = environment(t);
-  map.interpreter.setup([...message('A neutral introduction.'), ...message('\\{\\{VICTORY ACHIEVED'),
-    command(201, [0, 2, 1, 1, 2, 2]), end()]);
+  // (a banner is known by its place in the game's events, never by its words: common event 12, its command 2)
+  const list = [...message('A neutral introduction.'), ...message('\\{\\{VICTORY ACHIEVED'),
+    command(201, [0, 2, 1, 1, 2, 2]), end()];
+  $data.commonEvents = [{ id: 12, list }];
+  map.interpreter.setup(list);
   frame(); until(() => ui.msg?.state === 'waitInput'); frame(['Enter']);
   assert.equal(ui.msg, null); assert.ok(ui.heldMessage); assert.equal(ui.msgPanel.mesh.visible, true);
   frame();

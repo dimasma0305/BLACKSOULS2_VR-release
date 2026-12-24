@@ -175,9 +175,9 @@ test('an opening desktop swing can roll after its actual hit starts the first ba
   e.combat.playerHitEnemy = () => { hits++; if (!e.combat.inCombat) e.fight([e.enemy]); };
   e.input.pressed = true; e.combat.updatePlayerAttack(0); e.input.pressed = false;
   assert.equal(e.combat.inCombat, false); assert.ok(e.combat.swing.action.ticket);
-  e.advance(0.1); e.combat.updatePlayerAttack(0.1);
-  assert.equal(hits, 1); assert.equal(e.combat.inCombat, true); assert.equal(e.combat.bonusStatus(), null);
   e.advance(0.13); e.combat.updatePlayerAttack(0.13);
+  assert.equal(hits, 1); assert.equal(e.combat.inCombat, true); assert.equal(e.combat.bonusStatus(), null);
+  e.advance(0.16); e.combat.updatePlayerAttack(0.16);
   assert.equal(e.combat.bonusStatus()?.count, 1); assert.equal(e.rolls, 1);
 });
 

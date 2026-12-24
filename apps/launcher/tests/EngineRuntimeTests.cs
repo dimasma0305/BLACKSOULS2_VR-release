@@ -79,6 +79,14 @@ internal static class EngineRuntimeTests
                 client.Headers[HttpRequestHeader.ContentType] = "application/json";
                 client.UploadString(url + "api/settings", "{\"synthetic\":true}");
                 Check(client.DownloadString(url + "api/settings") == "{\"synthetic\":true}", "Settings use the explicitly isolated test save folder");
+                Check(client.DownloadString(url + "api/manifest").Contains("\"mapRules\":true") || client.DownloadString(url + "api/manifest").Contains("\"mapRules\": true"), "Manifest tells the client the game-specific fixes are on");
+                string firstRules = "{\"maps\":{\"5\":{\"wallCap\":3}}}", nextRules = "{\"enemies\":{\"541\":{\"holdPlace\":false}}}";
+                client.UploadString(url + "api/userrules", firstRules); client.UploadString(url + "api/userrules", nextRules);
+                Check(client.DownloadString(url + "api/userrules") == nextRules && File.ReadAllText(Path.Combine(saves, "user_rules.json.bak")) == firstRules, "Player rules are kept in the saves folder with one backup");
+                bool rulesRefused = false;
+                try { client.UploadString(url + "api/userrules", "{\"spells\":{}}"); }
+                catch (WebException error) { rulesRefused = ((HttpWebResponse)error.Response).StatusCode == HttpStatusCode.BadRequest; }
+                Check(rulesRefused && client.DownloadString(url + "api/userrules") == nextRules, "Data that is not rules is refused and changes nothing");
                 byte[] oldExport = { 4, 8, 48 }, newExport = { 4, 8, 91, 0 };
                 client.UploadData(url + "api/rmexport/Save03.rvdata2", oldExport);
                 client.UploadData(url + "api/rmexport/Save03.rvdata2", newExport);

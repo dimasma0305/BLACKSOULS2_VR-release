@@ -56,7 +56,8 @@ test('a transfer-door stair without an upper room joins both flights and its mid
 test('a source-specific stair profile leaves unrelated maps and ordinary sustained wall faces untouched', async t => {
   await environment(t); const { grid, lowerRoom } = stairs();
   const mesh = await buildMapMesh(grid, { ...meshHintOptions(314), floorHints: [lowerRoom], analysisOnly: true });
-  near(mesh.floorAt(82, 30), 0); near(mesh.floorAt(82, 31), -2);
+  // (walkable wall-side cells take the level of the floor beside them, in turn - no profiled landing between)
+  near(mesh.floorAt(82, 30), -2); near(mesh.floorAt(82, 31), -2);
   assert.equal(mesh.isSolid(80, 29), true);
   assert.equal(meshHintOptions(314).floorHints, null);
 });

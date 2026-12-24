@@ -1,5 +1,36 @@
 # Developer notes: BLACK SOULS II VR
 
+## Upstream integration (0.2.56)
+
+Integrates the five upstream commits after 14de54f through
+9c6541013a1f85131734500704eac93a29f31032 (2026.12.12-4) as a real merge. Keep the
+fork's R Skills/profile/Bonus Action chains, portraits, translucent HUD/navigation,
+native input, event ownership, terrain fixes and save exporter.
+
+Ported: macros (game/macros.js, combat/macros.js, ui/macro-menu.js, listed under Mod
+tools), player rules and the rule editor (mapedit.html, editor/, game/userrules.js),
+blade trails and wall sparks, per-element shot looks, mirrored reflected shots, screen
+noise, stage-set rooms, weapon pace, id/place-based kill choices, Break changes, and
+co-op name ownership. world/worldfx.js carries only the stage-set ring: the fork's own
+fog, weather and world tone stay the only implementation. The launcher exposes the
+engine's map-rules switch and editor button in Advanced options. The editor's text
+is Korean upstream and is not translated here.
+
+Files that merge without a conflict can still lose fork behavior. This merge silently
+dropped the weapon-level argument in weaponlag.js, the knockback setting and
+restrained check in player.js, and the held-page checks in character.js. They are
+restored; upstream-ported-features.test.mjs covers the player settings. Review
+automerged files against the fork, not only the conflicts.
+
+Stage sets advance only while a play is active (theater.update drives terrain.update).
+
+Validation: 1,518 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python
+protocol/config cases, 13 packaging cases and all Windows native gates pass. A desktop
+browser run on extracted game data with most artwork missing loaded 14 maps, started about 50
+fights, saw enemy attacks and shots, opened the macro menu and rule editor, and raised
+and struck all five Grand Guignol rooms without script or shader errors. Co-op between
+two live players and physical headsets were not tested.
+
 ## Upstream integration (0.2.55)
 
 Integrates the five upstream commits after 938b527 through
@@ -91,8 +122,8 @@ the pull request, rather than repeated community-edition banners.
 
 ## Project background
 
-Modified community fork by dimasma0305, integrating Lobewarms release 2026.10.26-9
-at 14de54f9bd3d07552b1bbdfe63384d8256d6ce3b. The published upstream launcher
+Modified community fork by dimasma0305, integrating Lobewarms release 2026.12.12-4
+at 9c6541013a1f85131734500704eac93a29f31032. The published upstream launcher
 source is pinned under apps/engine and compiled as BlacksoulsVR.Engine.exe.
 Our source-built BlacksoulsVR.exe detects games first, hosts the engine's launcher
 form and supplies the fork updater described below. The upstream checker is
@@ -111,7 +142,8 @@ apps/client/                    npm workspace: Vite browser app
     core/ data/ game/ world/     runtime, loading, interpreter, map systems
     entities/ combat/ ui/       characters, battles, presentation
     network/ vr/               co-op, headset and controller support
-  public/                      runtime configuration and legacy map-editor data
+  mapedit.html                 rule editor page (second Vite entry)
+  public/                      runtime configuration
   tests/                       JavaScript regression tests
 apps/engine/                   pinned upstream C# engine source and provenance
 packages/coop-server/           installable Python package
@@ -243,8 +275,9 @@ systems still share the upstream `G` context; directory separation is not a clai
 that all engine systems have been decoupled.
 
 `public/` holds files whose runtime URLs are part of the launcher's contract.
-In particular, `src/maphints.user.json` stays at that URL for compatibility with
-the upstream map editor. It is editable data, not an unbundled source module.
+`mapedit.html` is a second Vite entry and keeps that URL: the engine's rule editor
+button opens it. Player rules live in `saves/user_rules.json` through
+`/api/userrules`; the former `src/maphints.user.json` is no longer read or shipped.
 
 ## Server
 
@@ -283,7 +316,7 @@ BLACKSOULS_VR/                  generated release layout
     licenses/                  third-party licenses
     devserver.json
     version.txt
-    src/maphints.user.json      legacy map-editor URL
+    mapedit.html               rule editor
 ```
 
 CI builds and tests on Windows and Linux. Tag releases promote the already-tested
@@ -309,8 +342,8 @@ packaged FORK_README.md duplicated the player guides and is no longer shipped.
 Setup removes those two superseded documents on upgrade. START_HERE.txt is the
 player entry point; this AGENTS.md carries development notes. Keep upstream.json:
 it supplies the launcher's integrity check. Preserve app/version.txt until the
-upstream launcher contract is independently checked; devserver.json and map hints
-are consumed by the client. Original multilingual documentation is retained.
+upstream launcher contract is independently checked; devserver.json
+is consumed by the client. Original multilingual documentation is retained.
 
 Update versions through parsed fields in package-lock.json; never do a global
 substring replacement, which can also alter dependency versions and URLs.

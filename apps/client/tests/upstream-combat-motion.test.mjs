@@ -42,9 +42,18 @@ test('actual equipped weapon weight changes PC swing duration and stamina once w
     equip(id, agi, rate); assert.ok(Math.abs(combat.weaponPace - pace) < 1e-12);
     const nativeAGI = actor.agi, mp = actor.mp;
     combat.updatePlayerAttack(0);
-    assert.ok(Math.abs(combat.swing.duration - 0.32 / pace) < 1e-12);
+    // (a plain or heavy weapon's blow at 0.8 of the old pace, a light one's at 0.9)
+    assert.ok(Math.abs(combat.swing.duration - 0.32 / (pace * (pace > 1 ? 0.9 : 0.8))) < 1e-12);
     assert.ok(Math.abs(1 - combat.stamina - 0.1 / pace) < 1e-12);
     assert.equal(actor.agi, nativeAGI); assert.equal(actor.mp, mp);
+  }
+});
+
+test('an AGI buff quickens the next PC blow, two levels bringing a plain weapon back to its old speed', t => {
+  const { combat, actor, equip } = environment(t);
+  for (const [level, duration] of [[1, 0.32 / Math.sqrt(0.8)], [2, 0.32], [3, 0.32]]) {
+    equip(1, 0); combat.swing = null; actor.buffs[6] = level; combat.updatePlayerAttack(0);
+    assert.ok(Math.abs(combat.swing.duration - duration) < 1e-12, `level ${level}`);
   }
 });
 

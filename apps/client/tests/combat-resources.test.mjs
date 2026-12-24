@@ -2,11 +2,14 @@ import { combatMotion } from './helpers/combat-motion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { fakeDocument } from './helpers/canvas.mjs';
+import { reflectionsLandAtOnce } from './helpers/reflection.mjs';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { BattlerBase } from '../src/game/state.js';
 
 globalThis.addEventListener ||= () => {};
+globalThis.document ||= fakeDocument();
 const { CombatSystem } = await import('../src/combat/combat.js');
 const trait = (code, data_id, value) => ({ code, data_id, value });
 const attack = (type = 1, formula = '100', effects = []) => ({ id: 900, name: 'Resource attack', note: '', hit_type: 1,
@@ -37,6 +40,7 @@ function environment(t) {
     player: { invuln: 0, headWorld: () => new THREE.Vector3() }, input: { haptic() {} },
     screen: { hurtFlash() {}, hitShake() {}, playAnimationOn() {} }, map: { playerChar: { fx: 0, fy: 0 } },
   });
+  reflectionsLandAtOnce(combat);
   const enemy = { alive: true, hidden: false, b: new Battler(), battle: {}, h: 1.6, state: 'chase', knock: { x: 0, y: 0 },
     worldPos: () => new THREE.Vector3(1, 0, 1), drawBar() {} };
   t.mock.method(Math, 'random', () => 0.5);

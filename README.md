@@ -84,6 +84,8 @@ This video shows an earlier version; the current interface and features may diff
 - Corrections to terrain, floating scenery, area skies and environmental colours.
 - Earned Steam achievement support when playing a compatible Steam copy.
 - Export a mod save for continuing in the original 2D game.
+- Macros that change equipment, use items and cast skills from a single quick slot.
+- A rule editor for your own map, companion, enemy, equipment and skill rules (its text is in Korean).
 
 To return to the original game, choose **Export to an original save** on the title
 screen. Choose your mod save and an original slot, then open the export folder.
@@ -136,6 +138,7 @@ It remembers your selected folder after you launch the game.
 - **Menus:** The original layout returns: Items, Skills, Equipment, Status, Covenants, Save and Game End on the left, character details on the right. Use the mouse or arrows and **Enter / Z**. **Esc / X** goes back. Scroll long lists with the wheel or scrollbar. Open the separate **Mod tools** button (or **F1** while the menu is open) for Map, Load, Co-op and Settings.
 - **PC HUD:** Translucent panels use the original battle portrait strip, gauges and status icons. Resources stay in a fixed corner; priority effects stay visible above them. Open **Menu → Status** for every effect. Item pickups appear quietly at the lower right and repeated gains combine.
 - **Status effects:** Nearby enemies show their name, health and effects overhead. VR keeps the wrist HUD; extra effects cycle into view and **Menu → Status** shows the complete list.
+- **Macros:** Open **Menu → Mod tools → Macros**, choose **New macro** and add its steps. Put the macro in a quick slot to use it.
 - **Held equipment:** PC weapons rest low at the side and disappear during menus and dialogue, keeping the room and people in view.
 - **Stats and speed:** Equipment changes combat stats, damage, resistances and on-hit effects. AGI affects formulas that use it; walking speed is controlled separately by Run like Dodo. Extra-action bonuses shorten desktop and ranged attack recovery. VR melee follows your physical swing.
 - **Weapon stun:** Successful stun effects interrupt enemy attacks and briefly prevent actions. The enemy's effects show the original Stun icon. Listed chances are adjusted by enemy resistance and luck; immune enemies cannot be stunned.

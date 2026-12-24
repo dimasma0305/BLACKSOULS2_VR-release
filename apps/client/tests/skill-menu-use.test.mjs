@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { fakeDocument } from './helpers/canvas.mjs';
 import { G } from '../src/core/globals.js';
 
 globalThis.location = { search: '?lang=en' };
 globalThis.addEventListener ||= () => {};
+globalThis.document ||= fakeDocument();
 const { $data } = await import('../src/data/data.js');
 const { GameState, BattlerBase } = await import('../src/game/state.js');
 const { GameMap } = await import('../src/world/gamemap.js');

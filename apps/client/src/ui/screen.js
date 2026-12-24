@@ -5,6 +5,9 @@ import { $data } from '../data/data.js';
 import { T } from '../world/mapmesh.js';
 import { loadCanvas } from '../data/assets.js';
 import { WorldWeather } from '../world/weather.js';
+import { builtinRules } from '../world/maphints.js';
+
+const WEATHERS = ['none', 'rain', 'storm', 'snow'];       // (as a co-op message numbers them - fxState)
 
 // brightness of flashes and animation sprites (setting 이펙트 밝기)
 const fxk = () => THREE.MathUtils.clamp(G.settings.fxBrightness ?? 0.5, 0.1, 1);
@@ -229,9 +232,25 @@ export class ScreenFx {
     this.weather ||= new WorldWeather(G.three?.scene);
     this.weather.set(type, power, frames);
   }
+  // what of the mist, the film noise and the weather shows now, for co-op guests on this map (coop.js screenMsg) - and,
+  // for such a guest, what the one running its map shows (null: its own again)
+  fxState() {
+    const w = this.weather, i = Math.max(0, WEATHERS.indexOf(w?.target > 0 ? w.type : 'none'));
+    return [G.environment?.cues?.richFog ? 1 : 0, G.state?.system?.filmNoise ? 1 : 0, i, i ? Math.round(w.target * 10) / 10 : 0];
+  }
+  setRemoteFx(fx) {
+    if (!fx && !this.remoteFx) return;
+    const was = this.remoteFx;
+    this.remoteFx = fx ? fx.slice() : null;
+    if (G.noise) G.noise.remote = fx ? !!fx[1] : null;
+    G.environment?.setRemoteFog?.(fx ? !!fx[0] : null);
+    if (!fx) this.setWeather('none');
+    else if (!was || was[2] !== fx[2] || was[3] !== fx[3]) this.setWeather(WEATHERS[fx[2]] || 'none', fx[3], 0);
+  }
   get weatherDimness() { return this.weather?.dimness || 0; }
   clearWeather() { this.weather?.dispose(); this.weather = null; }
-  effectHook(name, args) { G.environment?.effectHook(name, args); }
+  // (the mist, the sunshine, the leaves: environment-effects.js; the film noise and its flash: screen-noise.js)
+  effectHook(name, args) { G.environment?.effectHook(name, args); G.noise?.hook(name); }
   // being hit: the edges of the view flush red (setting 피격 붉은 테두리)
   hurtFlash(strength = 1) {
     if (G.settings.hitFlash === false) return;
@@ -381,7 +400,7 @@ export class ScreenFx {
           if (Math.round(tm.frame * rate) === frame) {
             if (tm.se?.name && !opts.mute) G.audio?.playSe(tm.se, sePos);          // (mute: its pictures only)
             if (tm.flash_scope === 1 && !onPlayer && show) G.combat?.flashAt?.(pos, tm.flash_color);
-            if (tm.flash_scope === 2 && !NO_SCREEN_FLASH.has(anim.id)) fx.startFlash(tm.flash_color, tm.flash_duration * rate);
+            if (tm.flash_scope === 2 && !(NO_SCREEN_FLASH.has(anim.id) && builtinRules())) fx.startFlash(tm.flash_color, tm.flash_duration * rate);
             if (tm.flash_scope === 3) opts.onHide?.(tm.flash_duration * rate);
           }
         }

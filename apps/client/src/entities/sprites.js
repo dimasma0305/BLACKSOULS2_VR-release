@@ -10,6 +10,10 @@ import { tileFurniture, furnitureGeometry, isUprightFurnitureTile } from './furn
 import { isLyingTile } from './lying.js';
 import { corpseDepth, corpseSides } from './remains.js';
 import { characterPropProfile, characterPropFrame, characterTableGeometry } from './character-props.js';
+import { worldFx } from '../world/worldfx.js';
+// (an event is of the map itself: where a stage set spreads over the map, drawn on the map's side of the circle only -
+// worldfx.js; what else is drawn this way - another player's body - wherever it is)
+const ofMap = (mat, ch) => worldFx(mat, ch?.isEvent ? 'map' : null);
 
 const sheetCache = new Map();
 async function loadSheet(name) {
@@ -144,6 +148,15 @@ export async function doorPictureHeight(name, charIndex) {
   const info = sheetInfo(name, sheet.canvas);
   const scale = info.object ? 1.0 : 1.25;
   return (info.fh - bottomMargin(name, sheet.canvas, info, charIndex)) / TS * scale;
+}
+
+// whether a character of the map is out of sight now: made unseen (Set Move Route: transparent), an event with no page
+// that holds or erased, one the fights hide (the event of a fight going on, a roaming monster shown as its body, one an
+// arena shuts out - combat hidesEvent). A co-op phantom's copy of the world another runs: as it is there (coop.js). The
+// world's sprites (place) and the map in the corner (minimap.js) both go by this
+export function characterHidden(c) {
+  const net = c.net && G.coop?.phantom && !G.coop.leadsNow ? c.net : null;
+  return !!(net ? net.hidden : c.transparent || (c.isEvent && (!c.page || c.erased)) || G.combat?.hidesEvent?.(c));
 }
 
 export function sheetInfo(name, canvas) {
@@ -305,8 +318,8 @@ export class CharacterSprite {
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, this.bodyDepth ? this.bodyDepth + 0.015 : 0.07, 0);
     } else geo.translate(0, h / 2, 0);
-    const mat = new THREE.MeshLambertMaterial({ map: this.isFurniture ? null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: THREE.DoubleSide,
-      transparent: this.translucent, depthWrite: !this.translucent });
+    const mat = ofMap(new THREE.MeshLambertMaterial({ map: this.isFurniture ? null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: THREE.DoubleSide,
+      transparent: this.translucent, depthWrite: !this.translucent }), this.ch);
     this.mesh = new THREE.Mesh(geo, mat);
     // facade objects (doors set into a wall) do not rotate; chests etc. stand in front of the wall
     this.facade = !lying && (info.object || this.isDoorGraphic()) && (this.mapInfo.isWall(c.x, c.y - 1) || !!this.mapInfo.isDoorway?.(c.x, c.y)) && this.isDoorLike();
@@ -372,7 +385,7 @@ export class CharacterSprite {
     if (!cv || !this.mesh) return null;
     const t = SLAB_THICKNESS / 2 * T / TS;
     const g = new THREE.Group();
-    const face = new THREE.MeshLambertMaterial({ map: this.mesh.material.map, alphaTest: 0.4 });
+    const face = ofMap(new THREE.MeshLambertMaterial({ map: this.mesh.material.map, alphaTest: 0.4 }), this.ch);
     const plane = new THREE.PlaneGeometry(T, T).translate(0, T / 2, 0);
     const front = new THREE.Mesh(plane, face), back = new THREE.Mesh(plane, face);
     front.position.z = t;
@@ -383,7 +396,7 @@ export class CharacterSprite {
     if (sides) {
       sides.translate(0, TS / 2, 0);
       sides.scale(T / TS, T / TS, T / TS);
-      g.add(new THREE.Mesh(sides, new THREE.MeshLambertMaterial({ vertexColors: true })));
+      g.add(new THREE.Mesh(sides, ofMap(new THREE.MeshLambertMaterial({ vertexColors: true }), this.ch)));
     }
     this.group.add(g);
     this.slab = g;
@@ -478,11 +491,10 @@ export class CharacterSprite {
       this.loading = key;
       this.rebuild(key).finally(() => { if (this.loading === key) this.loading = null; });
     }
-    // (a co-op phantom's copy of the host's world: shown as the host's is - coop.js)
-    const net = c.net && G.coop?.phantom && !G.coop.leadsNow ? c.net : null;
+    // (out of sight - characterHidden: a co-op phantom's copy of the host's world as the host's is)
     // (a tile the map's 3D view builds as the rest of a thing it draws - mapbuild.js eventPieces: 동화 창고's bookshelves - is
     // drawn there, not again here)
-    const hidden = !this.mesh || (net ? net.hidden : c.transparent || (c.isEvent && (!c.page || c.erased)) || G.combat?.hidesEvent?.(c)) ||
+    const hidden = !this.mesh || characterHidden(c) ||
       (c.isEvent && c.tileId > 0 && G.view?.mesh?.eventPieces?.get(c.id) === c.tileId);
     this.hiddenNow = hidden;
     this.group.visible = !hidden;
@@ -491,8 +503,10 @@ export class CharacterSprite {
     if (this.slab) { this.slab.visible = false; this.mesh.visible = true; }
     this.setFaces(0);
     this.setSide(THREE.DoubleSide);
-    const rx = c.prevRealX !== undefined ? c.prevRealX + (c.realX - c.prevRealX) * alpha : c.realX;
-    const ry = c.prevRealY !== undefined ? c.prevRealY + (c.realY - c.prevRealY) * alpha : c.realY;
+    // (a roaming monster drawn as its event's own picture where its body is - setting 필드 몬스터 원작 그림, symbols.js fieldLook)
+    const fl = c.isEvent ? G.combat?.fieldLook?.(c) : null;
+    const rx = fl ? fl.fx : c.prevRealX !== undefined ? c.prevRealX + (c.realX - c.prevRealX) * alpha : c.realX;
+    const ry = fl ? fl.fy : c.prevRealY !== undefined ? c.prevRealY + (c.realY - c.prevRealY) * alpha : c.realY;
     const jump = c.jumping() ? c.jumpHeight() / TS * T : 0;
     // standing on a cell that is solid in 3D (set into a wall, sitting on a rock or a throne): the 2D
     // view draws it over the wall, so it goes onto the block's face (or on top) instead of inside it
@@ -582,9 +596,10 @@ export class CharacterSprite {
     this.mesh.scale.setScalar(onPicture && !info.object && !info.tile ? 1 / 1.25 : 1);
     if (info.tile || this.propGeometry) return;
     let row;
-    if (info.object || this.facade || this.mode === 'lie' || flatSpot || this.isCorpseGraphic() || this.rowsFixed || onPicture) row = (c.direction - 2) / 2;
+    const dirNow = fl?.dir ?? c.direction;
+    if (info.object || this.facade || this.mode === 'lie' || flatSpot || this.isCorpseGraphic() || this.rowsFixed || onPicture) row = (dirNow - 2) / 2;
     else {
-      const fv = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] }[c.direction] || [0, 1];
+      const fv = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] }[dirNow] || [0, 1];
       let vx = viewer.x - wx, vz = viewer.z - wz;
       const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
       const dot = fv[0] * vx + fv[1] * vz;
@@ -595,7 +610,7 @@ export class CharacterSprite {
         row = (vx * right[0] + vz * right[1]) > 0 ? 2 : 1; // seen from its right side it faces screen-right
       }
     }
-    const pattern = c.pattern < 3 ? c.pattern : 1;
+    const pattern = fl ? fl.pattern : c.pattern < 3 ? c.pattern : 1;
     this.updateBodySides(row, pattern);
     const bx = info.single ? 0 : (c.characterIndex % 4) * 3;
     const by = info.single ? 0 : Math.floor(c.characterIndex / 4) * 4;
