@@ -17,6 +17,8 @@ import { showManualSaveMenu } from '../game/manual-save-menu.js';
 import { showOriginalSaveExport } from '../ui/original-save-menu.js';
 import { GameMap } from '../world/gamemap.js';
 import { Player } from '../entities/player.js';
+import { Swim } from '../world/swim.js';
+import { loadPhysics } from '../world/physics.js';
 import { Input } from './input.js';
 import { UI, loadUiAssets, FONT } from '../ui/ui.js';
 import { AudioManager } from '../ui/audio.js';
@@ -37,6 +39,7 @@ import { Scenery } from '../world/scenery.js';
 import { MapAtmosphere } from '../world/atmosphere.js';
 import { EnvironmentEffects } from '../world/environment-effects.js';
 import { WorldTone } from '../world/world-tone.js';
+import { ShaderGate } from './shader-gate.js';
 import { BalloonIcon } from '../ui/balloons.js';
 import { loadScriptData } from '../data/scriptdata.js';
 import { loadGameFonts } from '../ui/fonts.js';
@@ -67,6 +70,7 @@ setStatus(tr('로딩 중...'));
 
 // ------------------------------------------------------------------ three.js setup
 const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
+renderer.debug.checkShaderErrors = !!import.meta.env?.DEV;       // (asking after each new shader stops everything until it is made)
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
@@ -88,6 +92,8 @@ rig.add(camera);
 const atmosphere = new MapAtmosphere(scene);
 G.three = { renderer, scene, camera, rig };
 G.worldTone = new WorldTone(scene);
+const shaders = new ShaderGate(renderer);
+G.shaders = shaders;
 const spectator = new Spectator(renderer, scene);
 G.spectator = spectator;
 const viewMode = new ViewMode(renderer, camera, rig, { spectator, releaseTarget: freeXrTarget, isGameplay: () => mode === 'game' });
@@ -151,6 +157,7 @@ G.movies = new MoviePlayer(scene, camera, { isAway: () => G.vr && (G.xrAway || v
 const moviePresentation = new MoviePresentation();
 G.pictures = new PictureLayer(G.ui, camera);
 G.player = new Player(rig, camera);
+G.swim = new Swim();
 G.combat = new CombatSystem(scene);
 G.arena = new BossArena(scene);
 G.theater = new Theater(scene);
@@ -382,7 +389,7 @@ let reseeding = false;
 function checkReach() {
   const p = G.map.playerChar;
   // (not while a stage set lies over the map - stageset.js: the ground under the player is that set's, not this map's tops)
-  if (reseeding || transferBusy || G.terrain?.set || G.breach?.cell(p.x, p.y) || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
+  if (reseeding || transferBusy || G.terrain?.set || G.breach?.cell(p.x, p.y) || G.cleared?.cell(p.x, p.y) || !view.mesh?.isRaisedTop?.(p.x, p.y)) return;
   reseeding = true;
   presentMap([...(view.seeds || []), [p.x, p.y]], true).catch(e => console.error('map rebuild failed', e)).finally(() => { reseeding = false; });
 }
@@ -417,7 +424,7 @@ async function performTransfer() {
     if (t.dir) m.playerChar.direction = t.dir;
     G.player.teleportTo(t.x, t.y, t.dir);
     m.afterTransfer();
-    if (changed) { G.combat.onMapLoaded(); G.sandbox.onMap(); }
+    if (changed) { G.combat.onMapLoaded(); G.sandbox.onMap(); await shadersReady(); }
     // (one reserved while this one loaded - the way into a co-op world taken in the middle of an opening's transfer - is
     // not dropped with it: it goes next)
     if (m.transfer === t) { m.transfer = null; m.transferring = false; }
@@ -435,6 +442,24 @@ async function performTransfer() {
   }
   transferBusy = false;
 }
+// all that is to be seen here made ready behind the black screen. Not for ever: what is late then comes into the picture later
+async function shadersReady(most = 40000) {
+  const until = performance.now() + most;
+  await loadPhysics();
+  G.combat.breach?.warmUp(9);
+  loadingShaders = true;
+  try {
+    await waitFrames(2);
+    if (!shaders.idle) setStatus(tr('화면 준비 중...'));
+    for (const l of [G.combat.great, G.combat.cheat]) {
+      // (the cheats are not `on` before one has arrived)
+      if (!l || !(l.on || l === G.combat.cheat && !G.coop?.active && !G.terrain?.set)) continue;
+      do { l.prepare(true); await waitFrames(1); } while (l.toMake?.length && performance.now() < until);
+    }
+    while (!shaders.idle && performance.now() < until) await waitFrames(2);
+  } finally { loadingShaders = false; }
+}
+let loadingShaders = false;
 const frameWaiters = [];
 function waitFrames(n) { return new Promise(r => frameWaiters.push({ n, r })); }
 
@@ -456,7 +481,7 @@ async function saveVr(slot = 1, silent = false, kind = 'vr') {
   if ((kind === 'world') !== (G.coop.role === 'world')) return false;      // (never the one kind of save for the other)
   if (DEV_RUN) { if (!silent) G.ui.toast(tr('개발용 실행: 저장하지 않습니다')); return false; }
   const pc = G.map.playerChar;
-  const [startX, startY] = G.breach ? G.breach.outside(pc.x, pc.y) : [pc.x, pc.y];     // (never saved inside a wall one has broken)
+  const [startX, startY] = G.swim.swimming ? G.swim.outside(pc.x, pc.y) : G.cleared?.cell(pc.x, pc.y) ? G.cleared.outside(pc.x, pc.y) : G.breach ? G.breach.outside(pc.x, pc.y) : [pc.x, pc.y];     // (never saved inside a wall one has broken, where a thing stood, nor in the water)
   G.state.start = { x: startX, y: startY, dir: pc.direction, moveSpeed: normalizeMoveSpeed(pc.moveSpeed) };
   G.state.mapId = G.map.mapId;
   const leader = G.state.party.leader();
@@ -763,6 +788,7 @@ function updatePlayerBalloon(head) {
   b.over.update(b.emote ? pc.balloonId : 0, pc.balloonTime, 0);
 }
 let lastFrameError = '';
+const reflectHead = new THREE.Vector3();
 function frame(_time, xrFrame) {
   try { viewMode.beforeFrame(xrFrame); frameBody(xrFrame); } catch (e) {
     const msg = String(e?.message || e);
@@ -887,7 +913,7 @@ function frameBody(xrFrame) {
       if (markers.update(held ? 0 : dt, head)) refreshExitMarkers(true);
       view.mesh.update(G.time);
       atmosphere.update(head);
-      G.scenery.update(dt, head, { dim: (G.screen.weatherDimness || 0) / 255, walkers: grassWalkers(), field: G.combat.groundMagic?.field });
+      G.scenery.update(dt, head, { dim: (G.screen.weatherDimness || 0) / 255, walkers: grassWalkers(), field: G.combat.groundMagic?.field, flow: G.combat.cheat?.flow ?? 1 });
       G.environment.update(dt, head);
       G.chat.update(head);
       G.coop.update(dt, head);               // (last: a visit that ends here sends the player elsewhere at once)
@@ -906,6 +932,8 @@ function frameBody(xrFrame) {
   moviePresentation.apply(G);
   G.input.endFrame();
   G.screen.beginShake(G.three?.rig, dt);
+  shaders.look(scene, camera, { unhurried: loadingShaders });
+  if (mode === 'game' && view.mesh) G.scenery.reflect(scene, camera, camera.getWorldPosition(reflectHead));
   // (drawn as ever - but for the flash of noise: screen-noise.js)
   renderWithXrStatus(renderer, scene, camera, xrFrame, session => vrButton.notifyPose(session),
     () => G.noise.render(renderer, scene, camera));

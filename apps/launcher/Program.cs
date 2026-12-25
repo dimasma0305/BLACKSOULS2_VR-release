@@ -47,6 +47,7 @@ namespace BlacksoulsCommunity
                 int screenshotIndex = args.IndexOf("--screenshot");
                 using (Form launcher = EngineHost.Create(AppDirectory, args.ToArray(), screenshotIndex < 0))
                 {
+                    if (screenshotIndex < 0) GraphicsChoice.Apply(launcher);
                     if (screenshotIndex >= 0 && screenshotIndex + 1 < args.Count)
                     {
                         launcher.StartPosition = FormStartPosition.Manual;

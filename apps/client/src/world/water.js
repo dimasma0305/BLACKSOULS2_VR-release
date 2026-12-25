@@ -1,0 +1,757 @@
+// Lakes, rivers and seas with the richer scenery on (scenery.js): where the original lays its water tiles there is a bed of earth
+// that slopes down from the shore, and clear water over it - shallow it shows the ground, deep it takes the colour the tile is
+// drawn in, and it mirrors what stands round it. Looks only: where one can walk is as before, and the original's own water tiles
+// are only put out of sight (hidePart) and come back with dispose().
+import * as THREE from 'three';
+import { TS, isA1, isWater, isWaterfall, isVisible } from './tiles.js';
+import { hidePart, showPart } from './breakables.js';
+import { RICH, RELIEF } from './surface.js';
+import { PIT, dip, edgeOf, landOf, spanOf } from './craters.js';
+import { aside } from './borders.js';
+import { worldFx } from './worldfx.js';
+import { pixelTexture } from '../data/assets.js';
+import { WAVES, Waves, sunken } from './waves.js';
+
+const T = 1.5;                                        // metres a tile (mapmesh.js)
+export const WATER = {
+  parts: 4,                                           // squares a tile near a shore, each way
+  sunk: 0.09,                                         // m its surface lies under the ground it is set in
+  bank: 2.6, wade: 0.3, step: 0.5,                    // m: how far out the bank goes down, how deep water one walks in is, the highest shore that slopes
+  mirror: { scale: 0.5, far: 60, every: 2, seldom: 5, busy: 15 },          // the picture of what it mirrors: its size, how near the water must be, every how many frames; ... and when one takes longer than `busy` ms
+};
+const sight = new THREE.Frustum(), whole = new THREE.Matrix4(), seen = new THREE.Matrix4(), tile = new THREE.Sphere(), spot = new THREE.Vector3();
+const clip = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { const k = Math.min(1, Math.max(0, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+const hash = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+function wavy(x, z) {
+  const x0 = Math.floor(x), z0 = Math.floor(z), fx = smooth(0, 1, x - x0), fz = smooth(0, 1, z - z0);
+  const a = hash(x0, z0) * (1 - fx) + hash(x0 + 1, z0) * fx, b = hash(x0, z0 + 1) * (1 - fx) + hash(x0 + 1, z0 + 1) * fx;
+  return a * (1 - fz) + b * fz;
+}
+// how far the ground goes down, d metres out from the shore
+export const slopeDown = d => 0.2 * Math.min(d, WATER.bank) + 0.85 * smooth(0.3, WATER.bank, d);
+export const DEEP = slopeDown(WATER.bank);
+
+// the water of a map as cells. at(x, y): { level (m), wade, tone } of a water cell, else null; shore(x, y): { y (m), tone } of
+// ground beside it that may slope into it, else null. Out: where the bed is at any spot (m), and what it is coloured
+export function lakeBed({ at, shore }) {
+  const reach = Math.ceil(WATER.bank / T);
+  const off = (x, z, cx, cy) => Math.hypot(Math.max(cx * T - x, 0, x - (cx + 1) * T), Math.max(cy * T - z, 0, z - (cy + 1) * T));
+  return (x, z, level) => {
+    let near = Infinity, wade = Infinity, sum = 0, high = 0;
+    const tone = [0, 0, 0], c0 = Math.floor((x - 1e-4) / T) - reach, c1 = Math.floor((x + 1e-4) / T) + reach, r0 = Math.floor((z - 1e-4) / T) - reach, r1 = Math.floor((z + 1e-4) / T) + reach;
+    for (let cy = r0; cy <= r1; cy++) for (let cx = c0; cx <= c1; cx++) {
+      const d = off(x, z, cx, cy);
+      if (d > WATER.bank) continue;
+      const w = at(cx, cy);
+      if (w) { if (w.wade && Math.abs(w.level - level) < 0.01) wade = Math.min(wade, d); continue; }
+      const s = shore(cx, cy);
+      if (!s || Math.abs(s.y - level - WATER.sunk) > WATER.step) continue;
+      const k = (1 - d / WATER.bank) ** 2 / (d * d + 0.02);
+      near = Math.min(near, d); sum += k; high += s.y * k;
+      for (let i = 0; i < 3; i++) tone[i] += s.tone[i] * k;
+    }
+    const rough = (wavy(x * 0.9, z * 0.9) * 0.65 + wavy(x * 2.3 + 9, z * 2.3) * 0.35 - 0.5) * 1.1, out = d => Math.max(0, d + rough * Math.min(1, d / 0.7) * Math.max(0, 1 - d / WATER.bank));
+    const top = level + WATER.sunk;
+    let y = top - DEEP;
+    if (near < Infinity) y = top + (sum ? high / sum - top : 0) * (1 - smooth(0, 0.8, near)) - slopeDown(out(near));
+    if (wade < Infinity) y = Math.max(y, top - WATER.wade - slopeDown(out(wade)));
+    return { y, near, tone: sum ? tone.map(v => v / sum) : null };
+  };
+}
+
+const PARS = `
+uniform float rich, richTime, richOpen;
+uniform vec3 richSunAt, richSun, richSky, richLow;
+uniform sampler2D richNoise;
+// water that is moved just now (waves.js): its surface, depth, foam and ice at each node, the first node, whether there is any
+uniform highp sampler2D live;
+uniform vec2 liveAt;
+uniform int liveOn;
+bool moved(vec2 p, out vec4 w) {
+  w = vec4(0.0);
+  if (liveOn < 1) return false;
+  vec2 g = p / ${WAVES.cell} - liveAt;
+  if (any(lessThan(g, vec2(0.0))) || any(greaterThan(g, vec2(${WAVES.n - 1}.0)))) return false;
+  w = texelFetch(live, ivec2(g + 0.5), 0);
+  return true;
+}
+`;
+const BED_VERT = ['attribute float level;\nvarying float vUnder;', 'vUnder = level - position.y;'];
+// (its colour is the drawing of the ground it goes down from, pixel by pixel; under the water that is lost in silt)
+const BED = `
+if (vUnder > 300.0) discard;
+vec3 bedAt = cameraPosition + vBsView * mat3(viewMatrix);
+{
+  vec3 drawn = diffuseColor.rgb, silt = vColor;
+  // (grass ends at the edge of the bank, in bare earth)
+  float green = smoothstep(1.0, 1.25, drawn.g / max(drawn.r, 0.01));
+  float grain = texture2D(richNoise, bedAt.xz * 0.9).r * 0.6 + texture2D(richNoise, bedAt.zx * 2.7).g * 0.4;
+  silt *= 0.74 + 0.52 * grain;
+  // (pebbles; wet and dark where the water has just been)
+  float pebble = smoothstep(0.66, 0.74, texture2D(richNoise, bedAt.xz * 1.7 + 0.37).g);
+  silt = mix(silt, vec3(dot(silt, vec3(0.333))) * 1.5, pebble * 0.45);
+  diffuseColor.rgb = mix(drawn, silt, smoothstep(mix(0.05, -0.1, green), mix(0.5, 0.0, green), vUnder + (grain - 0.5) * mix(0.5, 0.12, green)));
+  float reach = vUnder + (texture2D(richNoise, bedAt.xz * 0.23).g - 0.5) * 0.06;
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.57, 0.55), smoothstep(-0.06, 0.0, reach));
+}
+`;
+// light in moving lines, where the water over it is not deep
+const CAUSTIC = `
+vec4 over; float soaked = moved(bedAt.xz, over) ? (over.y > 0.03 ? over.x - bedAt.y : -1.0) : vUnder;
+if (soaked > 0.0) {
+  vec2 p = bedAt.xz * 0.34;
+  float a = texture2D(richNoise, p + vec2(richTime * 0.021, richTime * 0.013)).r, b = texture2D(richNoise, p * 1.27 - vec2(richTime * 0.017, -richTime * 0.02)).g;
+  float net = pow(1.0 - min(1.0, abs(a - b) * 5.5), 4.0);
+  totalEmissiveRadiance += diffuseColor.rgb * richSun * net * 0.55 * richOpen * smoothstep(0.0, 0.12, soaked) * exp(-soaked * 1.3);
+}
+`;
+const TOP_VERT = ['attribute float bed;\nvarying float vDeep;', 'vDeep = position.y - bed;'];
+// (its nodes stand where the water is just now)
+const LIVE_VERT = [`uniform highp sampler2D live;\nuniform vec2 liveAt;\nuniform float stand;\nvarying float vDeep, vHigh, vFoam, vIce;\nvarying vec2 vLean;`, `
+{
+  ivec2 o = ivec2(position.xz + 0.5);
+  vec4 w = texelFetch(live, o, 0), a = texelFetch(live, max(o - ivec2(1, 0), ivec2(0)), 0), b = texelFetch(live, min(o + ivec2(1, 0), ivec2(${WAVES.n - 1})), 0),
+    c = texelFetch(live, max(o - ivec2(0, 1), ivec2(0)), 0), d = texelFetch(live, min(o + ivec2(0, 1), ivec2(${WAVES.n - 1})), 0);
+  transformed = vec3((position.x + liveAt.x) * ${WAVES.cell}, w.x, (position.z + liveAt.y) * ${WAVES.cell});
+  vDeep = w.y; vFoam = w.z; vIce = w.w; vHigh = w.x - stand;
+  vLean = clamp(vec2(a.x - b.x, c.x - d.x) / ${(WAVES.cell * 2).toFixed(3)}, -1.6, 1.6);
+}`];
+export const RINGS = 14;
+const TOP_PARS = `${PARS}
+// rings going out from what fell in: x, z, when, how hard
+uniform vec4 ring[${RINGS}];
+uniform int ringCount;
+varying float vDeep;
+uniform float murk;
+#ifdef LIVE
+varying float vHigh, vFoam, vIce;
+varying vec2 vLean;
+#endif
+uniform sampler2D mirror;
+uniform mat4 mirrorFrom;
+uniform float mirrorOn, mirrorAt;
+float swell(vec2 p) {
+  return texture2D(richNoise, p * 0.055 + vec2(richTime * 0.007, richTime * 0.004)).r * 1.5
+    + texture2D(richNoise, p.yx * 0.16 - vec2(richTime * 0.012, richTime * 0.018)).g * 0.62
+    + texture2D(richNoise, p * 0.47 + vec2(-richTime * 0.031, richTime * 0.024)).r * 0.2;
+}
+`;
+const TOP = `
+{
+  vec3 at = cameraPosition + vBsView * mat3(viewMatrix), eye = cameraPosition - at;
+  #ifdef LIVE
+  if (vDeep < 0.012) discard;
+  #else
+  vec4 there;
+  if (vDeep < -0.03 || moved(at.xz, there)) discard;
+  #endif
+  float away = length(eye); eye /= away;
+  // (far off its small waves are too fine to see one by one, and would only glitter)
+  float calm = 1.0 / (1.0 + away * 0.045), e = 0.07 + away * 0.006, deep = max(0.0, vDeep);
+  float h = swell(at.xz), hx = swell(at.xz + vec2(e, 0.0)), hz = swell(at.xz + vec2(0.0, e));
+  vec3 n = normalize(vec3(vec2(h - hx, h - hz) / e * 0.13 * calm * (0.35 + 0.65 * smoothstep(0.0, 0.5, deep)), 1.0).xzy);
+  float broken = 0.0;
+  for (int i = 0; i < ${RINGS}; i++) {
+    if (i >= ringCount) break;
+    vec2 from = at.xz - ring[i].xy; float d = length(from), t = richTime - ring[i].z, front = d - t * 1.5;
+    if (t < 0.0 || t > 5.0 || front > 0.6) continue;
+    float high = ring[i].w * exp(-t * 0.9) * exp(-front * front * (front > 0.0 ? 9.0 : 1.4)) / (0.7 + d * 0.5) * smoothstep(0.0, 0.12, deep);
+    n.xz += from / max(d, 0.02) * sin(front * 17.0) * high * 0.6;
+    broken += high * smoothstep(0.55, 1.0, cos(front * 17.0)) * exp(-t * 1.6);
+  }
+  #ifdef LIVE
+  n = vec3(n.xz / max(n.y, 0.2) * (1.0 - 0.8 * vIce) + vLean, 1.0).xzy;
+  #endif
+  n = normalize(n);
+  float facing = max(dot(n, eye), 0.0), fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+  fresnel *= mix(1.0, 0.72, smoothstep(10.0, 60.0, away));
+  vec3 back = reflect(-eye, n); back.y = abs(back.y);
+  vec3 seen = mix(richLow, richSky, pow(clamp(back.y, 0.0, 1.0), 0.55));
+  #ifdef LIVE
+  // (what stands up is no mirror)
+  float flatly = (1.0 - smoothstep(0.03, 0.5, abs(at.y - mirrorAt))) * (1.0 - smoothstep(0.1, 0.7, length(vLean)));
+  #else
+  float flatly = step(abs(at.y - mirrorAt), 0.06);
+  #endif
+  if (mirrorOn > 0.5 && flatly > 0.0) {
+    vec4 q = mirrorFrom * vec4(at, 1.0);
+    vec2 uv = q.xy / q.w + n.xz * vec2(0.55, 0.9) * min(1.0, 3.0 / away + 0.12);
+    // (small waves draw what is mirrored out up and down)
+    float smear = 0.012 + 0.02 * min(1.0, 6.0 / away);
+    vec3 m = vec3(0.0);
+    for (int i = -2; i <= 2; i++) m += texture2D(mirror, clamp(uv + vec2(float(i) * n.x * 0.05, float(i) * 0.5 * smear), 0.002, 0.998)).rgb * (i == 0 ? 0.28 : abs(float(i)) < 1.5 ? 0.22 : 0.14);
+    seen = mix(seen, mix(m / 12.92, pow((m + 0.055) / 1.055, vec3(2.4)), step(0.04045, m)), flatly);
+  }
+  seen = mix(outgoingLight, seen, 0.12 + 0.88 * richOpen);
+  // (light is lost on the way down and back)
+  float dim = 1.0 - exp(-deep * murk * (0.75 + 0.55 / max(0.25, facing)));
+  // foam where it runs up the shore
+  float lap = 0.5 + 0.5 * sin(richTime * 0.9 + texture2D(richNoise, at.xz * 0.05).r * 14.0), line = deep - 0.035 - 0.035 * lap;
+  float froth = texture2D(richNoise, at.xz * 0.8 + vec2(richTime * 0.02, 0.0)).g * 0.6 + texture2D(richNoise, at.zx * 2.1 - richTime * 0.03).r * 0.4;
+  float foam = (1.0 - smoothstep(0.0, 0.05, abs(line))) * smoothstep(0.42, 0.72, froth) * 0.55 * (murk > 2.0 ? 0.4 : 1.0);
+  foam = clamp(foam + min(broken, 0.32) * smoothstep(0.45, 0.8, froth), 0.0, 1.0);
+  float edge = smoothstep(0.0, 0.035, deep);
+  #ifdef LIVE
+  // white water: in flecks and threads where there is little of it, then a sheet
+  float fleck = texture2D(richNoise, at.xz * 0.42 + n.xz * 0.2 - richTime * 0.02).r * 0.5 + texture2D(richNoise, at.zx * 1.35 + richTime * 0.03).g * 0.35 + texture2D(richNoise, at.xz * 3.7).r * 0.15;
+  float white = vFoam * (0.35 + 0.65 * smoothstep(0.03, 0.3, deep)) + 0.55 * smoothstep(0.1, 0.4, vFoam) * smoothstep(0.02, 0.06, deep) * (1.0 - smoothstep(0.1, 0.34, deep));
+  foam = clamp(max(foam, smoothstep(0.8 - 0.5 * white, 1.02 - 0.42 * white, fleck) * min(1.0, white * 1.4)), 0.0, 0.94) * (1.0 - vIce);
+  #endif
+  vec3 body = outgoingLight * (1.02 + 0.2 * h), lit = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(0.02));
+  vec3 glint = richSun * pow(max(dot(reflect(-eye, n), richSunAt), 0.0), 220.0) * 2.2 * richOpen;
+  float through = (1.0 - dim) * (1.0 - fresnel) * (1.0 - foam), alpha = 1.0 - through;
+  vec3 all = (body * dim * (1.0 - fresnel) + seen * fresnel) * (1.0 - foam) + min(lit, vec3(1.0)) * 0.86 * foam;
+  #ifdef LIVE
+  {
+    float sunny = 0.62 + 0.38 * dot(n, normalize(richSunAt)) / max(0.3, richSunAt.y);
+    // (light comes through what stands thin against it)
+    vec3 clear = body * 1.35 + vec3(0.015, 0.05, 0.05) * richOpen;
+    body = mix(body, clear, smoothstep(0.1, 1.4, vHigh));
+    all = (body * dim * (1.0 - fresnel) * mix(1.0, sunny, 0.8) + seen * fresnel) * (1.0 - foam) + min(lit, vec3(1.0)) * vec3(0.84, 0.89, 0.91) * (0.66 + 0.5 * fleck) * foam * mix(1.0, sunny, 0.8);
+    // frozen as it stood: white within, clear at its edges, with cracks
+    float vein = abs(texture2D(richNoise, at.xz * 0.31).r - texture2D(richNoise, at.zx * 0.27 + 0.4).g), crack = 1.0 - smoothstep(0.0, 0.022, vein), cloud = texture2D(richNoise, at.xz * 0.7).g;
+    vec3 ice = min(lit, vec3(1.0)) * mix(vec3(0.40, 0.62, 0.72), vec3(0.80, 0.91, 0.96), clamp(cloud * 0.9 + crack * 0.6, 0.0, 1.0)) * mix(1.0, sunny, 0.8) + seen * fresnel * 0.6;
+    float cold = smoothstep(0.05, 0.35, vIce);
+    all = mix(all, ice, cold * 0.93); alpha = mix(alpha, 1.0, cold * 0.93);
+  }
+  #endif
+  outgoingLight = all / max(alpha, 0.004) + glint / max(alpha, 0.2);
+  diffuseColor.a = alpha * edge;
+}
+`;
+const uniformsOf = ['rich', 'richTime', 'richOpen', 'richSunAt', 'richSun', 'richSky', 'richLow', 'richNoise'];
+function dressed(mat, { vert, pars, cuts, extra = {}, key }) {
+  mat.onBeforeCompile = shader => {
+    for (const n of uniformsOf) shader.uniforms[n] = RICH[n];
+    Object.assign(shader.uniforms, extra);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${vert[0]}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${vert[1]}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${pars}`);
+    for (const [where, text] of cuts) shader.fragmentShader = shader.fragmentShader.replace(where, text);
+  };
+  mat.customProgramCacheKey = () => key;
+  return worldFx(mat, 'map');
+}
+
+// what a water tile is coloured: null where it is no water to look into - a black drop, lava
+export function toneOf(px) {
+  if (!px) return null;
+  let r = 0, g = 0, b = 0, a = 0;
+  for (let i = 0; i < px.length; i += 4) { const k = px[i + 3] / 255; r += px[i] * k; g += px[i + 1] * k; b += px[i + 2] * k; a += k; }
+  if (a < px.length / 4 * 0.9) return null;
+  r /= a; g /= a; b /= a;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum < 13 || (r > 1.6 * Math.max(b, 1) && r > g * 1.35 && lum > 62) ? null : [r, g, b];
+}
+
+// the banks' drawings in one sheet: each cell's is that of the ground nearest each pixel of it, the line between two uneven
+function bankSheet(banks) {
+  const pad = 2, S = TS + pad * 2, cols = Math.max(1, Math.ceil(Math.sqrt(banks.length))), rows = Math.ceil(banks.length / cols), canvas = document.createElement('canvas');
+  canvas.width = cols * S; canvas.height = rows * S;
+  const g = canvas.getContext('2d'), im = g.createImageData(S, S);
+  banks.forEach((b, n) => {
+    im.data.fill(255);
+    if (b) for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const x = i - pad, y = j - pad, [ax, ay] = b.near.length > 1 ? aside(b.x * TS + x + 0.5, b.y * TS + y + 0.5) : [0, 0];
+      let best = Infinity, px = null;
+      for (const [sx, sy, p] of b.near) { const d = Math.hypot(Math.max(sx - x - ax, 0, x + ax - sx - TS), Math.max(sy - y - ay, 0, y + ay - sy - TS)); if (d < best) { best = d; px = p; } }
+      const q = ((y + TS) % TS * TS + (x + TS) % TS) * 4, o = (j * S + i) * 4;
+      if (px[q + 3] > 100) { im.data[o] = px[q]; im.data[o + 1] = px[q + 1]; im.data[o + 2] = px[q + 2]; }
+    }
+    g.putImageData(im, n % cols * S, Math.floor(n / cols) * S);
+  });
+  return { canvas, uv: (n, u, v) => [(n % cols * S + pad + u * TS) / canvas.width, 1 - (Math.floor(n / cols) * S + pad + v * TS) / canvas.height] };
+}
+
+export class Water {
+  // beyond(x, y): what lies past the map's edge there - { y, tone } ground, 'water', or null
+  // ground(x, y): the whole drawing of what lies there (borders.js), or null
+  constructor(mesh, grid, { pixels, ground = null, beyond = () => null, renderer = null } = {}) {
+    this.renderer = renderer; this.hidden = []; this.levels = []; this.frame = 0; this.group = null; this.sides = [];
+    const { w, h } = grid, cells = new Map(), key = (x, y) => x + y * w, inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+    for (const c of mesh.waters || []) {
+      const tone = toneOf(c.pixels);
+      if (tone) cells.set(key(c.x, c.y), { ...c, level: c.wade ? c.y0 - WATER.sunk : c.y0, tone });
+    }
+    this.count = cells.size; this.byCell = cells; this.open = [];
+    if (!cells.size) return;
+    const mean = px => { if (!px) return [104, 96, 78]; let s = [0, 0, 0], n = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 100) { n++; for (let j = 0; j < 3; j++) s[j] += px[i + j]; } return n ? s.map(v => v / n) : [104, 96, 78]; };
+    const shores = new Map(), rim = new Map();
+    const at = (x, y) => {
+      if (inside(x, y)) return cells.get(key(x, y)) || null;
+      const k = `${x},${y}`;
+      if (!rim.has(k)) { const c = beyond(x, y) === 'water' && cells.get(key(Math.min(w - 1, Math.max(0, x)), Math.min(h - 1, Math.max(0, y)))); rim.set(k, c || null); }
+      return rim.get(k);
+    };
+    const shore = (x, y) => {
+      if (!inside(x, y)) { const b = beyond(x, y); return b && b !== 'water' ? b : null; }
+      const k = key(x, y);
+      if (!shores.has(k)) shores.set(k, cells.has(k) || mesh.isSolid(x, y) || mesh.isPit(x, y) ? null : { y: mesh.floorAt(x, y) * T, tone: mean(pixels(x, y)), px: ground?.(x, y)?.px || pixels(x, y) });
+      return shores.get(k);
+    };
+    const bed = lakeBed({ at, shore }), N = WATER.parts, seen = new Map();
+    // (the same spot is the same height whichever cell asks, so that no crack shows between them)
+    const spot = (gx, gz, level) => {
+      const k = `${gx},${gz},${level.toFixed(2)}`;
+      if (!seen.has(k)) seen.set(k, bed(gx * T / N, gz * T / N, level));
+      return seen.get(k);
+    };
+    const bot = { pos: [], nor: [], col: [], lvl: [], uv: [], idx: [] }, tops = new Map(), c = new THREE.Color(), n = new THREE.Vector3();
+    const srgb = t => { c.setRGB(t[0] / 255, t[1] / 255, t[2] / 255, THREE.SRGBColorSpace); return [c.r, c.g, c.b]; };
+    const silt = (tone, near, under, water) => {
+      // (the shore's own ground, then earth, then what is seen of the deep)
+      const a = tone || [96, 86, 68], k = smooth(-0.02, 0.22, under), l = (a[0] + a[1] + a[2]) / 3, earth = [l * 0.35 + 78, l * 0.3 + 64, l * 0.2 + 46], d = smooth(0.4, 1.3, under) * 0.5;
+      return srgb(a.map((v, i) => (v * (1 - k * 0.8) + earth[i] * k * 0.8) * (1 - d) + water[i] * 0.7 * d));
+    };
+    // (slot, u, v: where in the sheet of the banks' drawings; slot 0 is plain)
+    const place = (b, p, normal, tone, level, at = null) => { b.pos.push(...p); b.nor.push(...normal); b.col.push(...tone); b.lvl.push(level); if (b.uv) b.uv.push(at || [0, 0.5, 0.5]); return b.pos.length / 3 - 1; };
+    const banks = [null], bankOf = (x, y, level) => {
+      const near = [];
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const s = !at(x + dx, y + dy) && shore(x + dx, y + dy); if (s?.px && Math.abs(s.y - level - WATER.sunk) <= WATER.step) near.push([dx * TS, dy * TS, s.px]); }
+      return near.length ? banks.push({ x, y, near }) - 1 : 0;
+    };
+    this.spots = new Map(); this.plain = new Map(); this.parts = N; this.w = w; this.h = h;
+    const same = (a, l) => a && Math.abs(a.level - l) < 0.01;
+    for (const cell of cells.values()) {
+      const { x, y, level, tone } = cell;
+      if (!this.levels.some(l => Math.abs(l - level) < 0.01)) this.levels.push(level);
+      const murky = tone[2] < Math.max(tone[0], tone[1]) * 1.02, kind = `${murky ? 'm' : 'c'}`;
+      const top = tops.get(kind) || tops.set(kind, { pos: [], nor: [], col: [], lvl: [], idx: [], murky }).get(kind);
+      const R = Math.ceil(WATER.bank / T);
+      let plain = true;
+      for (let dy = -R; dy <= R && plain; dy++) for (let dx = -R; dx <= R; dx++) { const o = at(x + dx, y + dy); if (!same(o, level) || o.wade) { plain = false; break; } }
+      const k = plain ? 1 : N, step = N / k, body = srgb(tone);
+      const ids = [], tid = [], slot = plain ? 0 : bankOf(x, y, level);
+      if (plain) this.plain.set(key(x, y), bot.pos.length / 3); else this.spots.set(key(x, y), { level, wade: cell.wade, first: bot.pos.length / 3, y: [], near: [], tone: body, kind });
+      for (let j = 0; j <= k; j++) for (let i = 0; i <= k; i++) {
+        const gx = x * N + i * step, gz = y * N + j * step, X = gx * T / N, Z = gz * T / N;
+        if (plain) { ids.push(place(bot, [X, level + WATER.sunk - DEEP, Z], [0, 1, 0], silt(null, 9, DEEP, tone), level)); tid.push(place(top, [X, level, Z], [0, 1, 0], body, level + WATER.sunk - DEEP)); continue; }
+        const s = spot(gx, gz, level);
+        n.set(spot(gx - 1, gz, level).y - spot(gx + 1, gz, level).y, 2 * T / N, spot(gx, gz - 1, level).y - spot(gx, gz + 1, level).y).normalize();
+        const mine = this.spots.get(key(x, y)); mine.y.push(s.y); mine.near.push(s.near); if (s.tone && !(mine.off < s.near)) { mine.off = s.near; mine.ground = s.tone; }
+        ids.push(place(bot, [X, s.y, Z], n.toArray(), silt(s.tone, s.near, level - s.y, tone), level, [slot, i / k, j / k]));
+        mine.top ??= [top, top.pos.length / 3];
+        tid.push(place(top, [X, level, Z], [0, 1, 0], body, s.y));
+      }
+      for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) { const a = j * (k + 1) + i, q = [a, a + k + 1, a + 1, a + 1, a + k + 1, a + k + 2]; bot.idx.push(...q.map(v => ids[v])); top.idx.push(...q.map(v => tid[v])); }
+      // where a wall or a drop is beside it, the face going down
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const s = shore(x + dx, y + dy);
+        if (same(at(x + dx, y + dy), level) || (s && Math.abs(s.y - level - WATER.sunk) <= WATER.step)) continue;
+        const X0 = (x + (dx > 0 ? 1 : 0)) * T, Z0 = (y + (dy > 0 ? 1 : 0)) * T, X1 = dx ? X0 : X0 + T, Z1 = dy ? Z0 : Z0 + T;
+        const dark = srgb(mean(inside(x + dx, y + dy) ? pixels(x + dx, y + dy) : null).map(v => v * 0.55 + 14)), q = [];
+        for (const [X, Y, Z] of [[X0, level + 0.1, Z0], [X1, level + 0.1, Z1], [X0, level - DEEP - 0.3, Z0], [X1, level - DEEP - 0.3, Z1]]) q.push(place(bot, [X, Y, Z], [-dx, 0.4, -dy], dark, level + 9));
+        bot.idx.push(q[0], q[2], q[1], q[1], q[2], q[3]);
+      }
+    }
+    const built = (b, name) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3)); g.setAttribute(name, new THREE.Float32BufferAttribute(b.lvl, 1)); g.setIndex(b.idx);
+      if (b.uv?.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv.flat(), 2));
+      return g;
+    };
+    this.built = built;
+    const sheet = bankSheet(banks);
+    bot.uv = bot.uv.map(a => sheet.uv(...a)); this.blank = sheet.uv(0, 0.5, 0.5);
+    this.uniforms = { mirror: { value: null }, mirrorFrom: { value: new THREE.Matrix4() }, mirrorOn: { value: 0 }, mirrorAt: { value: 0 }, ringCount: { value: 0 }, ring: { value: Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)) } };
+    this.group = new THREE.Group(); this.group.name = 'water';
+    // water that is moved (waves.js): one patch of nodes, drawn where its data says, and what is dug out of the bed
+    this.waves = new Waves(); this.strikes = []; this.cellAt = at; this.shoreAt = shore; this.meshes = mesh; this.silt = silt; this.hollow = new Map(); this.sunk = new Map();
+    const sheet2 = new THREE.DataTexture(this.waves.data, WAVES.n, WAVES.n, THREE.RGBAFormat, THREE.FloatType);
+    this.uniforms.live = { value: sheet2 }; this.uniforms.liveAt = { value: new THREE.Vector2() }; this.uniforms.liveOn = { value: 0 };
+    this.bedMat = dressed(new THREE.MeshLambertMaterial({ map: pixelTexture(sheet.canvas), vertexColors: true, side: THREE.DoubleSide }), { vert: BED_VERT, pars: `${PARS}varying float vUnder;`, extra: this.uniforms, key: 'lake-bed',
+      cuts: [['#include <map_fragment>', `#include <map_fragment>\n${RELIEF}`], ['#include <color_fragment>', BED], ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${CAUSTIC}`]] });
+    this.topMats = new Map([[false, this.surface(false)], [true, this.surface(true)]]);
+    this.bedMesh = this.add(built(bot, 'level'), this.bedMat, false);
+    for (const t of tops.values()) t.mesh = this.add(built(t, 'bed'), this.topMats.get(t.murky), true);
+    this.tops = tops;
+    this.addLive(); if (cells.size) Water.practise();
+    this.float(mesh, cells);
+    for (const cell of cells.values()) for (const p of cell.parts) { hidePart(p); this.hidden.push(p); }
+  }
+  surface(murky) {
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
+    return dressed(mat, { vert: TOP_VERT, pars: TOP_PARS, cuts: [['#include <opaque_fragment>', `${TOP}\n#include <opaque_fragment>`]], extra: { ...this.uniforms, murk: { value: murky ? 3.6 : 1.25 } }, key: 'lake-top' });
+  }
+  // (gone through once behind the loading screen, or the first blow of all would hold the picture up)
+  static practise() {
+    if (Water.practised) return;
+    Water.practised = true;
+    const w = new Waves();
+    w.begin(0, 0, (x, z) => (Math.hypot(x, z) < 12 ? { bed: -1.4 + 0.02 * x, level: 0 } : { bed: 0.1 }));
+    w.press({ x: 0, z: 0, r: 5, head: 20, for: 0.2, swirl: 2 });
+    for (let i = 0; i < 24; i++) w.update(WAVES.step * 1.01);
+    w.freeze(0, 0, 4); w.update(WAVES.step * 1.01);
+  }
+  addLive() {
+    const n = WAVES.n, g = new THREE.BufferGeometry(), pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), idx = new Uint16Array((n - 1) * (n - 1) * 6);
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 3) { pos[k] = i; pos[k + 2] = j; nor[k + 1] = 1; }
+    for (let j = 0, k = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i; idx.set((i + j) % 2 ? [a, a + n, a + 1, a + 1, a + n, a + n + 1] : [a, a + n + 1, a + 1, a, a + n, a + n + 1], k); k += 6; }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+    // (there from the start, though as good as nothing of it is drawn: its shader is made with the map's)
+    g.setDrawRange(0, 3);
+    const mat = new THREE.MeshLambertMaterial({ transparent: true });
+    mat.defines = { LIVE: '' };
+    this.liveOwn = { murk: { value: 1.25 }, stand: { value: 0 } };
+    dressed(mat, { vert: LIVE_VERT, pars: TOP_PARS, cuts: [['#include <opaque_fragment>', `${TOP}\n#include <opaque_fragment>`]], extra: { ...this.uniforms, ...this.liveOwn }, key: 'lake-live' });
+    this.liveMat = mat; this.liveMesh = this.add(g, mat, true); this.liveMesh.frustumCulled = false; this.liveMesh.name = 'waves';
+  }
+  add(geometry, material, top) {
+    const m = new THREE.Mesh(geometry, material);
+    m.receiveShadow = true;
+    // (before all else one sees through: a glow or a spark over it is drawn on it, not under)
+    if (top) m.renderOrder = -1;
+    this.group.add(m);
+    return m;
+  }
+  // ---- ground blown open beside it (craters.js, combat/breach.js) -------------------------------------------
+  // the bank at a spot (m): { y, k, level } - k: how much of a dip shows there, none far out - or null where there is none
+  lay(x, z) {
+    if (!this.group) return null;
+    const cx = Math.floor(x / T), cy = Math.floor(z / T), s = cx >= 0 && cy >= 0 && cx < this.w && cy < this.h && this.spots.get(cx + cy * this.w);
+    if (!s) return null;
+    // (as its triangles are laid)
+    const N = this.parts, u = (x / T - cx) * N, v = (z / T - cy) * N, i = Math.min(N - 1, Math.floor(u)), j = Math.min(N - 1, Math.floor(v)), a = u - i, b = v - j, n = N + 1;
+    const mix = l => { const p = l[j * n + i], q = l[j * n + i + 1], r = l[(j + 1) * n + i], t = l[(j + 1) * n + i + 1]; return a + b <= 1 ? p + (q - p) * a + (r - p) * b : t + (r - t) * (1 - a) + (q - t) * (1 - b); };
+    const near = Math.min(9, mix(s.near.map(d => Math.min(d, 9))));
+    return { y: mix(s.y), k: 1 - smooth(1.1, 2.4, near), near, level: s.level, wade: s.wade, ground: s.ground };
+  }
+  // the water at any spot: { level, y } - y: its bed - or null; a crater it ran into is water too
+  at(x, z) {
+    const o = this.still(x, z);
+    if (!o || !this.waves.on) return o;
+    const w = this.waves.at(x, z);
+    return w ? { ...o, level: Math.max(w.level, w.y), y: w.y, vx: w.vx, vz: w.vz, ice: w.ice } : o;
+  }
+  // ... and where it is when nothing moves it
+  still(x, z) {
+    const o = this.lying(x, z);
+    if (o && this.strikes.length) o.y -= this.deeper(x, z);
+    return o;
+  }
+  lying(x, z) {
+    if (!this.group) return null;
+    const b = this.lay(x, z);
+    if (b) return { level: b.level, y: b.y + (this.dug ? dip(this.craters, x, z) * b.k : 0) };
+    const c = this.byCell.get(Math.floor(x / T) + Math.floor(z / T) * this.w);
+    if (c) return { level: c.level, y: c.level + WATER.sunk - DEEP };
+    for (const o of this.open) if (edgeOf(o.c, x, z) < 1) { const y = o.c.floor + dip(this.craters, x, z); if (y < o.level) return { level: o.level, y }; }
+    return null;
+  }
+  // rings from (x, z), force 0-1
+  ripple(x, z, force = 0.5) {
+    const u = this.uniforms;
+    if (!u) return;
+    const i = this.rung = ((this.rung ?? -1) + 1) % RINGS;
+    if (this.waves.on && force > 0.2) this.waves.press({ x, z, r: 0.45 + 0.35 * force, head: 5 * force, for: 0.07 });
+    u.ring.value[i].set(x, z, RICH.richTime.value, force); u.ringCount.value = Math.max(u.ringCount.value, i + 1);
+  }
+  // where reeds stand: [{ x, z, y }] in the shallows, in clumps. thick(x, z): 0-1
+  reeds(thick, dice) {
+    const out = [];
+    for (const [id, s] of this.spots) for (let k = 0; k < 26; k++) {
+      const cx = id % this.w, cy = (id / this.w) | 0, x = (cx + dice(cx, cy, k * 3 + 300)) * T, z = (cy + dice(cx, cy, k * 3 + 301)) * T, b = this.lay(x, z), under = b.level - b.y;
+      if (b.near < 1.5 && under > -0.05 && under < 0.34 && thick(x, z) > 0.62 + 0.3 * dice(cx, cy, k * 3 + 302)) out.push({ x, z, y: b.y });
+    }
+    return out;
+  }
+  // the bed goes down under a crater that reaches it, and the crater, once it lies open to the water, fills
+  dig(craters, size = T / 8) {
+    if (!this.group || !this.spots.size) return;
+    const known = this.ran;
+    this.craters = craters; this.grew();
+    const list = craters.filter(c => c.shore), land = landOf(craters), bed = this.bedMesh.geometry.attributes.position, changed = new Set(), n = this.parts + 1;
+    if (!list.length && !this.dug) return;
+    this.dug = list.length > 0; this.open = [];
+    for (const [id, s] of this.spots) {
+      const cx = id % this.w, cy = (id / this.w) | 0, by = list.filter(c => Math.hypot((cx + 0.5) * T - c.x, (cy + 0.5) * T - c.z) < spanOf(c) * PIT.rim + T);
+      if (!by.length && !s.dug) continue;
+      s.dug = by.length > 0;
+      const deep = s.top && this.tops.get(s.kind).mesh.geometry.attributes.bed;
+      s.y.forEach((y, q) => {
+        const x = (cx + (q % n) / this.parts) * T, z = (cy + Math.floor(q / n) / this.parts) * T, v = by.length ? land.at(x, z) * (1 - smooth(1.1, 2.4, Math.min(9, s.near[q]))) : 0;
+        if (this.sunk.has(id)) this.sunk.get(id)[q] = y + (v < 0 ? v - 0.1 * Math.min(1, -v * 8) : 0);
+        else bed.setY(s.first + q, y + (v < 0 ? v - 0.1 * Math.min(1, -v * 8) : 0));
+        if (deep) { deep.setX(s.top[1] + q, y + v); changed.add(deep); }
+      });
+    }
+    bed.needsUpdate = true;
+    for (const a of changed) a.needsUpdate = true;
+    if (this.pools) { for (const m of this.pools) { m.removeFromParent(); m.geometry.dispose(); } this.pools = null; }
+    const by = new Map();
+    // (what the lake once ran into it does not leave, unless the ground was mended)
+    const ran = this.ran || new WeakMap(); this.ran = new WeakMap();
+    for (const c of list) {
+      const open = ran.get(c) || this.opens(c, land), tile = c.r > PIT.most + 0.01 && !c.half ? size * 4 : size;
+      if (!open) continue;
+      this.ran.set(c, open); this.open.push({ c, level: open.level });
+      const b = by.get(open.kind) || by.set(open.kind, { pos: [], nor: [], col: [], lvl: [], idx: [], seen: new Set() }).get(open.kind), R = spanOf(c) + tile;
+      for (let i = Math.floor((c.x - R) / tile); i * tile < c.x + R; i++) for (let j = Math.floor((c.z - R) / tile); j * tile < c.z + R; j++) {
+        const x = i * tile, z = j * tile, k = `${tile > size ? 'g' : ''}${i},${j}`;
+        if (b.seen.has(k) || this.spots.has(Math.floor((x + tile / 2) / T) + Math.floor((z + tile / 2) / T) * this.w)) continue;
+        const beds = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([p, q]) => c.floor + land.at(x + p * tile, z + q * tile));
+        if (Math.min(...beds) > open.level + 0.02) continue;
+        b.seen.add(k);
+        const o = b.lvl.length;
+        [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([p, q], m) => { b.pos.push(x + p * tile, open.level, z + q * tile); b.nor.push(0, 1, 0); b.col.push(...open.tone); b.lvl.push(beds[m]); });
+        b.idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3);
+      }
+    }
+    // (the lake runs into one that was not open to it before)
+    const now = this.open.map(o => o.c).filter(c => !known?.has(c));
+    if (now.length) { this.fresh = now; this.grew(); this.stir(now[0].x, now[0].z); }
+    for (const [kind, b] of by) if (b.idx.length) (this.pools ||= []).push(this.add(this.built(b, 'bed'), this.topMats.get(this.tops.get(kind).murky), true));
+  }
+  // ---- struck by magic ---------------------------------------------------------------------------------------
+  // how much is dug out of its bed at a spot, m: nothing at the shore, whose own ground craters.js digs, nor under a bridge's foot
+  deeper(x, z) {
+    let y = 0;
+    for (const c of this.strikes) if (Math.abs(x - c.x) < c.reach && Math.abs(z - c.z) < c.reach) { y = 1; break; }
+    return y && (y = sunken(this.strikes, x, z)) ? y * this.off(x, z) : 0;
+  }
+  // 0 at the edge of the water, 1 a little way out
+  off(x, z) {
+    const cx = Math.floor(x / T), cy = Math.floor(z / T); let d = 9;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const c = this.cellAt(cx + i, cy + j); if (c && !c.wade) continue; d = Math.min(d, Math.hypot(Math.max((cx + i) * T - x, 0, x - (cx + i + 1) * T), Math.max((cy + j) * T - z, 0, z - (cy + j + 1) * T))); }
+    return smooth(0, 1.3, d);
+  }
+  // what is there for the reckoning
+  probe() {
+    const m = this.meshes, floors = new Map(), land = this.craters?.length ? landOf(this.craters) : null, fresh = this.fresh;
+    const under = (cx, cy) => {
+      const k = `${cx},${cy}`;
+      if (!floors.has(k)) {
+        const inside = cx >= 0 && cy >= 0 && cx < this.w && cy < this.h, s = inside ? null : this.shoreAt(cx, cy);
+        // (a wall's top may be flooded as little as gone through)
+        floors.set(k, inside ? (m.isSolid(cx, cy) ? null : m.isSlope?.(cx, cy) ? 'slope' : m.isPit(cx, cy) ? null : m.floorAt(cx, cy) * T) : s ? s.y : null);
+      }
+      return floors.get(k);
+    };
+    return (x, z) => {
+      const o = this.still(x, z) || (x % T === 0 || z % T === 0 ? this.still(x - 1e-3, z) || this.still(x, z - 1e-3) || this.still(x - 1e-3, z - 1e-3) : null);
+      if (o) return { bed: o.y, level: o.level, dry: !!fresh && !this.lay(x, z) && fresh.some(c => edgeOf(c, x, z) < 1) };
+      const cx = Math.floor(x / T), cy = Math.floor(z / T), y = under(cx, cy), c = this.cellAt(cx, cy);
+      if (c) return { bed: c.level + WATER.sunk - DEEP, level: c.level };
+      if (y === null) return null;
+      return { bed: y === 'slope' ? m.floorAt(x / T - 0.5, z / T - 0.5) * T : y + (land ? land.at(x, z) : 0) };
+    };
+  }
+  // the bed is another than what was read: about there, or anywhere
+  grew(box = null) { this.grown = box && this.grown !== true ? [...(this.grown || []), box] : true; }
+  reread(probe) { if (this.grown === true) this.waves.read(probe); else for (const b of this.grown || []) this.waves.read(probe, b); this.grown = null; }
+  // the water about a place is reckoned from now on
+  stir(x, z) {
+    if (!this.group) return false;
+    const w = this.waves, was = w.on;
+    const probe = this.probe();
+    if (!w.begin(x, z, probe)) this.reread(probe);
+    this.grown = null; this.fresh = null;
+    if (!was) { w.paint(); const c = this.cells.reduce((a, b) => (Math.hypot((b.x + 0.5) * T - x, (b.y + 0.5) * T - z) < Math.hypot((a.x + 0.5) * T - x, (a.y + 0.5) * T - z) ? b : a)); this.wear(c); }
+    this.shown();
+    return true;
+  }
+  wear(c) { this.liveMat.color.setRGB(c.tone[0] / 255, c.tone[1] / 255, c.tone[2] / 255, THREE.SRGBColorSpace); this.liveOwn.murk.value = c.tone[2] < Math.max(c.tone[0], c.tone[1]) * 1.02 ? 3.6 : 1.25; this.liveOwn.stand.value = c.level; }
+  shown() {
+    const u = this.uniforms, w = this.waves;
+    u.liveOn.value = w.on ? 1 : 0; u.liveAt.value.set(w.x0, w.z0);
+    if (w.on) u.live.value.needsUpdate = true;
+    this.liveMesh.geometry.setDrawRange(0, w.on ? Infinity : 3);
+  }
+  // a blow into it: pressed away r m round, its bed dug `depth` m deep. kind: what magic it was; soft: only dug
+  strike(x, z, r, { depth = 0, kind = null, born = 0, soft = false, way, half = 0, force = 1 } = {}) {
+    if (!this.group) return false;
+    if (depth > 0.05) {
+      const c = { x, z, r, depth, born, way, half, reach: r * 1.3 + half };
+      // (so many that the first are long forgotten under the rest)
+      if (this.strikes.length > 159) this.strikes.shift();
+      this.strikes.push(c); this.sink(c); this.grew({ x, z, r: c.reach });
+    }
+    this.stir(x, z);
+    const w = this.waves;
+    // (one that is frozen bursts first)
+    this.burst = kind === 'ice' ? 0 : w.crack(x, z, half ? Math.max(half, r) : r * 1.25);
+    if (half) w.press({ x, z, r: r * 1.5, way, half, head: 14 * force, for: 0.42 });
+    else if (!soft) {
+      if (kind === 'ice') { w.press({ x, z, r: r * 0.8, head: Math.min(20, 6 + 2 * r) * force, for: 0.2 }); this.cold = [...(this.cold || []), { x, z, r: r * 1.9, left: 0.62 }]; } else w.press({ x, z, r: r * 0.9, head: Math.min(26, 6 + 2.3 * r) * force, for: 0.2, eat: kind === 'fire' ? 2.4 : 0 });
+    } else { w.press({ x, z, r: r * 0.8, head: 5, for: 0.12 }); if (kind === 'ice') this.cold = [...(this.cold || []), { x, z, r: r * 1.6, left: 0.25 }]; }
+    return true;
+  }
+  // drawn up into a hill r m round, `high` m if there is water enough; to be asked anew every frame
+  lift(x, z, r, high, more = {}) { if (this.stir(x, z)) this.waves.press({ x, z, r, head: -high, for: 0.05, one: true, ...more }); }
+  // a frame. Whether anything moves
+  flow(dt) {
+    if (this.scooped) this.scoop();
+    if (!this.waves?.on || !(dt > 0)) return false;
+    this.cold = (this.cold || []).filter(c => { if ((c.left -= dt) > 0) return true; this.waves.freeze(c.x, c.z, c.r); return false; });
+    if (this.waves.update(Math.min(dt, 0.1)) || !this.waves.on) this.shown();
+    return this.waves.on;
+  }
+  // the bed drawn as it is dug now, about a hole
+  sink(c = null) {
+    const N = this.parts, cells = new Set();
+    for (const o of c ? [c] : [...this.strikes, ...(this.was || [])]) for (let y = Math.floor((o.z - o.reach) / T); y <= Math.floor((o.z + o.reach) / T); y++) for (let x = Math.floor((o.x - o.reach) / T); x <= Math.floor((o.x + o.reach) / T); x++) { const w = x >= 0 && y >= 0 && x < this.w && y < this.h && this.byCell.get(x + y * this.w); if (w && !w.wade) cells.add(w); }
+    const memo = new Map(), low = (gx, gz) => { const k = `${gx},${gz}`; if (!memo.has(k)) memo.set(k, this.deeper(gx * T / N, gz * T / N)); return memo.get(k); };
+    for (const w of cells) {
+      const id = w.x + w.y * this.w; let any = false;
+      for (let j = 0; j <= N && !any; j++) for (let i = 0; i <= N && !any; i++) any = low(w.x * N + i, w.y * N + j) > 0;
+      if (any) this.hollow.set(id, w); else this.hollow.delete(id);
+      this.bury(id, any);
+    }
+    this.memo = low; this.scooped = true;
+  }
+  // a cell's own piece of bed put out of sight, for one that is dug
+  bury(id, gone) {
+    const a = this.bedMesh.geometry.attributes.position, s = this.spots.get(id), f = s ? s.first : this.plain.get(id), n = s ? s.y.length : 4;
+    if (f === undefined || this.sunk.has(id) === gone) return;
+    if (gone) { const y = []; for (let i = 0; i < n; i++) { y.push(a.getY(f + i)); a.setY(f + i, y[i] - 500); } this.sunk.set(id, y); } else { this.sunk.get(id).forEach((y, i) => a.setY(f + i, y)); this.sunk.delete(id); }
+    a.needsUpdate = true;
+  }
+  // (once a frame at most, however many blows there were)
+  scoop() {
+    this.scooped = false;
+    this.hole?.geometry.dispose();
+    if (!this.hollow.size) { this.hole?.removeFromParent(); this.hole = null; return; }
+    const N = this.parts, b = { pos: [], nor: [], col: [], lvl: [], uv: [], idx: [] }, seen = new Map(), c = new THREE.Color();
+    // (a node is asked of a cell it belongs to, never of one beside it; where no water is, it is as high as who asks)
+    const e = 1e-4, own = (gx, gz) => {
+      for (const [a, c] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+        const w = this.byCell.get(Math.floor((gx + a) / N) + Math.floor((gz + c) / N) * this.w), x = gx * T / N, z = gz * T / N;
+        if (w && !w.wade && gx + a >= 0 && gx + a < this.w * N) { const o = this.lying(clip(x, w.x * T + e, (w.x + 1) * T - e), clip(z, w.y * T + e, (w.y + 1) * T - e)); return o ? o.y : w.level + WATER.sunk - DEEP; }
+      }
+      return null;
+    };
+    const y = (gx, gz, or) => { const k = `${gx},${gz}`; if (!seen.has(k)) seen.set(k, [own(gx, gz), this.memo(gx, gz)]); const v = seen.get(k); return v[0] === null ? or : v[0] - v[1]; };
+    for (const w of this.hollow.values()) {
+      // (what a bank is drawn with it keeps)
+      const first = b.lvl.length, bank = this.spots.get(w.x + w.y * this.w), as = this.bedMesh.geometry.attributes;
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+        const f = bank ? bank.first + j * (N + 1) + i : -1;
+        const gx = w.x * N + i, gz = w.y * N + j, h = y(gx, gz, w.level), s = T / N, dx = y(gx - 1, gz, h) - y(gx + 1, gz, h), dz = y(gx, gz - 1, h) - y(gx, gz + 1, h), l = Math.hypot(dx, 2 * s, dz), d = seen.get(`${gx},${gz}`)[1], g = hash(gx * 0.7, gz * 0.7);
+        b.pos.push(gx * s, h, gz * s); b.nor.push(dx / l, 2 * s / l, dz / l); b.lvl.push(w.level); b.uv.push(bank ? [as.uv.getX(f), as.uv.getY(f)] : this.blank);
+        // (mud, then clay, then dark stone; each in bands)
+        const k = smooth(0, 0.5, d), band = 0.86 + 0.2 * Math.sin(d * 5 + g), clay = smooth(0.6, 1.8, d + g * 0.5), rock = smooth(2.2, 3.6, d + g * 0.8), mud = [92, 78, 58], e = [0, 1, 2].map(q => ((mud[q] * (1 - clay) + [128, 92, 60][q] * clay) * (1 - rock) + [92, 88, 84][q] * rock) * band);
+        const o = bank ? [as.color.getX(f), as.color.getY(f), as.color.getZ(f)] : this.silt(null, 9, w.level - h - d, w.tone); c.setRGB(e[0] / 255, e[1] / 255, e[2] / 255, THREE.SRGBColorSpace);
+        b.col.push(o[0] * (1 - k) + c.r * k, o[1] * (1 - k) + c.g * k, o[2] * (1 - k) + c.b * k);
+      }
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = first + j * (N + 1) + i; b.idx.push(a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2); }
+    }
+    const g = this.built(b, 'level');
+    if (this.hole) this.hole.geometry = g; else { this.hole = this.add(g, this.bedMat, false); this.hole.name = 'lake-hole'; }
+  }
+  // holes younger than `since` are gone again; at: only those there, r m round
+  mend(since, at = null, r = 0) {
+    if (!this.group || !this.strikes.length && !this.waves.on) return;
+    const left = this.strikes.filter(c => (at ? Math.hypot(c.x - at.x, c.z - at.z) > r : c.born < since));
+    if (left.length < this.strikes.length) { this.was = this.strikes; this.strikes = left; this.sink(); this.was = null; this.scoop(); this.grew(); }
+    if (!at && since === -Infinity) { this.waves.stop(); this.cold = []; } else if (this.waves.on) this.reread(this.probe());
+    this.shown();
+  }
+  // the water a crater lets in: that of the bank it cuts below the surface, or null
+  opens(c, land) {
+    for (let r = spanOf(c) * 0.95; r > 0.1; r -= 0.12) for (let a = 0; a < 6.283; a += 0.15) {
+      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, at = this.lay(x, z);
+      if (at && at.near < 0.3 && at.y + land.at(x, z) * at.k < at.level - 0.03) { const s = this.spots.get(Math.floor(x / T) + Math.floor(z / T) * this.w); if (Math.abs(s.level + WATER.sunk - c.floor) < 0.1) return s; }
+    }
+    return null;
+  }
+  // the sea going on past the map's edge
+  spread(x0, z0, x1, z1, level) {
+    const near = this.near(level);
+    if (!near) return false;
+    const c = new THREE.Color().setRGB(near.tone[0] / 255, near.tone[1] / 255, near.tone[2] / 255, THREE.SRGBColorSpace), low = level + WATER.sunk - DEEP;
+    const flat = (y, other, name, k) => this.built({ pos: [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].flatMap(([x, z]) => [x, y, z]), nor: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], col: Array(4).fill([c.r * k, c.g * k, c.b * k]).flat(), lvl: [other, other, other, other], uv: name === 'level' ? Array(4).fill([0.001, 0.999]) : null, idx: [0, 2, 1, 1, 2, 3] }, name);
+    this.add(flat(low, level, 'level', 0.6), this.bedMat, false);
+    this.add(flat(level, low, 'bed', 1), this.topMats.get(near.tone[2] < Math.max(near.tone[0], near.tone[1]) * 1.02), true);
+    return true;
+  }
+  near(level) { return this.cells?.find(c => Math.abs(c.level - level) < 0.05) || null; }
+  // what is drawn lying on the water - lily pads, reeds - floats on it
+  float(mesh, cells) {
+    this.cells = [...cells.values()]; this.pads = [];
+    const by = new Map();
+    for (const c of this.cells) for (const id of c.over || []) { if (!by.has(id)) by.set(id, []); by.get(id).push(c); }
+    for (const [id, list] of by) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = TS;
+      mesh.drawer.draw(cv.getContext('2d'), id, 0, 0);
+      const tex = pixelTexture(cv), mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 }), 'map');
+      const pos = [], uv = [], nor = [], idx = [];
+      list.forEach((c, k) => {
+        const y = c.level + 0.012;
+        for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { pos.push((c.x + i) * T, y, (c.y + j) * T); uv.push(i, 1 - j); nor.push(0, 1, 0); }
+        idx.push(...[0, 2, 1, 1, 2, 3].map(v => v + k * 4));
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+      this.add(g, mat, false);
+      this.pads.push(mat);
+    }
+  }
+  // the world as the water mirrors it, drawn into a sheet of its own before the picture itself. Not in a headset (each eye would
+  // need one): there the sky alone is mirrored
+  reflect(scene, camera, head) {
+    const u = this.uniforms, r = this.renderer, M = WATER.mirror;
+    if (!u) return;
+    if (!r || !scene || !camera || r.xr?.isPresenting || this.broken) { u.mirrorOn.value = 0; return; }
+    let best = null, near = M.far;
+    for (const c of this.cells) { const d = Math.hypot((c.x + 0.5) * T - head.x, (c.y + 0.5) * T - head.z); if (d < near && head.y > c.level) { near = d; best = c; } }
+    if (!best) { u.mirrorOn.value = 0; return; }
+    const now = performance.now(), took = Math.min(200, now - (this.last || now));
+    this.last = now; this.slow = (this.slow || 0) * 0.9 + took * 0.1;
+    // (not when no water is to be seen, seldom while there is much to do; and at once when it comes into view)
+    camera.updateWorldMatrix(true, false);
+    sight.setFromProjectionMatrix(whole.multiplyMatrices(camera.projectionMatrix, seen.copy(camera.matrixWorld).invert()));
+    if (!this.cells.some(c => sight.intersectsSphere(tile.set(spot.set((c.x + 0.5) * T, c.level, (c.y + 0.5) * T), T)))) { this.away = true; return; }
+    const busy = this.slow > M.busy;
+    if (this.frame++ % (busy ? M.seldom : M.every) && !this.away && u.mirrorOn.value && Math.abs(best.level - u.mirrorAt.value) < 0.01) return;
+    this.away = false;
+    const size = r.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(64, Math.floor(size.x * M.scale)), h = Math.max(64, Math.floor(size.y * M.scale));
+    if (!this.sheet || this.sheet.width !== w || this.sheet.height !== h) {
+      this.sheet?.dispose();
+      // (drawn as the screen is, with the same shaders - screen-noise.js; its colours are read back as such in the shader)
+      this.sheet = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      this.sheet.isXRRenderTarget = true; this.sheet.texture.colorSpace = THREE.SRGBColorSpace; this.sheet.texture.internalFormat = 'RGBA8';
+      this.eye = new THREE.PerspectiveCamera(); this.eye.matrixAutoUpdate = false; this.eye.matrixWorldAutoUpdate = false;
+    }
+    const L = best.level, eye = this.eye;
+    // (mirrored in the plane y = L; turned the right way round again sideways, or every face would show its back)
+    const flip = new THREE.Matrix4().set(1, 0, 0, 0, 0, -1, 0, 2 * L, 0, 0, 1, 0, 0, 0, 0, 1);
+    eye.matrixWorld.multiplyMatrices(flip, camera.matrixWorld).multiply(new THREE.Matrix4().makeScale(1, -1, 1));
+    eye.matrixWorldInverse.copy(eye.matrixWorld).invert();
+    eye.matrix.copy(eye.matrixWorld); eye.near = camera.near; eye.far = camera.far;
+    eye.projectionMatrix.copy(camera.projectionMatrix);
+    // nothing under the water is mirrored: the near plane is laid along it (Lengyel)
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -L + 0.02).applyMatrix4(eye.matrixWorldInverse), clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const p = eye.projectionMatrix.elements, q = new THREE.Vector4((Math.sign(clip.x) + p[8]) / p[0], (Math.sign(clip.y) + p[9]) / p[5], -1, (1 + p[10]) / p[14]);
+    clip.multiplyScalar(2 / clip.dot(q));
+    p[2] = clip.x; p[6] = clip.y; p[10] = clip.z + 1; p[14] = clip.w;
+    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+    u.mirrorFrom.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse);
+    // (nor the player's own hands and windows, nor the water)
+    let own = camera; while (own.parent && own.parent !== scene) own = own.parent;
+    const hide = [own, this.group, ...scene.children.filter(o => ['motes', 'world-weather', 'exit-markers'].includes(o.name)), ...(busy ? scene.children.find(o => o.name === 'combat')?.children.filter(o => o.name === 'chunks' || o.name === 'breakables') || [] : [])].filter(o => o.visible), auto = scene.matrixWorldAutoUpdate, target = r.getRenderTarget(), wasAuto = r.autoClear;
+    for (const o of hide) o.visible = false;
+    // (where all was a moment ago is near enough: the picture itself comes at once after)
+    scene.matrixWorldAutoUpdate = false;
+    try { r.autoClear = true; r.setRenderTarget(this.sheet); r.render(scene, eye); u.mirror.value = this.sheet.texture; u.mirrorAt.value = L; u.mirrorOn.value = 1; }
+    catch (e) { this.broken = true; u.mirrorOn.value = 0; console.warn('[water] nothing mirrored from now on', e); }
+    finally { r.setRenderTarget(target); r.autoClear = wasAuto; scene.matrixWorldAutoUpdate = auto; for (const o of hide) o.visible = true; }
+  }
+  dispose() {
+    for (const p of this.hidden) showPart(p);
+    this.hidden = [];
+    if (!this.group) return;
+    this.group.removeFromParent();
+    this.group.traverse(o => o.geometry?.dispose());
+    this.uniforms.live.value.dispose();
+    for (const m of [this.bedMat, ...this.topMats.values(), this.liveMat, ...this.pads]) { m.map?.dispose(); m.dispose(); }
+    this.sheet?.dispose(); this.group = null; this.sheet = null; this.uniforms = null;
+  }
+}
+// a cell of the map as water to look into: its own water tile and what is drawn over it, or null (mapmesh.js)
+export function waterCell(t0, t1, decal) {
+  if (!isWater(t0) || isWaterfall(t0) || isWaterfall(t1) || (isVisible(t1) && !isA1(t1))) return null;
+  const own = isVisible(t1) && isWater(t1) ? t1 : t0;
+  return { id: own, over: [own !== t1 && isVisible(t1) ? t1 : 0, decal].filter(Boolean) };
+}

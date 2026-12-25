@@ -18,15 +18,19 @@ import { furnitureFloor, furnitureGeometry, isUprightFurnitureTile } from '../en
 import { voxelGeometryOf, SLAB_THICKNESS } from '../combat/weapons.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FoliageTileDrawer, isFoliageTile } from './foliage.js';
+import { findTrees, isTreeCell, woodFloor } from './tree-list.js';
 import { isBridgeDeckTile } from './bridges.js';
 import { isAuthoredFloorAutotile } from './floor-autotiles.js';
 import { completePassagePockets, gradePassageChains } from './passage-grades.js';
 import { billboardGeometryChunks, ordinaryGeometryChunks } from './map-geometry.js';
 import { worldFx } from './worldfx.js';
 import { richSurface } from './surface.js';
+import { plant } from './trees.js';
 import { solidPictures } from './picture-bodies.js';
 import { shapeOfTile } from './shape-list.js';
-import { uprightBreaks, quadRuns, MAX_COLS, MAX_ROWS } from './breakables.js';
+import { uprightBreaks, quadRuns } from './breakables.js';
+import { waterCell } from './water.js';
+import { borders } from './borders.js';
 
 export const T = 1.5; // meters per tile
 // (a stage set laid over the map takes the map's part of its circle - worldfx.js)
@@ -252,7 +256,7 @@ export async function loadTilesetImages(tileset) {
 
 export async function buildMapMesh(grid, opts = {}) {
   const furniture = furnitureFloor(grid);
-  grid = furniture.grid;
+  grid = opts.solidArt ? woodFloor(furniture.grid) : furniture.grid;
   const images = await loadTilesetImages(grid.tileset);
   const parWallImg = opts.parallaxWalls && grid.map.parallax_name ? await loadImage('Graphics/Parallaxes', grid.map.parallax_name) : null;
   const drawer = new FoliageTileDrawer(images, grid.flags, grid.tileset.tileset_names);
@@ -331,14 +335,16 @@ export async function buildMapMesh(grid, opts = {}) {
   }
   // floor composite draws shadow between lower layers and upper decal (and the shadow drawn under a thing
   // standing on the cell: its foot tile's shadow pixels)
-  function requestFloor(t0, t1, t2, shadowBits, footShadow = 0) {
+  // edge: what of the ground beside it goes over this one (borders.js)
+  function requestFloor(t0, t1, t2, shadowBits, footShadow = 0, edge = null) {
     const lower = [t0, t1].filter(isVisible);
     const upper = isVisible(t2) ? [t2] : [];
     if (!lower.length && !upper.length) return null;
-    const key = 'F' + lower.join(',') + '|' + shadowBits + '|' + upper.join(',') + (footShadow ? '|S' + footShadow : '');
+    const key = 'F' + lower.join(',') + '|' + shadowBits + '|' + upper.join(',') + (footShadow ? '|S' + footShadow : '') + (edge ? '|E' + edge.key : '');
     const atlas = atlasFor(lower.concat(upper));
     const i = atlas.request(key, (ctx, x, y, f) => {
       for (const id of lower) drawer.draw(ctx, id, x, y, f);
+      if (edge) ctx.drawImage(edge.canvas, x, y);
       if (shadowBits) drawer.drawShadow(ctx, shadowBits, x, y);
       if (footShadow) ctx.drawImage(shadowPart(footShadow, true), x, y);
       for (const id of upper) drawer.draw(ctx, id, x, y, f);
@@ -484,7 +490,7 @@ export async function buildMapMesh(grid, opts = {}) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t2 = grid.tile(x, y, 2);
     if (!isVisible(t2)) continue;
-    foliageCell[idx(x, y)] = isFoliageTile(t2, grid.tileset.tileset_names) || grid.tileset.trees?.has(t2) ? 1 : 0;   // (trees: a tileset of the mod's own names them - sandbox-map.js)
+    foliageCell[idx(x, y)] = isFoliageTile(t2, grid.tileset.tileset_names) || grid.tileset.trees?.has(t2) || (opts.solidArt && isTreeCell(t2, grid.tileset.tileset_names)) ? 1 : 0;   // (trees: a tileset of the mod's own names them - sandbox-map.js)
     const f = grid.flag(t2);
     if (f & F.STAR) objType[idx(x, y)] = 3;
     else if ((f & F.ALL) !== 0) objType[idx(x, y)] = 2;
@@ -949,13 +955,14 @@ export async function buildMapMesh(grid, opts = {}) {
   // block, a piece of a wall or cliff (a fern on it) as high as the wall, rocks as a low block; dark
   // ones (a hole, an open grave) stay pictures on the floor
   const LOW_H = 0.5;                                    // tiles
+  const blockCell = new Uint8Array(w * h), blocksGone = new Set();     // those low blocks: each breaks by itself (breakables.js); which are gone now
   for (let i = 0; i < w * h; i++) {
     if (solid[i] || empty[i] || pit[i] || extCell[i] || propCell[i] || flatCell[i] || moundCell[i] || foliageCell[i]) continue;   // (props/foliage: original pictures, no ground block)
     if (!Number.isNaN(lipH[i])) { solid[i] = SOLID_LOW; height[i] = lipH[i]; continue; }     // (maphints lips)
     const x = i % w, y = (i / w) | 0;
     if (grid.anyPassable(x, y) || isWaterTop(x, y) || onStairTile(x, y)) continue;
     // (a table with a teapot or a book on it too: what stands on it stands on its top)
-    if (grid.isTableTop(x, y)) { solid[i] = SOLID_LOW; height[i] = LOW_H; continue; }
+    if (grid.isTableTop(x, y)) { solid[i] = SOLID_LOW; height[i] = LOW_H; blockCell[i] = 1; continue; }
     if (objType[i] === 1 || objType[i] === 2) continue;
     let wallH = 0;
     for (const [dx, dy] of N4) {
@@ -968,6 +975,7 @@ export async function buildMapMesh(grid, opts = {}) {
     if (!isVisible(top) || tileAvg(top).lum < 90) continue;
     solid[i] = SOLID_LOW;
     height[i] = LOW_H;
+    blockCell[i] = 1;
   }
 
   // ---- elevation: cliffs become slopes ------------------------------------------------------
@@ -2459,6 +2467,33 @@ export async function buildMapMesh(grid, opts = {}) {
       stacks.push({ x, cellY: bottom, topY: bottom - tiles.length + 1, tiles, elev: 0, whole: true });
     }
   }
+  // the trees known by hand (tree-list.js) are taken out first: each is one picture, whole, on the ground its trunk stands on
+  const known = [];
+  if (opts.solidArt) {
+    const footed = (x, y) => !isSolid(x, y) && !pit[idx(x, y)] && !extCell[idx(x, y)];
+    const trees = findTrees(grid.tileset.tileset_names, w, h, (x, y) => grid.tile(x, y, 2), footed, (x, y) => grid.anyPassable(x, y)), theirs = new Set();
+    for (const t of trees) {
+      const lv = floorE[idx(t.trunk[0], t.cy)] || 0;
+      for (const [x, y] of t.own) { theirs.add(idx(x, y)); stackConsumed[idx(x, y)] = 1; }
+      const cols = Array.from({ length: t.w }, (_, c) => ({ x: Math.max(0, Math.min(w - 1, t.x0 + c)), cellY: t.cy, footY: t.cy, topY: Math.max(0, t.cy - t.h + 1), tiles: t.rows.map(r => r[c]), elev: 0, lv }));
+      known.push({ cols, x0: t.x0, n: t.w, cy: t.cy, fixed: false, flat: false, slab: false, arch: false, tree: t.kind, trunk: t.trunk });
+    }
+    // (what is left of a column they had a part in: the pieces between)
+    if (theirs.size) stacks = stacks.flatMap(st => {
+      const bottom = st.topY + st.tiles.length - 1, mine = r => theirs.has(idx(st.x, bottom - r));
+      if (!st.tiles.some((_, r) => mine(r))) return [st];
+      const left = [];
+      let from = -1;
+      for (let r = 0; r <= st.tiles.length; r++) {
+        if (r < st.tiles.length && !mine(r) && st.tiles[r]) { if (from < 0) from = r; continue; }
+        if (from < 0) continue;
+        const cellY = from ? bottom - from : st.cellY, up = from ? st.elev && isSolid(st.x, cellY) ? st.elev : 0 : st.elev;
+        left.push({ ...st, tiles: st.tiles.slice(from, r), cellY, topY: bottom - r + 1, elev: up });
+        from = -1;
+      }
+      return left;
+    });
+  }
   // How an upright picture stands. What the map draws as one unbroken thing - pictures whose drawings run
   // into each other, like a railing or a wood of overlapping trees - is long when it reaches 5 tiles or
   // more across or down the map, and a long thing stands fixed as see-through boxes with the picture on all
@@ -2585,6 +2620,7 @@ export async function buildMapMesh(grid, opts = {}) {
       for (;;) {
         const a = cols[cols.length - 1], b = a.x + 1 < w ? at.get(key(a.x + 1, a.cellY, a.elev)) : null;
         if (!b || boxOf.has(b) || !sameLevel(a, b) ||
+          (a.tiles.length === 1 && b.tiles.length === 1 && opts.solidArt && [a, b].some(s => shapeOfTile(s.tiles[0], grid.tileset.tileset_names)?.startsWith('model:'))) ||
           (!(a.whole && b.whole) && !a.tiles.some((t, r) => r < b.tiles.length && hConnected(t, b.tiles[r])))) break;
         cols.push(b);
       }
@@ -2622,6 +2658,7 @@ export async function buildMapMesh(grid, opts = {}) {
       box.fixed = true;
     }
     for (let k = boxes.length - 1; k >= 0; k--) if (boxes[k].gone) boxes.splice(k, 1);
+    boxes.push(...known);
   }
   // a free-standing picture whose foot is drawn with clear rows under it (a pew drawn high in its tile, a
   // teapot drawn up on a table) stands on its lowest drawn row - on the floor, or on the table's top - not
@@ -2662,8 +2699,12 @@ export async function buildMapMesh(grid, opts = {}) {
   }
   const standY = st => level(st) - (st.drop || 0);
   const footShadowAt = new Map();
+  // (a thing made as a real one has a shadow of its own)
+  const modelled = t => !!opts.solidArt && !!shapeOfTile(t, grid.tileset.tileset_names)?.startsWith('model:');
+  // (nor under trees that are grown as such - trees.js - where the sun throws one)
+  const grows = st => !!opts.solidArt && !!opts.sunlit && st.tiles.some(t => t && (isFoliageTile(t, grid.tileset.tileset_names) || isTreeCell(t, grid.tileset.tileset_names) || grid.tileset.trees?.has(t)));
   for (const box of boxes) for (const st of box.line || box.cols) {
-    if (!st.elev && !st.onTable && hasShadow(st.tiles[0])) footShadowAt.set(idx(st.x, st.cellY), st.tiles[0]);
+    if (!st.elev && !st.onTable && !(box.line || box.cols).some(grows) && hasShadow(st.tiles[0]) && !(st.tiles.length === 1 && modelled(st.tiles[0]))) footShadowAt.set(idx(st.x, st.cellY), st.tiles[0]);
   }
   // (and lying furniture's: under its block, seen where the shadow was cut out of its drawing - between a bed's legs)
   for (const { x, pieces, y0, y1 } of lyingCols) {
@@ -2792,13 +2833,17 @@ export async function buildMapMesh(grid, opts = {}) {
   // floor (with corner ambient occlusion next to solid cells); cliff rows are slopes
   // (a painted cliff's face is flush with the plateau over it - maphints highGround: it shades the ground at its foot only)
   const ao = (x, y, e) => (isSolid(x, y) && !(cliffFace[idx(x, y)] && solidTop[idx(x, y)] <= e + 0.05) ? 1 : 0);
-  const floorReq = new Array(w * h);
+  const floorReq = new Array(w * h), waters = [];
+  const border = opts.sunlit ? borders(grid, (ctx, id, x, y) => drawer.draw(ctx, id, x, y), {
+    level: (x, y) => { const i = idx(x, y); return valid(x, y) && isFloorIdx(i) && !slope[i] && !pit[i] && !clear[i] ? surfN(i) : null; },
+    open: (x, y) => !!opts.outdoor || grid.terrainTag(x, y) === 2,
+  }) : null;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
     if (!isFloorIdx(i)) continue;
     const t0 = grid.tile(x, y, 0), t1 = grid.tile(x, y, 1), t2 = grid.tile(x, y, 2);
     const decal = objType[i] && (!taken(i) || (flatCell[i] && !stackConsumed[i])) && !lipMoved.has(i) ? t2 : 0;
-    let req = requestFloor(t0, t1, decal, grid.shadow(x, y), footShadowAt.get(i) || 0);
+    let req = requestFloor(t0, t1, decal, grid.shadow(x, y), footShadowAt.get(i) || 0, border?.of(x, y));
     // (a room drawn on its background picture: a floor raised by hand - a stage - is that picture where it lies, not see-through
     // down to the picture under the room)
     if (!req && parCrop && Math.abs(surfN(i)) + Math.abs(surfS(i)) > 0.01) req = parCrop(x * TS, y * TS);
@@ -2816,6 +2861,13 @@ export async function buildMapMesh(grid, opts = {}) {
     const shade = [c(x, y), c(x, y + 1), c(x + 1, y + 1), c(x + 1, y)];
     const yn = (surfN(i) + off) * T, ys = (surfS(i) + off) * T;
     const x0 = x * T, x1 = (x + 1) * T, z0 = y * T, z1 = (y + 1) * T;
+    // (water to look into, with the richer scenery - water.js: which quads draw it now)
+    const pool = !parUnderFloor && !slope[i] ? waterCell(t0, t1, decal) : null;
+    if (pool) {
+      const c = { x, y, y0: yn, wade: grid.anyPassable(x, y), id: pool.id, over: pool.over, quads: [], parts: [] };
+      waters.push(c);
+      pending.push(() => { const b = bufFor(req.atlas, false); c.quads.push([b, b.n / 4, b.n / 4 + 1]); });
+    }
     addQuad(req, [[x0, yn, z0], [x0, ys, z1], [x1, ys, z1], [x1, yn, z0]], shade, [0, 1, 0]);
   }
 
@@ -2973,10 +3025,31 @@ export async function buildMapMesh(grid, opts = {}) {
     }
   }
 
+  const slabPieces = [];                      // { tid, x, y, z }: tiles of low wide pictures standing still
+  // the things that can be broken (breakables.js): each with the run of geometry ops - and of slab pieces - that draws it
+  const props = [];
+  let drawing = null;
+  const drawn = prop => {
+    if (drawing) { drawing.ops[1] = pending.length; drawing.slabs[1] = slabPieces.length; }
+    drawing = prop;
+    if (prop) { prop.ops = [pending.length, 0]; prop.slabs = [slabPieces.length, 0]; props.push(prop); }
+  };
+  // the floor a low block stands on, for when it is gone: what is drawn under it, else as the floor nearest to it
+  const underBlock = (x, y) => {
+    if (isVisible(grid.tile(x, y, 1)) && isVisible(grid.tile(x, y, 0))) return requestComposite([grid.tile(x, y, 0)], 0, true);
+    for (let r = 1; r < 5; r++) for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) if (Math.max(Math.abs(j), Math.abs(k)) === r && valid(x + k, y + j) && floorReq[idx(x + k, y + j)]) return floorReq[idx(x + k, y + j)];
+    return darkStone();
+  };
+  for (let i = 0; i < w * h; i++) if (blockCell[i] && (solid[i] !== SOLID_LOW || pit[i] || Math.abs(solidTop[i] - solidBase[i] - LOW_H) > 0.01)) blockCell[i] = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
     if (!solid[i] || pit[i]) continue;
     const top = solidTop[i], ref = solidBase[i];
+    if (blockCell[i]) {
+      const yb = ref * T, x0 = x * T, x1 = (x + 1) * T, z0 = y * T, z1 = (y + 1) * T, t1 = grid.tile(x, y, 1);
+      addQuad(underBlock(x, y), [[x0, yb, z0], [x0, yb, z1], [x1, yb, z1], [x1, yb, z0]], [0.9, 0.9, 0.9, 0.9], [0, 1, 0]);
+      drawn({ kind: 'low', block: true, x, y, w: 1, d: 1, base: ref, h: LOW_H, feet: [[x, y]], cells: [[x, y]], cols: [[isVisible(t1) ? t1 : grid.tile(x, y, 0)]], parts: [] });
+    }
     for (const dname of ['S', 'N', 'E', 'W']) {
       const [dx, dy] = DIRS[dname];
       const nx = x + dx, ny = y + dy;
@@ -2986,7 +3059,7 @@ export async function buildMapMesh(grid, opts = {}) {
       let lo;
       if (empty[n]) lo = abyss[n] ? abyssLo[n] : OPEN_LEVEL;
       else if (pit[n]) lo = pitE[n];
-      else if (solid[n]) lo = solidTop[n];
+      else if (solid[n]) lo = blockCell[n] ? Math.min(solidBase[n], solidTop[n]) : solidTop[n];     // (a block may go: what is behind it is drawn)
       else lo = clear[n] ? OPEN_LEVEL : edgeE(n, OPP[dname]);
       if (lo >= top - 0.02) continue;
       const leftOf = { S: [-1, 0], N: [1, 0], E: [0, 1], W: [0, -1] }[dname];
@@ -3007,6 +3080,7 @@ export async function buildMapMesh(grid, opts = {}) {
       const ts = faceTop.has(i) ? 1 : 0.8;         // (a painted cliff's top: as bright as the plateau it is part of)
       addQuad(topReq, [[x0, yt, z0], [x0, yt, z1], [x1, yt, z1], [x1, yt, z0]], [ts, ts, ts, ts], [0, 1, 0]);
     }
+    if (blockCell[i]) drawn(null);
   }
   // step faces between neighbouring surfaces at different heights: cliff-slope sides, pit walls,
   // raised floors meeting lower ones
@@ -3255,35 +3329,44 @@ export async function buildMapMesh(grid, opts = {}) {
       });
     }
   };
-  const slabPieces = [];                      // { tid, x, y, z }: tiles of low wide pictures standing still
-  // the things that can be broken (breakables.js): each with the run of geometry ops - and of slab pieces - that draws it
-  const props = [];
-  let drawing = null;
-  const drawn = prop => {
-    if (drawing) { drawing.ops[1] = pending.length; drawing.slabs[1] = slabPieces.length; }
-    drawing = prop;
-    if (prop) { prop.ops = [pending.length, 0]; prop.slabs = [slabPieces.length, 0]; props.push(prop); }
-  };
   const uprightProp = box => {
     const furniture = !box.line && box.cols.every(c => c.tiles.every(t => isUprightFurnitureTile(t, grid.tileset.tileset_names)));
     const breaks = uprightBreaks(box, { long: c => !!longCell[idx(c.x, c.topY)], names: grid.tileset.tileset_names, furniture, trees: grid.tileset.trees });
     if (!breaks) return null;
+    // (a piece at a time: two columns of it, or a cell of a fence that runs north)
+    if (breaks === 'row') {
+      const piece = (cols, x, y, feet, cells) => {
+        const foot = cols.filter(c => c.tiles.some(Boolean)).sort((a, b) => standY(a) - standY(b))[0];
+        return foot ? { kind: 'stand', x, y, w: cols.length, base: standY(foot), hung: standY(foot) > floorAt(foot.x, y) + 0.3, feet, cells, cols: cols.map(c => c.tiles.slice()), parts: [] } : null;
+      };
+      const run = (x, a, b) => Array.from({ length: b - a + 1 }, (_, k) => [x, a + k]);
+      if (box.line) return { pieces: box.line.map(st => piece([st], st.x, (st.footY + st.cellY) / 2, run(st.x, st.footY, st.cellY), run(st.x, Math.min(st.topY, st.footY), st.cellY))) };
+      const by = box.arch || box.cols.length < 4 ? box.cols.length : 2, pieces = [];
+      for (let k = 0; k < box.cols.length; k += by) {
+        const cols = box.cols.slice(k, k + by);
+        pieces.push(piece(cols, box.x0 + k + (cols.length - 1) / 2, box.cy, cols.map(c => [c.x, box.cy]), cols.flatMap(c => run(c.x, Math.min(c.topY, c.footY), box.cy))));
+      }
+      return { pieces, by };
+    }
     const { cols, x0, n, cy } = box, foot = cols.find(c => c.tiles[0]);
     return {
       kind: 'stand', tall: breaks === 'tall', turns: !box.fixed && !box.slab && !opts.solidArt, x: x0 + (n - 1) / 2, y: cy, w: n, base: standY(foot),
-      feet: cols.map(c => [c.x, cy]), cells: cols.flatMap(c => Array.from({ length: cy - Math.min(c.topY, c.footY) + 1 }, (_, k) => [c.x, cy - k])),
+      feet: box.tree ? box.trunk.map(x => [x, cy]) : cols.map(c => [c.x, cy]), cells: cols.flatMap(c => Array.from({ length: cy - Math.min(c.topY, c.footY) + 1 }, (_, k) => [c.x, cy - k])),
       cols: cols.map(c => c.tiles.slice()), parts: [],
     };
   };
-  const treeAt = new Set();                   // middles of the pictures that are trees
+  const treeAt = new Map();                   // middles of the pictures that are trees -> which kind, where that is known (tree-list.js)
   const shapeAt = new Map();                  // and the shape of those that have one set (picture-bodies.js)
   // a picture's tiles about the middle of its foot, at z
+  let split = null;                           // the pieces of what is being drawn, and how many columns each has
+  const column = c => { if (c && split && c % (split.by || 1) === 0) drawn(split.pieces[c / (split.by || 1)] || null); };
   const pictureQuads = (box, z, thin) => {
     const { cols, x0, n } = box, cx = (x0 + n / 2) * T;
     let shape = thin ? 'slim' : null;
     for (const st of cols) for (const t of st.tiles) shape ||= shapeOfTile(t, grid.tileset.tileset_names);
     if (shape) shapeAt.set(`${cx},${z}`, shape);
     cols.forEach((st, c) => {
+      column(c);
       const e = standY(st), xa = (c - n / 2) * T, xb = xa + T;
       st.tiles.forEach((tid, r) => {
         const req = requestUpright(st, tid, r);
@@ -3295,7 +3378,9 @@ export async function buildMapMesh(grid, opts = {}) {
     });
   };
   for (const box of boxes) {
-    drawn(uprightProp(box));
+    const what = uprightProp(box);
+    split = what?.pieces ? what : null;
+    drawn(split ? split.pieces[0] : what);
     if (box.slab && opts.solidArt) { pictureQuads(box, (box.cy + 0.5) * T); continue; }
     if (box.slab) {
       // facing south as in 2D across the middle of its cells, a little thick: its drawing in front and (mirrored)
@@ -3303,6 +3388,7 @@ export async function buildMapMesh(grid, opts = {}) {
       const { cols, x0, cy } = box;
       const zc = (cy + 0.5) * T, t = SLAB_THICKNESS / 2 * T / TS;
       cols.forEach((st, c) => {
+        column(c);
         const e = standY(st), xa = (x0 + c) * T, xb = xa + T;
         st.tiles.forEach((tid, r) => {
           const req = requestUpright(st, tid, r);
@@ -3322,6 +3408,7 @@ export async function buildMapMesh(grid, opts = {}) {
       const { cols, x0, n, cy } = box;
       const z = (cy + 1) * T - HAIR;
       cols.forEach((st, c) => {
+        column(c);
         const e = standY(st), xa = (x0 + c) * T, xb = xa + T, ma = (x0 + n - 1 - c) * T, mb = ma + T;
         st.tiles.forEach((tid, r) => {
           const req = requestUpright(st, tid, r);
@@ -3339,6 +3426,7 @@ export async function buildMapMesh(grid, opts = {}) {
       const zc = (cy + 0.5) * T;
       if (opts.solidArt) { pictureQuads(box, zc, true); continue; }
       cols.forEach((st, c) => {
+        column(c);
         const e = standY(st), xa = (x0 + c) * T, xb = xa + T;
         st.tiles.forEach((tid, r) => {
           const req = requestUpright(st, tid, r);
@@ -3355,7 +3443,7 @@ export async function buildMapMesh(grid, opts = {}) {
       // (with bodies - opts.solidArt - it stands still instead: picture-bodies.js)
       const { cols, x0, n, cy } = box;
       const names = grid.tileset.tileset_names;
-      if (cols.some(c => c.tiles.some(t => t && (isFoliageTile(t, names) || grid.tileset.trees?.has(t))))) treeAt.add(`${(x0 + n / 2) * T},${(cy + 0.5) * T}`);
+      if (cols.some(c => c.tiles.some(t => t && (isFoliageTile(t, names) || grid.tileset.trees?.has(t)))) || box.tree) treeAt.set(`${(x0 + n / 2) * T},${(cy + 0.5) * T}`, box.tree || null);
       pictureQuads(box, (cy + 0.5) * T);
       continue;
     }
@@ -3364,8 +3452,9 @@ export async function buildMapMesh(grid, opts = {}) {
       const pcs = box.line, s0 = pcs[0], sN = pcs[pcs.length - 1], x = s0.x;
       const xW = x * T + HAIR, xE = (x + 1) * T - HAIR, zS = (s0.cellY + 1) * T - HAIR, zN = sN.footY * T + HAIR;
       boxSide([[s0, 0, 1]], f => [xW + f * (xE - xW), zS], [0, 0, 1]);
-      boxSide([[sN, 0, 1]], f => [xE - f * (xE - xW), zN], [0, 0, -1]);
-      for (const st of pcs) {
+      for (const [k, st] of pcs.entries()) {
+        column(k);
+        if (st === sN) boxSide([[sN, 0, 1]], f => [xE - f * (xE - xW), zN], [0, 0, -1]);
         for (let y = st.footY; y <= st.cellY; y++) {
           const z0 = Math.max(zN, y * T), z1 = Math.min(zS, (y + 1) * T);
           boxSide([[st, 0, 1]], f => [xE, z1 - f * (z1 - z0)], [1, 0, 0]);
@@ -3378,14 +3467,15 @@ export async function buildMapMesh(grid, opts = {}) {
     // at the east end); the ends, the piece at that end
     const { cols, x0, n, cy } = box;
     const xW = x0 * T + HAIR, xE = (x0 + n) * T - HAIR, zN = cy * T + HAIR, zS = (cy + 1) * T - HAIR;
+    boxSide([[cols[0], 0, 1]], f => [xW, zN + f * (zS - zN)], [-1, 0, 0]);
     cols.forEach((st, c) => {
+      column(c);
       const xa = c === 0 ? xW : (x0 + c) * T, xb = c === n - 1 ? xE : (x0 + c + 1) * T;
       const ma = n - 1 - c === 0 ? xW : (x0 + n - 1 - c) * T, mb = c === 0 ? xE : (x0 + n - c) * T;
       boxSide([[st, 0, 1]], f => [xa + f * (xb - xa), zS], [0, 0, 1]);
       boxSide([[st, 0, 1]], f => [mb - f * (mb - ma), zN], [0, 0, -1]);
     });
     boxSide([[cols[n - 1], 0, 1]], f => [xE, zS - f * (zS - zN)], [1, 0, 0]);
-    boxSide([[cols[0], 0, 1]], f => [xW, zN + f * (zS - zN)], [-1, 0, 0]);
   }
 
   drawn(null);
@@ -3409,7 +3499,7 @@ export async function buildMapMesh(grid, opts = {}) {
   const lyingProps = new Map();
   for (const thing of new Set(lyingThing.values())) {
     const { x, y0, y1 } = thing[0], n = thing.length, rows = y1 - y0 + 1;
-    if (n > MAX_COLS || rows > MAX_ROWS || n * rows > 6) continue;
+    if (n * rows > 30) continue;
     const cellsOf = m => thing.flatMap(c => Array.from({ length: m }, (_, k) => [c.x, y1 - k]));
     lyingProps.set(thing, { kind: 'low', x: x + (n - 1) / 2, y: (y0 + y1) / 2, w: n, d: rows, base: floorE[idx(x, y1)] || 0, h: LYING_H,
       feet: cellsOf(rows), cells: cellsOf(Math.max(rows, ...thing.map(c => c.pieces.length))), cols: thing.map(c => c.pieces.slice()), parts: [] });
@@ -3459,20 +3549,27 @@ export async function buildMapMesh(grid, opts = {}) {
   // the pictures that would turn to the viewer, as bodies: a breakable one's quads are then these
   if (opts.solidArt) for (const [from, to, atlas] of [[bufs.bbStatic, bufs.body, staticAtlas], [bufs.bbAnim, bufs.bodyAnim, animAtlas]]) {
     if (!from.n) continue;
+    to.trees = [];
     try {
       const starts = solidPictures(from, atlas.canvas, treeAt, to, { T, TS, shapes: shapeAt });
+      for (const prop of props) for (const [b, a] of prop.quads || []) if (b === from) prop.stands ||= `${from.center[a * 12]},${from.center[a * 12 + 2]}`;
       for (const prop of props) prop.quads = (prop.quads || []).map(([b, a, z]) => (b === from ? [to, starts[a], starts[z]] : [b, a, z]));
       for (const list of ['pos', 'uv', 'col', 'nrm', 'idx', 'center']) from[list] = [];
       from.n = 0;
     } catch (error) {                          // (a picture that cannot be read: they turn to the viewer as before)
       console.warn('pictures stay flat', error);
       for (const list of ['pos', 'uv', 'col', 'nrm', 'idx']) to[list] = [];
-      to.n = 0;
+      to.n = 0; to.trees = [];
     }
   }
 
   const group = new THREE.Group();
   group.name = 'map';
+  const wood = [...bufs.body.trees || [], ...bufs.bodyAnim.trees || []], grove = wood.length ? plant(wood, { P: T }) : null;
+  if (grove) {
+    group.add(grove.group);
+    for (const prop of props) { const t = grove.at.get(prop.stands); if (!t) continue; if (t.model.kind === 'prop') { prop.model = t; prop.parts.push(...t.parts); continue; } if (t.owner) { t.owner.feet.push(...prop.feet); t.owner.cells.push(...prop.cells); continue; } t.owner = prop; prop.tree = t; prop.tall = t.model.kind !== 'bush'; prop.parts.push(...t.parts); }
+  }
   let furnitureMaterial = null;
   // A room's chairs stay aligned with its tables, regardless of the camera.
   if (furniture.cells.length) {
@@ -3507,8 +3604,9 @@ export async function buildMapMesh(grid, opts = {}) {
       mesh.name = 'furniture';
       mesh.userData.seats = cells[0].tile;
       cells.forEach((c, i) => {
-        if (!['chair', 'stool'].includes(c.profile.kind)) return;
-        props.push({ kind: 'seat', x: c.x, y: c.y, w: 1, base: floorAt(c.x, c.y), feet: [[c.x, c.y]], cells: [[c.x, c.y]], cols: [[c.tile]], parts: [{ seat: mesh, i }] });
+        // (a book on a table that is part of the wall: at the table's height)
+        const on = ['book', 'remains'].includes(c.profile.kind) && isSolid(c.x, c.y) ? solidTop[idx(c.x, c.y)] : floorAt(c.x, c.y);
+        props.push({ kind: 'seat', x: c.x, y: c.y, w: 1, base: on, hung: on > floorAt(c.x, c.y) + 0.3, feet: [[c.x, c.y]], cells: [[c.x, c.y]], cols: [[c.tile]], parts: [{ seat: mesh, i }] });
       });
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
@@ -3545,7 +3643,7 @@ export async function buildMapMesh(grid, opts = {}) {
   for (const [buf, mat] of meshes) {
     if (!buf.n) continue;
     const built = buf.geometries();
-    for (const prop of props) for (const [b, from, to] of prop.quads || []) if (b === buf) for (const geometry of built) prop.parts.push(...quadRuns(geometry, from, to));
+    for (const prop of [...props, ...waters]) for (const [b, from, to] of prop.quads || []) if (b === buf) for (const geometry of built) prop.parts.push(...quadRuns(geometry, from, to));
     for (const geometry of built) {
       const mesh = new THREE.Mesh(geometry, mat);
       mesh.matrixAutoUpdate = false;
@@ -3645,6 +3743,7 @@ export async function buildMapMesh(grid, opts = {}) {
       return surfNArr[i] + (surfSArr[i] - surfNArr[i]) * v;
     }
     if (isFloorIdx(i)) return floorE[i];
+    if (blocksGone.has(i)) return solidBase[i];
     // a ledge (maphints lips): its top - one is walked over where a boss fight opens the way over it (arena.js openWays)
     if (!Number.isNaN(lipH[i]) && solid[i] === SOLID_LOW) return solidTop[i];
     // inside a solid (should not happen): use the highest neighbouring floor
@@ -3654,6 +3753,7 @@ export async function buildMapMesh(grid, opts = {}) {
   }
 
   let frame = 0;
+  const standsSolid = (x, y) => isSolid(x, y) && !blocksGone.has(idx(x, y));
   return {
     group,
     wallHeight: baseH,
@@ -3669,11 +3769,14 @@ export async function buildMapMesh(grid, opts = {}) {
       falls: fallStats,
       terraceFit: terraceFit.slice(0, 60).map(r => `${r[1]} k${r[2]} got ${r[3]} (${r[4]}>${r[5]})`),
     },
-    staticAtlas, animAtlas, drawer,
+    staticAtlas, animAtlas, drawer, waters, border,
     props: props.filter(p => p.parts.length),            // the things that can be broken - breakables.js
     joinsBelow: connected, joinsBeside: hConnected,     // (upper, lower) / (left, right) tile ids: do their drawings meet
     eventPieces: new Map([...pieceAt.values()].map(p => [p.id, p.tile])),   // event id -> its tile, built here (opts.eventPieces)
-    isSolid,
+    isSolid: standsSolid,
+    // a low block of the ground (a table, a counter, a stone): is there one, and is it broken away
+    isBlock: (x, y) => valid(x, y) && !!blockCell[idx(x, y)],
+    setBlock(x, y, there) { if (there) blocksGone.delete(idx(x, y)); else if (blockCell[idx(x, y)]) blocksGone.add(idx(x, y)); },
     isPit: (x, y) => valid(x, y) && pit[idx(x, y)] === 1,
     isSlope: (x, y) => valid(x, y) && slope[idx(x, y)] === 1,
     solidBaseAt: (x, y) => (isSolid(x, y) ? solidBase[idx(x, y)] : NaN),   // (developer checks)
@@ -3688,8 +3791,8 @@ export async function buildMapMesh(grid, opts = {}) {
       const drop = (dx, dy) => valid(x + dx, y + dy) && !!pit[idx(x + dx, y + dy)];
       return drop(0, -1) && drop(0, 1) ? 'x' : drop(-1, 0) && drop(1, 0) ? 'y' : '';
     },
-    solidHeight: (x, y) => (isSolid(x, y) ? solidTop[idx(x, y)] - solidBase[idx(x, y)] : 0),
-    solidTopAt: (x, y) => (isSolid(x, y) ? solidTop[idx(x, y)] : -Infinity),   // tiles; walls stop shots below it
+    solidHeight: (x, y) => (standsSolid(x, y) ? solidTop[idx(x, y)] - solidBase[idx(x, y)] : 0),
+    solidTopAt: (x, y) => (standsSolid(x, y) ? solidTop[idx(x, y)] : -Infinity),   // tiles; walls stop shots below it
     isDoorway: (x, y) => doorways.some(d => d.x === x && d.y === y),
     floorAt,
     // where something drawn over a solid cell in 2D (an NPC set into a wall, a creature on a rock) shows in
@@ -3832,7 +3935,7 @@ export async function buildMapMesh(grid, opts = {}) {
       group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
       for (const m of [matStatic, matAnim, matBbStatic, matBbAnim, matObj, matObjAnim, matBody, matBodyAnim]) m.dispose();
       staticTex.dispose(); animTex.dispose();
-      furnitureMaterial?.dispose();
+      furnitureMaterial?.dispose(); grove?.dispose();
     },
   };
 }

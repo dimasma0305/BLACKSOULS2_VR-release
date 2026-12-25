@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { G } from '../src/core/globals.js';
 import { planBreach, canWalk, wallToughness, tunnelGeometry, setHoles, BREACH, HOLE } from '../src/world/tunnels.js';
-import { PIT, CRATERS, planCrater, dig, dip, dipOf, craterGeometry, setCraters } from '../src/world/craters.js';
+import { PIT, planCrater, dig, dip, dipOf, craterGeometry } from '../src/world/craters.js';
+import { DUG, FLAT, LAND, showLand } from '../src/world/land.js';
 
 globalThis.addEventListener ||= () => {};
 const { Breach } = await import('../src/combat/breach.js');
@@ -16,7 +17,7 @@ const STEP = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] };
 // a drawn place: # wall, ~ water, . floor
 function place(t, rows, { events = [], loop = false, settings = {} } = {}) {
   const old = { ...G };
-  t.after(() => { setHoles([]); setCraters([]); clearEdgeCache(); for (const k of Object.keys(G)) if (!(k in old)) delete G[k]; Object.assign(G, old); });
+  t.after(() => { setHoles([]); showLand(FLAT); clearEdgeCache(); for (const k of Object.keys(G)) if (!(k in old)) delete G[k]; Object.assign(G, old); });
   const w = rows[0].length, h = rows.length, data = new Int16Array(w * h * 4), flags = new Int16Array(8192);
   data.fill(FLOOR, 0, w * h); flags[0] = 16; flags[WALL] = flags[WATER] = 15;
   rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === '#') data[x + y * w] = WALL; if (c === '~') data[x + y * w] = WATER; }));
@@ -65,17 +66,20 @@ test('a wall gives after enough blows, into a place one could walk to anyway', t
   assert.equal(BREACH.breachCount.value, 0);
 });
 
-test('a wall never gives onto a place that is shut off: the story cannot be stepped round', t => {
-  const { breach, blow } = place(t, SHUT);
+// a hole that is only seen: choked with stones, and no way through in either direction
+const shutHole = (breach, map) => breach.holes.length === 1 && breach.holes[0].choked === true && breach.cells.size === 0 &&
+  [[2, 6], [3, 6], [4, 4], [3, 4]].every(([x, d]) => !map.playerEdgePassable(x, 1, d) && !edgeOpenCached(x, 1, d));
+
+test('a wall onto a place that is shut off breaks but stays choked: the story cannot be stepped round', t => {
+  const { breach, blow, map } = place(t, SHUT);
   for (let i = 0; i < 20; i++) blow(2, 1, 6);
-  assert.equal(breach.holes.length, 0);
-  assert.equal([...breach.worn.values()][0].why, 'beyond');
+  assert.ok(shutHole(breach, map));
 });
 
-test('a guard, a scene one steps on or a way out on the only way round keeps the wall whole', t => {
+test('a guard, a scene one steps on or a way out on the only way round keeps the wall shut', t => {
   const ev = { x: 3, y: 3, erased: false, page: {}, trigger: 0, priorityType: 1, through: false, list: [] };
   const { breach, blow, map } = place(t, ROOMS, { events: [ev] });
-  const none = () => { breach.worn.clear(); for (let i = 0; i < 8; i++) blow(2, 1, 6); return breach.holes.length === 0; };
+  const none = () => { breach.clear(); breach.worn.clear(); for (let i = 0; i < 8; i++) blow(2, 1, 6); return shutHole(breach, map); };
   assert.ok(none(), 'a guard');
   breach.combat.enemies = [{ ev, boss: true }];
   assert.ok(none(), 'a boss');
@@ -132,19 +136,17 @@ const OPEN = Array.from({ length: 11 }, () => '.'.repeat(11));
 test('a crater is a dip one can always walk out of', t => {
   const { breach, map, boom } = place(t, OPEN);
   assert.ok(boom(5, 5, 2));
-  const c = breach.craters[0];
-  assert.equal(CRATERS.craterCount.value, 1);
+  assert.equal(DUG.dugOn.value, 1); let was = G.floorAt(5, 5);
   assert.ok(G.floorAt(5, 5) < -0.5);
   assert.equal(G.floorAt(1, 1), 0);
-  for (let i = 0; i < 12; i++) boom(5, 5, 3);
-  assert.equal(breach.craters.length, 1);
-  assert.ok(breach.craters[0].r > c.r && breach.craters[0].r <= PIT.most + 0.01 && breach.craters[0].depth <= PIT.deepest);
+  for (let i = 0; i < 12; i++) { boom(5, 5, 3); const now = G.floorAt(5, 5); if (i < 3) assert.ok(now < was - 0.1, 'each goes deeper'); was = now; }
+  assert.ok(was > -LAND.bed - 1.5 && breach.craters.every(c => c.r <= PIT.most + 0.01 && c.depth <= PIT.deepest));
   // smooth all over: no step to be stopped by or to fall off, and every way still open
-  for (let x = 0; x < 10; x += 0.05) assert.ok(Math.abs(G.floorAt(x, 5) - G.floorAt(x + 0.05, 5)) < 0.12);
+  for (let x = 0; x < 10; x += 0.05) assert.ok(Math.abs(G.floorAt(x, 5) - G.floorAt(x + 0.05, 5)) < 0.075 * LAND.slope * 1.1);
   for (let x = 1; x < 9; x++) for (const d of [2, 4, 6, 8]) assert.equal(map.playerEdgePassable(x, 5, d), true);
   breach.clear();
   assert.equal(G.floorAt(5, 5), 0);
-  assert.equal(CRATERS.craterCount.value, 0);
+  assert.equal(DUG.dugOn.value, 0);
 });
 
 test('none under an event, in water, by a wall or a drop; it shrinks to fit', t => {
@@ -162,14 +164,14 @@ test('none under an event, in water, by a wall or a drop; it shrinks to fit', t 
 test('the bowl follows the ground: its edge meets the floor, its middle is the deepest', () => {
   const env = { floor: () => 3 }, one = planCrater(2, 2, 1.5, env);
   assert.equal(one.floor, 3);
-  assert.equal(dipOf(one, 2, 2), -one.depth);
+  assert.ok(dipOf(one, 2, 2) <= -one.depth * 0.85 && dipOf(one, 2, 2) >= -one.depth * 1.11);
   assert.equal(dipOf(one, 2 + one.r * PIT.rim, 2), 0);
   assert.ok(dipOf(one, 2 + one.r, 2) > 0);
   assert.equal(planCrater(2, 2, 0.3, env), null);
   let list = [];
-  for (let i = 0; i < 40; i++) list = dig(list, planCrater(i * 9, 0, 1, env), env);
-  assert.equal(list.length, PIT.max);
-  assert.equal(list.at(-1).x, 39 * 9);
+  for (let i = 0; i < 40; i++) list = dig(list, planCrater(i * 9, 0, 1, env));
+  assert.equal(list.length, 40);
+  for (let i = 0; i < 40; i++) assert.ok(dip(list, i * 9, 0) < -0.3, 'the first are still there');
   assert.equal(dip(list, -100, 0), 0);
   const g = craterGeometry([one], () => [100, 90, 60]);
   g.computeBoundingBox();
@@ -208,13 +210,13 @@ test('a hollow keeps to the wall it is in, grows with each blow, and there are o
   g.dispose();
 });
 
-test('a wall that may not open is only hollowed: nobody walks or looks through, and it is whole when the area is left', t => {
+test('a wall too thick to open is hollowed, then a piece falls out of its front: nobody walks or looks through, and it is whole when the area is left', t => {
   const { breach, map } = place(t, ['.......', '.......', '#######', '#######', '#######']);
-  for (let i = 0; i < 12; i++) { breach.time += 1; assert.equal(breach.hit(new THREE.Vector3(3.5 * T, 1.2, 1.98 * T), { x: 0, y: 0, z: 1 }, 5), false); }
-  assert.equal(breach.bites.length, 1); assert.equal(breach.holes.length, 0);
-  assert.equal(map.playerEdgePassable(3, 1, 2), false);
+  for (let i = 0; i < 12; i++) { breach.time += 1; breach.hit(new THREE.Vector3(3.5 * T, 1.2, 1.98 * T), { x: 0, y: 0, z: 1 }, 5); if (!i) { assert.equal(breach.bites.length, 1); assert.equal(breach.holes.length, 0); } }
+  assert.equal(breach.holes.length, 1); assert.equal(breach.holes[0].blind, true); assert.equal(breach.cells.size, 0);
+  assert.equal(map.playerEdgePassable(3, 1, 2), false); assert.equal(lineOfSight(3, 1, 3, 4), false);
   breach.clear();
-  assert.equal(breach.bites.length, 0);
+  assert.equal(breach.bites.length, 0); assert.equal(breach.holes.length, 0);
 });
 
 test('a big crater goes round what stands in it, which stays at its height', () => {
@@ -224,4 +226,35 @@ test('a big crater goes round what stands in it, which stays at its height', () 
   assert.ok(Math.abs(dipOf(c, 6.5 * T, 5.5 * T)) < 1e-9);
   assert.ok(dipOf(c, 4 * T, 5.5 * T) < -0.5);
   assert.equal(planCrater(5.5 * T, 5.5 * T, 4, { ...env, beside: () => null })?.r > 1.2, false, 'never up to water or stairs');
+});
+
+test('a mark fades out before water, but runs right up to a wall', t => {
+  const p = place(t, ['######~~~~~~~', '.............', '.............', '.............', '.............', '.............', '.............', '.............', '.............', '.............']);
+  const softest = (x, y) => {
+    p.breach.scars = []; p.breach.mark({ x: (x + 0.5) * 1.5, z: (y + 0.5) * 1.5 }, 1.2, 'fire');
+    const s = p.breach.scars.at(-1); assert.ok(s, 'a mark is laid');
+    const g = p.breach.sheets.get(s).mesh.geometry.attributes.soft.array;
+    assert.ok(g.length > 20); return Math.min(...g);
+  };
+  assert.ok(softest(9, 1) < 1); assert.equal(softest(2, 1), 1); assert.equal(softest(6, 6), 1);
+});
+
+test('a great blast breaks the nearest ground it reaches, and a puddle one can walk through stays while the ground about it goes', t => {
+  const open = '...............', rows = ['###############', ...Array.from({ length: 12 }, () => open), '###############'], wet = rows.map((r, y) => (y === 6 ? r.slice(0, 7) + '~' + r.slice(8) : r));
+  const { breach } = place(t, rows);
+  assert.ok(breach.crater({ x: 7.5 * T, y: 0, z: 0.4 * T }, 6, true, 'fire', { great: true }), 'struck at a wall');
+  assert.ok(breach.craters.length === 1 && breach.craters[0].z > T); breach.clear();
+  assert.ok(!breach.crater({ x: 7.5 * T, y: 0, z: 0.1 }, 1, true, null, {}) || breach.craters[0].z > 0);
+  const pond = place(t, wet), any = pond.map.grid.anyPassable.bind(pond.map.grid);
+  assert.ok(!pond.breach.crater({ x: 8.5 * T, z: 6.5 * T }, 3, true) || pond.breach.craters[0].r < 1.6, 'deep water'); pond.breach.clear(); pond.map.grid.anyPassable = (x, y) => (x === 7 && y === 6) || any(x, y);
+  assert.ok(pond.breach.crater({ x: 9 * T, z: 6.5 * T }, 3, true)); assert.ok(pond.breach.craters[0].r > 2.5); assert.equal(dip(pond.breach.craters, 7.5 * T, 6.5 * T), 0, 'the puddle lies as it lay');
+});
+
+test('slabs are torn out one by one, each from a hole of its own, none from under who looks on', t => {
+  const { breach, map } = place(t, ['###################', ...Array.from({ length: 16 }, () => '#.................#'), '###################']);
+  map.playerChar.fx = 9; map.playerChar.fy = 9; breach.time = 5;
+  for (let i = 0; i < 12; i++) { breach.wrench({ x: 9.5 * T, z: 9.5 * T }, 9, 3, { size: 1.1, clear: 3 }); breach.works.finish(); }
+  assert.ok(breach.craters.length > 12 && breach.craters.every(c => c.points)); assert.equal(dip(breach.craters, 9.5 * T, 9.5 * T), 0);
+  for (const c of breach.craters) assert.ok(Math.hypot(c.x - 9.5 * T, c.z - 9.5 * T) > 3);
+  const n = breach.craters.length; for (let i = 0; i < 9; i++) breach.wrench({ x: 9 * T, z: 9 * T }, 6); assert.ok(breach.works.list.length <= 3, 'they do not pile up'); breach.works.drop(); assert.equal(breach.craters.length, n);
 });

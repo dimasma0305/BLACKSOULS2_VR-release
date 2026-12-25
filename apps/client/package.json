@@ -10,6 +10,7 @@
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
     "@webxr-input-profiles/assets": "1.0.20",
     "ogv": "1.9.0",
     "three": "0.170.0"

@@ -254,4 +254,7 @@ export const COMMON_EVENTS = {
 export const GREAT_FORMS = {
   8: 'breath', 9: 'breath', 10: 'breath', 11: 'breath', 134: 'breath', 24: 'rain', 26: 'spring', 32: 'spring', 30: 'swarm', 37: 'quake', 79: 'beam', 141: 'moon',
   82: 'nova', 91: 'nova', 84: 'cut', 99: 'cut', 103: 'cut', 151: 'cut', 170: 'cut', 171: 'cut', 896: 'cut', 92: 'thrust', 94: 'thrust', 100: 'thrust', 111: 'thrust', 895: 'quake',
+  // (no magic: by hand, tooth and gun)
+  23: 'drain', 53: 'cleave', 55: 'rush', 56: 'rush', 57: 'bash', 58: 'bash', 59: 'combo', 60: 'thrust', 61: 'combo', 64: 'cleave', 65: 'bite', 66: 'thrust', 67: 'claw', 69: 'cleave', 70: 'thrust', 71: 'thrust', 74: 'bite', 76: 'slash', 77: 'cleave', 78: 'blast',
+  83: 'cleave', 85: 'rush', 89: 'combo', 95: 'cut', 101: 'shot', 104: 'rush', 105: 'slash', 106: 'slash', 117: 'claw', 164: 'bite', 260: 'rush', 317: 'claw', 350: 'combo', 442: 'combo', 17: 'blast', 18: 'shot', 19: 'shot', 20: 'shot', 108: 'shot',
 };

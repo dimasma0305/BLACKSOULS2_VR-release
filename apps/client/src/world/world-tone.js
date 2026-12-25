@@ -53,6 +53,7 @@ export class WorldTone {
     this.scene = scene;
     this.uniform = { value: new THREE.Vector4() };
     this.patched = new WeakSet();
+    this.done = new WeakMap();                                           // (object -> the one material it wears, patched)
     this.background = null;
     this.rawBackground = null;
     this.appliedBackground = null;
@@ -85,11 +86,14 @@ export class WorldTone {
     this.uniform.value.fromArray(toneValues(tone));
     const visit = object => {
       if (object.userData?.worldTone === false || object.renderOrder >= 2900) return;
-      const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
-      for (const material of materials) {
-        // The wrist HUD uses renderOrder 900. UI and full-view overlays disable
-        // depth testing, unlike world sprites, sky and weather.
-        if (material.depthTest !== false && material.userData?.worldTone !== false) this.patch(material);
+      // The wrist HUD uses renderOrder 900. UI and full-view overlays disable
+      // depth testing, unlike world sprites, sky and weather.
+      const worn = object.material;
+      if (worn && this.done.get(object) !== worn) {
+        const all = Array.isArray(worn);
+        let left = all;
+        for (const material of all ? worn : [worn]) { if (material.depthTest !== false && material.userData?.worldTone !== false) this.patch(material); else left = true; }
+        if (!left) this.done.set(object, worn);
       }
       for (const child of object.children) visit(child);
     };

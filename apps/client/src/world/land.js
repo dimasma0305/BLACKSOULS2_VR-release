@@ -1,0 +1,196 @@
+// The ground as it was dug (combat/breach.js): how far below or above the floor it is anywhere, kept as heights and not as a list
+// of shapes, so that each blow takes away from what is there now and none is ever used up. Eight points to a tile, held by tiles;
+// a tile that changed is a new one and all others are shared, so that the ground of a moment ago is still there to go back to.
+import * as THREE from 'three';
+import { whole } from '../core/bit-by-bit.js';
+import { dipOf, isGreat, reachOf } from './craters.js';
+
+const T = 1.5;                                        // metres a tile (mapmesh.js)
+export const FINE = 8, COARSE = 4, STEP = T / FINE;
+// slope: no steeper than this, m a metre: one can always walk out; bed: m down it gets harder until nothing gives, for all blows
+// and for the great ones
+export const LAND = { slope: 2.4, bed: 3.4, great: 6.5, view: 1024 };
+const idOf = (cx, cy) => (cx + 4096) * 16384 + cy + 4096;
+
+export class Land {
+  constructor(tiles = new Map()) { this.tiles = tiles; }
+  tile(cx, cy) { return this.tiles.get(idOf(cx, cy)); }
+  // at a point of its grid
+  h(i, j) { const t = this.tiles.get(idOf(i >> 3, j >> 3)); return t ? t.h[(j & 7) * 8 + (i & 7)] : 0; }
+  // anywhere, m
+  at(x, z) {
+    if (!this.tiles.size) return 0;
+    const u = x / STEP, v = z / STEP, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    return (this.h(i, j) * (1 - a) + this.h(i + 1, j) * a) * (1 - b) + (this.h(i, j + 1) * (1 - a) + this.h(i + 1, j + 1) * a) * b;
+  }
+  // how finely it is laid there, steps to a tile. 0: nobody dug
+  grid(cx, cy) { return this.tile(cx, cy)?.n || 0; }
+  // one more thing dug out of it (craters.js planCrater, planTrench): the ground after it. A little at a time
+  *with(c) {
+    const tiles = new Map(this.tiles), great = isGreat(c), R = reachOf(c), bed = great ? LAND.great : LAND.bed;
+    const i0 = Math.floor((c.x - R) / STEP) - 1, i1 = Math.ceil((c.x + R) / STEP) + 1, j0 = Math.floor((c.z - R) / STEP) - 1, j1 = Math.ceil((c.z + R) / STEP) + 1, w = i1 - i0 + 1, d = j1 - j0 + 1;
+    const h = new Float32Array(w * d), none = new Set((c.keep || []).filter(k => k[2]).map(k => idOf(k[0], k[1])));
+    let n = 0;
+    for (let cy = j0 >> 3; cy <= j1 >> 3; cy++) for (let cx = i0 >> 3; cx <= i1 >> 3; cx++) {
+      const fine = !great || this.grid(cx, cy) === FINE, by = fine ? 1 : 2;
+      for (let j = Math.max(j0, cy * 8); j <= Math.min(j1, cy * 8 + 7); j++) for (let i = Math.max(i0, cx * 8); i <= Math.min(i1, cx * 8 + 7); i++) {
+        const o = (j - j0) * w + i - i0, had = this.h(i, j);
+        h[o] = had;
+        // (between the points of a coarse one: below)
+        if (by === 2 && (i & 1 || j & 1) && i > i0 && i < i1 && j > j0 && j < j1) { h[o] = NaN; continue; }
+        const v = dipOf(c, i * STEP, j * STEP);
+        if (!v) continue;
+        h[o] = v < 0 ? had + v * Math.max(0, 1 + Math.min(0, had) / bed) : had >= 0 ? Math.max(had, v) : had + v * Math.max(0, 1 + had * 3);
+      }
+      if (++n % 6 === 0) yield;
+    }
+    if (great) for (let j = 1; j < d - 1; j++) for (let i = 1; i < w - 1; i++) {
+      const o = j * w + i;
+      if (h[o] === h[o]) continue;
+      const a = i + i0 & 1 ? 1 : 0, b = j + j0 & 1 ? w : 0;
+      h[o] = (h[o - a - b] + h[o + a + b]) / 2;
+    }
+    // (what would hang over slides down: there and back over it)
+    const s = LAND.slope * STEP, q = s * 1.4142;
+    for (let j = 1; j < d; j++) for (let i = 1; i < w - 1; i++) { const o = j * w + i, m = Math.max(h[o - 1] - s, h[o - w] - s, h[o - w - 1] - q, h[o - w + 1] - q); if (h[o] < m) h[o] = m; }
+    for (let j = d - 2; j >= 0; j--) for (let i = w - 2; i > 0; i--) { const o = j * w + i, m = Math.max(h[o + 1] - s, h[o + w] - s, h[o + w + 1] - q, h[o + w - 1] - q); if (h[o] < m) h[o] = m; }
+    yield;
+    for (let cy = j0 >> 3; cy <= j1 >> 3; cy++) for (let cx = i0 >> 3; cx <= i1 >> 3; cx++) {
+      const id = idOf(cx, cy), had = tiles.get(id), t = { cx, cy, h: had ? had.h.slice() : new Float32Array(64), floor: had ? had.floor : c.floor, n: Math.max(had?.n || 0, great ? COARSE : FINE), none: had?.none || none.has(id), shore: had?.shore || !!c.shore };
+      let much = !!had || none.has(id);
+      for (let j = Math.max(j0, cy * 8); j <= Math.min(j1, cy * 8 + 7); j++) for (let i = Math.max(i0, cx * 8); i <= Math.min(i1, cx * 8 + 7); i++) { const v = h[(j - j0) * w + i - i0]; t.h[(j & 7) * 8 + (i & 7)] = v; if (v) much = true; }
+      // (its corners are its neighbours' first points)
+      if (much || h.length && this.edged(h, w, i0, j0, i1, j1, cx, cy)) tiles.set(id, t);
+    }
+    return new Land(tiles);
+  }
+  edged(h, w, i0, j0, i1, j1, cx, cy) {
+    for (let k = 0; k <= 8; k++) for (const [i, j] of [[cx * 8 + 8, cy * 8 + k], [cx * 8 + k, cy * 8 + 8]]) if (i >= i0 && i <= i1 && j >= j0 && j <= j1 && h[(j - j0) * w + i - i0]) return true;
+    return false;
+  }
+}
+export const FLAT = new Land();
+
+// ---- a list of what was dug, and the ground it makes ------------------------------------------------------
+const LANDS = new WeakMap(), FROM = new WeakMap();
+// `list` is `prev` with one thing more
+export function follows(list, prev, c) { FROM.set(list, { prev, c }); return list; }
+export function landOf(list) { return !list?.length ? FLAT : LANDS.get(list) || whole(landing(list)); }
+export function* landing(list) {
+  if (!list.length) return FLAT;
+  let land = LANDS.get(list);
+  if (land) return land;
+  const from = FROM.get(list);
+  if (from) land = yield* (yield* landing(from.prev)).with(from.c);
+  else { land = FLAT; for (const c of list) { land = yield* land.with(c); yield; } }
+  LANDS.set(list, land); FROM.delete(list);
+  return land;
+}
+
+// ---- what a blade cut free --------------------------------------------------------------------------------
+// Ground that deep cuts have gone all the way round hangs by nothing any more, as a stone that is sawn off. Near a cut c:
+// [{ points: Set of point ids, x, z (its middle), r, depth, floor }]. ok(x, z): it may be taken
+export const pointOf = (i, j) => (i + 32768) * 65536 + j + 32768;
+export function freed(land, c, ok, { least = 0.12, most = 7, deep = 0.17 } = {}) {
+  const R = reachOf(c) + 2.6, i0 = Math.floor((c.x - R) / STEP), j0 = Math.floor((c.z - R) / STEP), w = Math.ceil(2 * R / STEP) + 2, own = new Int32Array(w * w), out = [];
+  // (once out of the map of tiles: it is asked for thousands of points. What is dug belongs to nobody from the start)
+  for (let cy = j0 >> 3; cy <= j0 + w >> 3; cy++) for (let cx = i0 >> 3; cx <= i0 + w >> 3; cx++) {
+    const t = land.tile(cx, cy);
+    if (t) for (let j = Math.max(j0, cy * 8); j < Math.min(j0 + w, cy * 8 + 8); j++) for (let i = Math.max(i0, cx * 8); i < Math.min(i0 + w, cx * 8 + 8); i++) if (t.h[(j & 7) * 8 + (i & 7)] <= -deep) own[(j - j0) * w + i - i0] = 1;
+  }
+  const stack = new Int32Array(w * w);
+  for (let s = 0; s < w * w; s++) {
+    if (own[s]) continue;
+    const all = []; let loose = true, top = 0;
+    own[s] = 1; stack[top++] = s;
+    while (top) {
+      const o = stack[--top], i = o % w;
+      if (loose) all.push(o);
+      if (!i || i === w - 1 || o < w || o >= w * w - w) loose = false;
+      if (i && !own[o - 1]) { own[o - 1] = 1; stack[top++] = o - 1; }
+      if (i < w - 1 && !own[o + 1]) { own[o + 1] = 1; stack[top++] = o + 1; }
+      if (o >= w && !own[o - w]) { own[o - w] = 1; stack[top++] = o - w; }
+      if (o < w * w - w && !own[o + w]) { own[o + w] = 1; stack[top++] = o + w; }
+    }
+    const area = all.length * STEP * STEP;
+    if (!loose || area < least || area > most) continue;
+    const at = all.map(o => [o % w + i0, ((o / w) | 0) + j0]);
+    if (!at.every(([i, j]) => ok(i * STEP, j * STEP))) continue;
+    // (as thick as the cuts about it are deep)
+    let sum = 0, many = 0;
+    const points = new Set(at.map(([i, j]) => pointOf(i, j)));
+    for (const [i, j] of at) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!points.has(pointOf(i + a, j + b))) { sum -= Math.min(land.h(i + a, j + b), land.h(i + 2 * a, j + 2 * b)); many++; }
+    const x = at.reduce((n, p) => n + p[0], 0) / at.length * STEP, z = at.reduce((n, p) => n + p[1], 0) / at.length * STEP;
+    out.push({ points, x, z, r: Math.max(...at.map(([i, j]) => Math.hypot(i * STEP - x, j * STEP - z))) + STEP, depth: Math.min(1.1, Math.max(0.2, sum / many)), floor: c.floor, keep: [] });
+  }
+  return out;
+}
+
+// ---- for the shaders: where the map's own floor is gone ----------------------------------------------------
+// r: how far down, g: the floor it was dug in, b: whether grass may stand there. `opening`: trenches a blade is still going
+// along [{ c, was: the ground before it }], whose far part is still shut. (cx, cz): who looks, on maps larger than the drawing
+const blank = () => { const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType); t.needsUpdate = true; return t; };
+export const DUG = { dugMap: { value: blank() }, dugOn: { value: 0 }, dugGrid: { value: new THREE.Vector4(1, 1, 1 / STEP, 0) }, dugView: { value: new THREE.Vector4(0, 0, 1e6, 1e6) } };
+export const DUG_PARS = `
+uniform sampler2D dugMap;
+uniform int dugOn;
+uniform vec4 dugGrid;
+uniform vec4 dugView;
+vec4 dugThere(vec2 at) {
+  if (abs(at.x - dugView.x) > dugView.z || abs(at.y - dugView.y) > dugView.w) return vec4(0.0);
+  return texture2D(dugMap, (at * dugGrid.z + 0.5) / dugGrid.xy);
+}
+`;
+export const DUG_CUT = `
+#ifdef BS_WORLD_FX
+if (dugOn > 0) {
+  vec3 dugAt = cameraPosition + vBsView * mat3(viewMatrix);
+  // (the ground alone: a wall or a thing standing at its edge keeps its foot)
+  vec3 dugUp = normalize(cross(dFdx(vBsView), dFdy(vBsView))) * mat3(viewMatrix);
+  vec4 dug = dugThere(dugAt.xz);
+  if (abs(dugUp.y) > 0.5 && dug.r < -0.012 && abs(dugAt.y - dug.g) < 0.14) discard;
+}
+#endif
+`;
+const half = THREE.DataUtils.toHalfFloat, ONE = half(1);
+let shown = new Map(), size = [0, 0], middle = [0, 0], last = null;
+export function showLand(land, { w = 0, h = 0, x = 0, z = 0, opening = [] } = {}) {
+  last = { w, h };
+  DUG.dugOn.value = land.tiles.size || opening.length ? 1 : 0;
+  if (!DUG.dugOn.value) { if (shown.size) { DUG.dugMap.value.dispose(); DUG.dugMap.value = blank(); size = [0, 0]; shown = new Map(); } return; }
+  const n = Math.min(LAND.view, (w || LAND.view / 8 - 1) * 8 + 8), m = Math.min(LAND.view, (h || LAND.view / 8 - 1) * 8 + 8);
+  if (n !== size[0] || m !== size[1]) {
+    DUG.dugMap.value.dispose();
+    const t = new THREE.DataTexture(new Uint16Array(n * m * 4), n, m, THREE.RGBAFormat, THREE.HalfFloatType);
+    t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
+    DUG.dugMap.value = t; DUG.dugGrid.value.set(n, m, 1 / STEP, 0); size = [n, m]; shown = new Map(); middle = [x, z];
+  }
+  // (one that wraps shows what is about the viewer alone)
+  const wide = n < LAND.view ? 1e6 : (n / 2 - 16) * STEP, long = m < LAND.view ? 1e6 : (m / 2 - 16) * STEP;
+  if (Math.abs(x - middle[0]) > 24 || Math.abs(z - middle[1]) > 24) middle = [x, z];
+  DUG.dugView.value.set(middle[0], middle[1], wide, long);
+  const near = t => Math.abs((t.cx + 0.5) * T - middle[0]) < wide + 2 * T && Math.abs((t.cy + 0.5) * T - middle[1]) < long + 2 * T;
+  const data = DUG.dugMap.value.image.data, next = new Map(), stay = opening.map(o => ({ ...o, a: Math.cos(o.c.way), b: Math.sin(o.c.way), R: reachOf(o.c) }));
+  let some = false;
+  const row = (t, fill) => { for (let q = 0; q < 8; q++) for (let p = 0; p < 8; p++) { const o = (((t.cy * 8 + q) % m + m) % m * n + ((t.cx * 8 + p) % n + n) % n) * 4; fill(o, p, q); } some = true; };
+  for (const [id, t] of shown) if (t && land.tiles.get(id) !== t) { if (!land.tiles.has(id) || !near(t)) row(t, o => { data[o] = data[o + 1] = data[o + 2] = data[o + 3] = 0; }); }
+  for (const [id, t] of land.tiles) {
+    if (!near(t)) continue;
+    const by = stay.filter(o => Math.abs((t.cx + 0.5) * T - o.c.x) < o.R + T && Math.abs((t.cy + 0.5) * T - o.c.z) < o.R + T);
+    // (the bare strip about it reaches over from the next tile)
+    if (!by.length && shown.get(id) === t) { next.set(id, t); continue; }
+    const floor = half(t.floor);
+    row(t, (o, p, q) => {
+      const i = t.cx * 8 + p, j = t.cy * 8 + q; let v = t.h[q * 8 + p], bare = 0;
+      for (const s of by) { const l = (i * STEP - s.c.x) * s.a + (j * STEP - s.c.z) * s.b; if (l > s.c.half * (2 * (s.c.open ?? 1) - 1)) { v = s.was.h(i, j); break; } }
+      for (let a = -2; a <= 2; a += 2) for (let b = -2; b <= 2; b += 2) bare = Math.max(bare, Math.abs(land.h(i + a, j + b)));
+      data[o] = half(Math.max(-20, v)); data[o + 1] = floor; data[o + 2] = bare > 0.025 ? ONE : 0; data[o + 3] = 0;
+    });
+    next.set(id, by.length ? null : t);
+  }
+  for (const [id] of shown) if (!shown.get(id) && !next.has(id)) { const cx = Math.floor(id / 16384) - 4096, cy = id % 16384 - 4096; row({ cx, cy }, o => { data[o] = data[o + 1] = data[o + 2] = 0; }); }
+  shown = next;
+  if (some) DUG.dugMap.value.needsUpdate = true;
+}
+// on a map wider than the drawing: whether it has to be drawn anew for one who has gone on
+export const astray = (x, z) => !!last && (size[0] === LAND.view || size[1] === LAND.view) && (Math.abs(x - middle[0]) > 24 || Math.abs(z - middle[1]) > 24);

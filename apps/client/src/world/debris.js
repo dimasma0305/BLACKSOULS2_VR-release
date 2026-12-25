@@ -1,70 +1,323 @@
-// What a broken thing leaves (breakables.js): small blocks in the colours of its own drawing that fly, bounce and come to
-// rest on the floor, and the stump that stays where it stood. The blocks are one instanced draw; no lights, no shadows,
-// nothing that stops anyone.
+// What a broken thing leaves (breakables.js, breach.js, stoneworks.js): rough pieces in the colours of what it was, that
+// fly, tumble, knock against one another and come to rest on a side of their own, on the floor or on a heap; and the stump
+// that stays where it stood. A few instanced draws; no lights, and nothing that stops anyone: who walks through kicks them.
 import * as THREE from 'three';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { TS } from './tiles.js';
 
 export const T = 1.5;                                 // metres a tile (mapmesh.js)
 export const MAX_BLOCKS = 1200;
 // (how heavy loose pieces are: the sandbox can make them light - game/sandbox.js)
 export const WEIGHT = { k: 1 };
-const GRAVITY = 14, BOUNCE = 0.32, REST = 0.35;
-const up = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(), size3 = new THREE.Vector3(), axis = new THREE.Vector3();
+// the water pieces may fall into (scenery.js): at(x, z): { level, y } - its surface and its bed (m) - or null; splash(x, z, level, size, fast)
+export const POND = { at: null, splash: null };
+const GRAVITY = 14, BOUNCE = 0.28, GRIP = 0.55, STILL = 0.3, SMALL = 0.11;             // SMALL: m; a chip, which nothing need go round
+const SPLIT = 0.17;                                   // m: what a blade still cuts in two
+const at3 = new THREE.Vector3(), go3 = new THREE.Vector3();
+const KINDS = 5, CELL = 0.55, HEADS = 4096;
+// how long a piece is each way, of its size: stone, wood, a roof's tile
+const FORMS = { rock: [[1, 0.78, 0.86], [1, 0.55, 0.8], [0.9, 0.86, 0.94], [1, 0.62, 0.66]], splinter: [[1.7, 0.2, 0.34], [1.35, 0.26, 0.26], [1.9, 0.16, 0.5]], tile: [[1, 0.2, 0.8], [0.8, 0.18, 0.62]] };
+const m4 = new THREE.Matrix4(), s3 = new THREE.Vector3(), size3 = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), way = new THREE.Vector3();
+// how a piece lies: its three ways, kept beside it
+function frame(b) {
+  const { x, y, z, w } = b.q, a = b.ax ||= new Float64Array(9);
+  a[0] = 1 - 2 * (y * y + z * z); a[1] = 2 * (x * y + z * w); a[2] = 2 * (x * z - y * w);
+  a[3] = 2 * (x * y - z * w); a[4] = 1 - 2 * (x * x + z * z); a[5] = 2 * (y * z + x * w);
+  a[6] = 2 * (x * z + y * w); a[7] = 2 * (y * z - x * w); a[8] = 1 - 2 * (x * x + y * y);
+}
+// how far it reaches along (x, y, z), as the round body that fits in it - a tile is thin one way and wide the others - and, into
+// `out`, which way its side there faces
+function reachOf(b, x, y, z, out) {
+  const a = b.ax, h = b.half;
+  let sum = 0;
+  for (let i = 0; i < 3; i++) {
+    const k = i * 3, c = (a[k] * x + a[k + 1] * y + a[k + 2] * z) / h[i], g = c / h[i];
+    sum += c * c; out.x += a[k] * g; out.y += a[k + 1] * g; out.z += a[k + 2] * g;
+  }
+  return 1 / Math.sqrt(sum || 1);
+}
+const face = { x: 0, y: 0, z: 0 }, HOLDS = 0.35, LOOK = 90, TRIES = 5, CROWD = 420;       // HOLDS: how much upward a side must face to carry; LOOK: pieces looked after a frame; CROWD: so many moving at once are each held apart every other step
+const slot = (x, y, z) => ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0) % HEADS;
+
+// broken stone: the hull of points on a rough box, each side a little lighter or darker than the next. One metre each way
+function rough(seed) {
+  let n = seed * 7919 + 13;
+  const rand = () => ((n = (n * 48271) % 2147483647) / 2147483647), points = [];
+  for (let i = 0; i < 8; i++) {
+    const c = [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1], cut = rand() < 0.45;
+    // (some corners are knocked off)
+    for (let k = 0; k < (cut ? 3 : 1); k++) points.push(new THREE.Vector3(...c.map((v, a) => v * 0.5 * (cut && a === k ? 0.35 + 0.25 * rand() : 0.84 + 0.16 * rand()))));
+  }
+  const g = new ConvexGeometry(points), p = g.attributes.position, nor = g.attributes.normal, col = new Float32Array(p.count * 3), tones = new Map();
+  for (let i = 0; i < p.count; i++) {
+    const k = `${nor.getX(i).toFixed(2)},${nor.getY(i).toFixed(2)},${nor.getZ(i).toFixed(2)}`;
+    if (!tones.has(k)) tones.set(k, 0.78 + 0.3 * rand());
+    col.fill(tones.get(k), i * 3, i * 3 + 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
 
 export class Debris {
   constructor(parent, max = MAX_BLOCKS) {
-    this.max = max; this.blocks = []; this.next = 0; this.dirty = false;
-    this.geometry = new THREE.BoxGeometry(1, 1, 1);
-    this.material = new THREE.MeshLambertMaterial();
-    this.mesh = new THREE.InstancedMesh(this.geometry, this.material, max);
-    this.mesh.name = 'debris'; this.mesh.count = 0; this.mesh.frustumCulled = false;
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+    this.max = max; this.blocks = []; this.next = 0; this.watch = 0; this.turn = 0; this.dirty = false;
+    this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    // (block n is drawn by mesh n % KINDS)
+    this.meshes = Array.from({ length: KINDS }, (_, i) => {
+      const mesh = new THREE.InstancedMesh(rough(i + 1), this.material, Math.ceil(max / KINDS));
+      mesh.name = 'debris'; mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = true;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+      return mesh;
+    });
+    this.heads = new Int32Array(HEADS); this.links = new Int32Array(max);
     this.stumps = new THREE.Group();
     this.stumpMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.root = new THREE.Group(); this.root.name = 'breakables';
-    this.root.add(this.mesh, this.stumps);
+    this.root.add(...this.meshes, this.stumps);
     parent.add(this.root);
   }
-  // (over the most there can be: the oldest blocks go first)
-  throwBlock(at, vel, size, color, spin = 6) {
+  get count() { return this.meshes.reduce((n, m) => n + m.count, 0); }
+  // (over the most there can be: the oldest blocks go first). kind: rock, splinter or tile
+  throwBlock(at, vel, size, color, spin = 6, kind = 'rock') {
     const i = this.next; this.next = (i + 1) % this.max;
-    this.blocks[i] = { x: at.x, y: at.y, z: at.z, vx: vel.x, vy: vel.y, vz: vel.z, size, a: Math.random() * 6.28, spin: (Math.random() - 0.5) * 2 * spin,
-      tilt: new THREE.Vector3(Math.random() - 0.5, 0.4, Math.random() - 0.5).normalize(), rest: false };
-    this.mesh.count = Math.max(this.mesh.count, i + 1);
-    this.mesh.setColorAt(i, color); this.mesh.instanceColor.needsUpdate = true;
-    this.dirty = true;
+    // (what lay on the one it takes the place of: looked after)
+    if (this.blocks[i]?.rest) this.watch = this.max * 2;
+    const forms = FORMS[kind] || FORMS.rock, form = forms[Math.floor(Math.random() * forms.length)], R = () => Math.random() - 0.5;
+    this.blocks[i] = { x: at.x, y: at.y, z: at.z, vx: vel.x, vy: vel.y, vz: vel.z, size, half: form.map(k => k * size / 2), r: size * (form[0] + form[1] + form[2]) / 6 * 0.92,
+      q: new THREE.Quaternion(R(), R(), R(), R() || 0.1).normalize(), w: new THREE.Vector3(R(), R(), R()).multiplyScalar(2 * spin), rest: false, set: false, low: 0, age: 0, floats: kind === 'splinter', lean: kind === 'rock' ? 0.04 + 0.4 * Math.random() ** 1.6 : 0.03 };
+    const mesh = this.meshes[i % KINDS], n = Math.floor(i / KINDS);
+    mesh.count = Math.max(mesh.count, n + 1);
+    mesh.setColorAt(n, color); mesh.instanceColor.needsUpdate = true;
+    frame(this.blocks[i]);
+    const b = this.blocks[i]; b.big = Math.max(b.half[0], b.half[1], b.half[2]);
+    this.dirty = true; this.thrown = (this.thrown || 0) + 1;
   }
-  // floorAt(x, z): the floor there in metres; wallAt(x, z): the top of a wall there, or -Infinity
+  // floorAt(x, z): the floor there in metres; wallAt(x, z, y): the top of a wall there, or -Infinity (y: how high the piece is)
   update(dt, floorAt, wallAt) {
-    let moved = this.dirty;
+    const crowd = this.crowd = this.blocks.reduce((n, b) => n + !b.rest, 0), moving = crowd > 0;
+    if (dt > 0 && moving) {
+      const steps = dt > 0.026 && crowd < CROWD ? 2 : 1;
+      for (let n = 0; n < steps; n++) this.step(dt / steps, floorAt, wallAt);
+    }
+    if (moving) this.watch = this.max * 2;
+    if (dt > 0 && this.watch > 0) this.lookAfter(floorAt, wallAt);
+    if (!moving && !this.dirty && !this.moving) return;
     this.dirty = false;
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i];
       if (b.rest && b.set) continue;
-      if (!b.rest && dt > 0) {
-        b.vy -= GRAVITY * WEIGHT.k * dt;
-        const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt;
-        if (wallAt(nx, nz) > b.y + 0.05) { b.vx *= -BOUNCE; b.vz *= -BOUNCE; } else { b.x = nx; b.z = nz; }
-        const was = b.y;
-        b.y += b.vy * dt; b.a += b.spin * dt;
-        const top = wallAt(b.x, b.z);                // (a table's top, a low wall's: it comes to rest on that)
-        const floor = Math.max(floorAt(b.x, b.z), top <= was + 0.05 ? top : -Infinity) + b.size / 2;
-        if (b.y <= floor) {
-          b.y = floor;
-          if (Math.abs(b.vy) < 1.1) { b.rest = true; b.set = false; b.tilt.copy(up); }
-          else { b.vy = -b.vy * BOUNCE; b.vx *= REST; b.vz *= REST; b.spin *= 0.5; }
-        }
-      }
-      q.setFromAxisAngle(axis.copy(b.tilt), b.a);
-      m4.compose(s3.set(b.x, b.y, b.z), q, size3.setScalar(b.size));
-      this.mesh.setMatrixAt(i, m4);
-      b.set = b.rest; moved = true;
+      m4.compose(s3.set(b.x, b.y, b.z), b.q, b.size ? size3.set(b.half[0] * 2, b.half[1] * 2, b.half[2] * 2) : size3.setScalar(0));
+      const mesh = this.meshes[i % KINDS];
+      mesh.setMatrixAt(Math.floor(i / KINDS), m4); mesh.instanceMatrix.needsUpdate = true;
+      b.set = b.rest;
     }
-    if (moved) this.mesh.instanceMatrix.needsUpdate = true;
+    // (none is drawn for those that are gone)
+    if (!moving) this.meshes.forEach((mesh, k) => { while (mesh.count > 0 && !this.blocks[(mesh.count - 1) * KINDS + k]?.size) mesh.count--; });
+  }
+  // whatever lies still lies on something: a few are asked each frame, for as long as anything here has changed. One with nothing
+  // under it falls again; one that will not come to rest anywhere is gone
+  lookAfter(floorAt, wallAt) {
+    if (!this.moving) this.sort();
+    const n = this.blocks.length;
+    for (let k = Math.min(LOOK, n); k > 0; k--, this.watch--) {
+      const i = this.turn = (this.turn + 1) % n, b = this.blocks[i];
+      if (!b.rest || !b.size || b.size < SMALL && b.tries > 1 || this.carried(b, i, floorAt, wallAt)) continue;
+      if ((b.tries = (b.tries || 0) + 1) > TRIES) { b.size = 0; b.set = false; this.dirty = true; } else this.stir(b);
+    }
+  }
+  carried(b, i, floorAt, wallAt) {
+    const pond = POND.at?.(b.x, b.z);
+    if (pond && b.y < pond.level + 0.3) return true;
+    const under = Math.abs(b.ax[1]) * b.half[0] + Math.abs(b.ax[4]) * b.half[1] + Math.abs(b.ax[7]) * b.half[2], foot = b.y - under * 0.94, top = wallAt(b.x, b.z, b.y);
+    if (foot < Math.max(floorAt(b.x, b.z), top <= b.y + 0.05 ? top : -Infinity) + 0.05) return true;
+    return this.about(b, i, o => { const t = this.touch(b, o, 0.05); return !!t && t.y > HOLDS * 0.8; });
+  }
+  // the pieces near enough to one to touch it, till `fn` says yes
+  about(b, i, fn) {
+    const R = Math.min(CELL, b.big + this.big + 0.05), { heads, links, blocks } = this, bx = b.x, by = b.y, bz = b.z, big = b.big + 0.05;
+    const x1 = Math.floor((bx + R) / CELL), y1 = Math.floor((by + R) / CELL), z1 = Math.floor((bz + R) / CELL);
+    for (let x = Math.floor((bx - R) / CELL); x <= x1; x++) for (let y = Math.floor((by - R) / CELL); y <= y1; y++) for (let z = Math.floor((bz - R) / CELL); z <= z1; z++) {
+      for (let n = heads[slot(x, y, z)]; n >= 0; n = links[n]) {
+        if (n === i) continue;
+        const o = blocks[n], dx = bx - o.x, dy = by - o.y, dz = bz - o.z, r = big + o.big;
+        if (dx * dx + dy * dy + dz * dz < r * r && o.size && fn(o)) return true;
+      }
+    }
+    return false;
+  }
+  // do two touch (or nearly: slack, m): how deep, and which way the first is pushed out; or null
+  touch(b, o, slack = 0) {
+    const dx = b.x - o.x, dy = b.y - o.y, dz = b.z - o.z, d2 = dx * dx + dy * dy + dz * dz, most = b.big + o.big + slack;
+    if (d2 >= most * most) return null;
+    const d = Math.sqrt(d2) || 1e-3, ux = d2 ? dx / d : 0, uy = d2 ? dy / d : 1, uz = d2 ? dz / d : 0;
+    face.x = face.y = face.z = 0;
+    const near = reachOf(b, ux, uy, uz, face) + reachOf(o, ux, uy, uz, face) + slack;
+    if (d >= near) return null;
+    const l = Math.hypot(face.x, face.y, face.z) || 1, x = face.x / l, y = face.y / l, z = face.z / l;
+    return { x, y, z, deep: (near - d) * Math.max(0.1, ux * x + uy * y + uz * z) };
+  }
+  sort() {
+    this.sorted = this.thrown;
+    const all = this.blocks, { heads, links } = this;
+    heads.fill(-1); this.big = 0;
+    for (let i = 0; i < all.length; i++) {
+      const b = all[i];
+      if (b.size < SMALL) continue;
+      if (b.big > this.big) this.big = b.big;
+      const h = slot(Math.floor(b.x / CELL), Math.floor(b.y / CELL), Math.floor(b.z / CELL));
+      links[i] = heads[h]; heads[h] = i;
+    }
+  }
+  step(dt, floorAt, wallAt) {
+    const all = this.blocks, crowded = this.crowd > CROWD, beat = this.beat = (this.beat || 0) ^ 1;
+    this.sort();
+    for (let i = 0; i < all.length; i++) {
+      const b = all[i];
+      if (b.rest) continue;
+      b.vy -= GRAVITY * WEIGHT.k * dt; b.age += dt;
+      // (in water: struck, slowed, and stone sinks to the bed while wood comes up again)
+      const pond = POND.at?.(b.x, b.z);
+      if (pond && b.y < pond.level) {
+        if (!b.wet) { b.wet = true; POND.splash?.(b.x, b.z, pond.level, b.size, Math.hypot(b.vx, b.vy, b.vz)); b.vx *= 0.35; b.vy *= 0.3; b.vz *= 0.35; }
+        const drag = Math.max(0, 1 - 3.2 * dt); b.vx *= drag; b.vz *= drag; b.vy = b.vy * drag + GRAVITY * WEIGHT.k * (b.floats ? 1.5 : 0.55) * dt; b.w.multiplyScalar(drag);
+        // (carried along where it runs)
+        if (pond.vx || pond.vz) { const k = Math.min(1, (b.floats ? 3 : 1.6) * dt); b.vx += (pond.vx - b.vx) * k; b.vz += (pond.vz - b.vz) * k; }
+      }
+      const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt;
+      const was = b.y;
+      let top = wallAt(nx, nz, was);                 // (a table's top, a low wall's: it comes to rest on that)
+      if (top > was + 0.05) { b.vx *= -BOUNCE; b.vz *= -BOUNCE; top = wallAt(b.x, b.z, was); } else { b.x = nx; b.z = nz; }
+      b.y += b.vy * dt;
+      const turn = b.w.length();
+      if (turn > 1e-4) b.q.premultiply(turnBy.setFromAxisAngle(axis.copy(b.w).divideScalar(turn), turn * dt)).normalize();
+      frame(b);
+      // how far its lowest side is under its middle, as it is turned now, and which of its sides is nearest to lying flat
+      const least = Math.min(b.half[0], b.half[1], b.half[2]);
+      let under = 0, flat = 0, best = -1;
+      for (let a = 0; a < 3; a++) {
+        const k = Math.abs(b.ax[a * 3 + 1]);
+        under += k * b.half[a];
+        // (a board or a tile does not stay on its edge)
+        if (k > best && b.half[a] <= least * 1.5) { best = k; flat = a; }
+      }
+      // (high up in the air the floor under it is asked for now and then)
+      const high = !pond && b.air > 0 && b.y > b.land + 2.5;
+      if (high) b.air--; else { b.land = pond ? pond.y : floorAt(b.x, b.z); b.air = 4; }
+      const floor = Math.max(b.land, top <= was + 0.05 ? top : -Infinity) + under * 0.94;
+      let held = false;
+      if (b.y <= floor) { b.y = floor; held = true; this.land(b, 0, 1, 0, 0); }
+      if (b.size >= SMALL) { if (!crowded || (i & 1) === beat) b.held = this.meet(b, i); held = b.held || held; }
+      if (!held) { b.low = Math.max(0, b.low - dt); continue; }
+      b.low += dt;
+      // on something: it rolls while it is quick, then falls onto that side (few lie quite flat: lean)
+      const fast = Math.hypot(b.vx, b.vz), up = way.set(+(flat === 0), +(flat === 1), +(flat === 2)).applyQuaternion(b.q);
+      if (up.y < 0) up.negate();
+      if (fast > 0.7) { const k = Math.min(1, 9 * dt), r = Math.max(0.06, under); b.w.x += (b.vz / r - b.w.x) * k; b.w.z += (-b.vx / r - b.w.z) * k; b.w.y *= 1 - k * 0.5; }
+      else {
+        b.w.multiplyScalar(Math.max(0, 1 - 12 * dt));
+        const off = Math.acos(Math.min(1, up.y));
+        if (off > b.lean + 0.01) b.q.premultiply(turnBy.setFromAxisAngle(axis.set(-up.z, 0, up.x).normalize(), Math.min(off - b.lean, 9 * dt))).normalize();
+        if (b.low > 0.12 && Math.abs(b.vy) < 1 && fast < STILL && (off <= b.lean + 0.02 || b.low > 1.5)) { b.rest = true; b.set = false; b.vx = b.vy = b.vz = 0; }
+      }
+      if (b.low > 4 || b.wet && b.age > 9 || b.age > 7 && fast < 1.5) { b.rest = true; b.set = false; b.vx = b.vy = b.vz = 0; }
+    }
+  }
+  // it struck something that lies the way (nx, ny, nz) from it and goes `over` m/s upward itself
+  land(b, nx, ny, nz, over) {
+    const into = b.vx * nx + (b.vy - over) * ny + b.vz * nz;
+    if (into >= 0) return;
+    const back = -into * (1 + (into < -1.2 ? BOUNCE : 0));
+    b.vx += nx * back; b.vy += ny * back; b.vz += nz * back;
+    const k = Math.min(1, into < -1.2 ? GRIP : 0.12);
+    b.vx *= 1 - k * ny * ny; b.vz *= 1 - k * ny * ny;
+    if (into < -1.2) { b.w.x += b.vz * 3; b.w.z -= b.vx * 3; }
+  }
+  // the pieces about one: none lies in another. True if it is held up by one
+  meet(b, i) {
+    let held = false;
+    this.about(b, i, o => {
+      const t = this.touch(b, o);
+      if (!t) return false;
+      const { x: ux, y: uy, z: uz, deep } = t, into = (b.vx - o.vx) * ux + (b.vy - o.vy) * uy + (b.vz - o.vz) * uz, share = o.rest ? 0.8 : 0.45;
+      b.x += ux * deep * share; b.z += uz * deep * share; if (uy > 0) b.y += uy * deep * share;
+      if (into < 0) {
+        const heavy = o.size ** 3 / (o.size ** 3 + b.size ** 3);
+        // (a hard knock moves one that lay still, and what lay on it)
+        if (o.rest && into < -2.4 && heavy < 0.8) this.stir(o);
+        const j = -into * (into < -1.5 ? 1.2 : 1) * (o.rest ? 1 : heavy);
+        b.vx += ux * j; b.vy += uy * j; b.vz += uz * j;
+        if (!o.rest) { const k = -into * (1 - heavy); o.vx -= ux * k; o.vy -= uy * k; o.vz -= uz * k; }
+        b.vx *= 0.93; b.vz *= 0.93;
+      }
+      if (uy > HOLDS) held = true;
+      return false;
+    });
+    return held;
+  }
+  // one that lay still falls again, and those on it
+  stir(b) {
+    if (this.sorted !== this.thrown) this.sort();
+    const list = [b];
+    for (let n = 0; n < list.length && n < 60; n++) {
+      const a = list[n];
+      if (!a.rest || !a.size) continue;
+      a.rest = a.set = false; a.low = a.age = 0;
+      if (a.size < SMALL) continue;
+      // (those that lie are where they were sorted in)
+      this.about(a, -1, o => { if (o.rest && o.y > a.y + 0.04 && Math.hypot(o.x - a.x, o.y - a.y, o.z - a.z) < (o.r + a.r) * 1.15) list.push(o); return false; });
+    }
+  }
+  // a blade goes through them (o: great-forms.js planes; within(x, y, z): is that in its way): each that lies across it is two
+  // from then on, down to chips. Returns how many were cut
+  cleave(o, within, most = 30) {
+    const [nx, ny, nz] = o.n, col = new THREE.Color(); let cut = 0;
+    for (let i = 0, n = this.blocks.length; i < n && cut < most; i++) {
+      const b = this.blocks[i];
+      if (!(b.size >= SPLIT) || !b.rest && b.age < 0.1 || !within(b.x, b.y, b.z)) continue;
+      let far = 0, axis = 0, best = -1;
+      for (let a = 0; a < 3; a++) { const k = Math.abs(b.ax[a * 3] * nx + b.ax[a * 3 + 1] * ny + b.ax[a * 3 + 2] * nz) * b.half[a]; far += k; if (k > best) { best = k; axis = a; } }
+      const off = (b.x - o.x) * nx + (b.y - o.y) * ny + (b.z - o.z) * nz;
+      // (nor into sheets: only across a side that is long enough)
+      if (Math.abs(off) > far * 0.85 || b.half[axis] < b.big * 0.4) continue;
+      this.meshes[i % KINDS].getColorAt(Math.floor(i / KINDS), col);
+      if (b.rest) this.stir(b);
+      const x = b.ax[axis * 3], y = b.ax[axis * 3 + 1], z = b.ax[axis * 3 + 2], h = b.half[axis] / 2, half = b.half.slice(), size = b.size * 0.8, side = Math.sign(x * nx + y * ny + z * nz) || 1;
+      half[axis] = h * 0.97;
+      this.throwBlock(at3.set(b.x - x * h, b.y - y * h, b.z - z * h), go3.set(b.vx - nx * side * 1.1, b.vy + 1, b.vz - nz * side * 1.1), size, col, 3);
+      const c = this.blocks[(this.next + this.max - 1) % this.max];
+      if (c === b) continue;
+      c.half = half.slice(); c.r = b.r * 0.8; c.big = Math.max(...half); c.q.copy(b.q); c.floats = b.floats; c.lean = b.lean; frame(c);
+      Object.assign(b, { x: b.x + x * h, y: b.y + y * h, z: b.z + z * h, vx: b.vx + nx * side * 1.1, vy: b.vy + 1, vz: b.vz + nz * side * 1.1, half, size, r: b.r * 0.8, big: c.big, rest: false, set: false, low: 0, age: 0 });
+      cut++;
+    }
+    return cut;
+  }
+  // nothing lies or flies right before someone's eyes: what comes within r m of them is moved aside, quickly but not at once
+  spare(eye, r, dt) {
+    for (const b of this.blocks) {
+      if (!b.size) continue;
+      const dx = b.x - eye.x, dy = b.y - eye.y, dz = b.z - eye.z, near = r + b.big, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= near * near) continue;
+      const d = Math.sqrt(d2), flat = Math.hypot(dx, dz) || 1e-3, on = Math.min(near - d, 7 * dt);
+      if (b.rest) this.stir(b);
+      b.x += dx / flat * on; b.z += dz / flat * on; b.vx = b.vx * 0.8 + dx / flat * 0.6; b.vz = b.vz * 0.8 + dz / flat * 0.6;
+    }
+  }
+  // someone at a place (their feet) going (vx, vz) m/s: what lies before them is kicked aside
+  kick(x, y, z, vx, vz) {
+    const v = Math.hypot(vx, vz);
+    if (v < 0.4) return;
+    for (const b of this.blocks) {
+      const dx = b.x - x, dz = b.z - z, d = Math.hypot(dx, dz);
+      if (!b.size || d > 0.42 + b.r || b.y > y + 0.9 || b.y < y - 0.4 || dx * vx + dz * vz < 0) continue;
+      if (b.rest) this.stir(b);
+      const k = Math.min(v, 5) * 0.55 * Math.min(1, 0.22 / b.size);
+      b.vx = Math.max(-4, Math.min(4, vx / v * k + dx / (d || 1) * k)); b.vz = Math.max(-4, Math.min(4, vz / v * k + dz / (d || 1) * k)); b.vy = Math.max(b.vy, 0.25 * k);
+    }
   }
   // the floor under a place changed: what lay there falls again
-  wake(x, z, r) { for (const b of this.blocks) if (b.rest && Math.hypot(b.x - x, b.z - z) < r) { b.rest = b.set = false; b.vx = b.vz = b.vy = 0; } }
+  wake(x, z, r) { this.watch = this.max * 2; for (const b of this.blocks) if (b.rest && b.size && Math.hypot(b.x - x, b.z - z) < r) { b.rest = b.set = false; b.low = b.age = 0; b.vx = b.vz = b.vy = 0; } }
   // drawn toward a place: force m/s2 at its middle, none `reach` m off. swirl: also round it, up: also lifted; what comes
   // within `eat` m is gone. Returns how many
   pull(at, reach, force, dt, { eat = 0, swirl = 0, up: rise = 0 } = {}) {
@@ -73,29 +326,33 @@ export class Debris {
       if (!b.size) continue;
       const dx = at.x - b.x, dy = at.y - b.y, dz = at.z - b.z, d = Math.hypot(dx, dy, dz);
       if (d >= reach) continue;
-      if (d < eat) { b.size = 0; b.rest = true; b.set = false; gone++; continue; }
+      if (d < eat) { b.size = 0; b.rest = true; b.set = false; this.dirty = true; gone++; continue; }
       const k = 1 - d / reach;
       if (b.rest) {
         if (Math.max(force * (dy > 0 ? dy / d : 0), rise) * k < GRAVITY * 0.5) continue;      // (too far to be stirred)
-        b.rest = b.set = false; b.vx = b.vy = b.vz = 0; b.spin = 6; b.tilt.set(0.6, 0.5, -0.6).normalize();
+        b.rest = b.set = false; b.vx = b.vy = b.vz = 0; b.w.set(3.6, 3, -3.6);
       }
+      b.low = b.age = 0;
       const n = d || 1, a = force * k * dt / n, w = swirl * k * dt / n;
       b.vx += dx * a - dz * w * 2; b.vz += dz * a + dx * w * 2; b.vy += dy * a + rise * k * dt;
     }
     return gone;
   }
   get moving() { return this.blocks.some(b => !b.rest); }
-  addStump(geometry, at) {
-    const mesh = new THREE.Mesh(geometry, this.stumpMaterial);
+  // (material: its own, and not this one's to do away with - trees.js; more: other parts of it, [geometry, material])
+  addStump(geometry, at, material = this.stumpMaterial, more = [], own = false) {
+    const mesh = new THREE.Mesh(geometry, material);
+    for (const [g, m] of more) { const part = new THREE.Mesh(g, m); part.castShadow = true; part.userData.own = own; mesh.add(part); }
     mesh.position.copy(at);
     this.stumps.add(mesh);
     return mesh;
   }
-  removeStump(mesh) { this.stumps.remove(mesh); mesh.geometry.dispose(); }
+  removeStump(mesh) { this.stumps.remove(mesh); mesh.geometry.dispose(); for (const c of mesh.children) if (c.userData.own) c.geometry.dispose(); }
   dispose() {
     this.root.parent?.remove(this.root);
     for (const s of [...this.stumps.children]) this.removeStump(s);
-    this.mesh.dispose(); this.geometry.dispose(); this.material.dispose(); this.stumpMaterial.dispose();
+    for (const m of this.meshes) { m.dispose(); m.geometry.dispose(); }
+    this.material.dispose(); this.stumpMaterial.dispose();
     this.blocks = [];
   }
 }
@@ -111,6 +368,9 @@ export function blocksOf(px, w, h, n) {
     }
     if (c * 2 >= n * n) out.push({ u: x + n / 2, v: y + n / 2, r: r / c, g: g / c, b: b / c });
   }
+  // (a drawing's outlines are black, the thing itself is not: such a piece has the colour of the rest)
+  const light = o => o.r * 0.3 + o.g * 0.59 + o.b * 0.11, mean = out.reduce((s, o) => s + light(o), 0) / (out.length || 1), own = out.filter(o => light(o) >= mean * 0.6);
+  if (own.length) out.forEach((o, i) => { if (light(o) < mean * 0.6) { const p = own[(i * 7) % own.length]; o.r = p.r; o.g = p.g; o.b = p.b; } });
   return out;
 }
 

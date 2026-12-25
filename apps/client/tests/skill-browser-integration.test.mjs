@@ -94,7 +94,7 @@ function environment(t) {
   const scene = new THREE.Scene(), rig = new THREE.Group(), camera = new THREE.PerspectiveCamera(75, rect.width / rect.height, 0.1, 100);
   scene.add(rig); rig.add(camera); camera.position.set(0, 1.6, 0);
   let writes = 0;
-  Object.assign(G, { state, map, time: 10, frame: 1, vr: false, xrAway: false,
+  Object.assign(G, { floorAt: () => 0, state, map, time: 10, frame: 1, vr: false, xrAway: false,
     settings: { ...G.settings, skillBrowser: {} }, scripts: {}, coop: null, theater: null, arena: null,
     pictures: null, audio: { playSystemSe() {}, playSe() {} }, screen: { playAnimationOn() {} },
     saveSettings: () => { writes++; }, player: { headWorld: out => camera.getWorldPosition(out),
@@ -373,7 +373,7 @@ function ownedArt(e, kind = 'weapon') {
   return item;
 }
 
-for (const kind of ['weapon', 'armor']) test(`real Skills browser previews an owned unequipped ${kind} art without changing normal gear or spending on no target`, t => {
+for (const kind of ['weapon', 'armor']) test(`real Skills browser previews an owned unequipped ${kind} art without changing normal gear, and pays once for it with nobody there`, t => {
   const e = environment(t), source = ownedArt(e, kind), gear = structuredClone(e.actor.equips), stats = Array.from({ length: 8 }, (_, id) => e.actor.param(id));
   e.key('KeyR'); e.ui.skillsBrowser.setQuery(source.name); e.frame();
   assert.deepEqual(ids(e), [9]); assert.equal(e.ui.grid.items[0].cost, 'MP 10');
@@ -388,7 +388,7 @@ for (const kind of ['weapon', 'armor']) test(`real Skills browser previews an ow
   assert.equal(e.ui.list.visible, false); assert.deepEqual(e.state.quickSlots, slots);
   e.key('KeyF'); assert.deepEqual(prefs(e).favorites, [9]);
   e.input.pointer.seen = false; e.key('Enter');
-  assert.equal(e.actor.mp, 100); assert.equal(e.combat.skillCooling($data.skills[9]), 0); assert.equal(e.ui.menuOpen, true);
+  assert.equal(e.actor.mp, 90); assert.equal(e.ui.menuOpen, false); e.key('KeyR'); e.ui.skillsBrowser.setQuery(source.name); e.frame();
   assert.deepEqual(e.actor.equips, gear); assert.deepEqual(Array.from({ length: 8 }, (_, id) => e.actor.param(id)), stats);
   const bag = kind === 'weapon' ? e.state.party.weapons : e.state.party.armors;
   assert.equal(bag.get(2), 1); bag.delete(2); e.frame(); assert.deepEqual(ids(e), []);

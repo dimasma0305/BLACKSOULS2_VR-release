@@ -35,7 +35,7 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), second.read_bytes())
             manifest = package.verify(first)
             for name in ['BlacksoulsVR.exe', 'BlacksoulsVR.Engine.exe', 'SteamAchievements.exe', 'coop_server.py', 'app/index.html', 'LICENSE',
-                         'RELEASE_NOTES.txt', 'AGENTS.md', 'START_HERE.txt', 'release.json', 'engine-build.json', 'engine-upstream.json', 'app/licenses/three.LICENSE',
+                         'RELEASE_NOTES.txt', 'AGENTS.md', 'START_HERE.txt', 'release.json', 'engine-build.json', 'engine-upstream.json', 'app/licenses/three.LICENSE', 'app/licenses/rapier3d.LICENSE',
                          'app/licenses/webxr-input-profiles-assets.LICENSE.md',
                          'server/blacksouls_vr_coop/server.py', 'server/blacksouls_vr_coop/world_server.py',
                          'world_server.py', 'world_server.cmd', 'app/models/hands/left.glb']:

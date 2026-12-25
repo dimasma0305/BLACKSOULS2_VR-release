@@ -12,6 +12,7 @@ import { normalizeMoveSpeed } from './movement-speed.js';
 import { SANDBOX_MAP, SANDBOX_SHEETS, sandboxField, sandboxNote } from '../world/sandbox-map.js';
 import { BUILDINGS, BUILDING_KINDS } from '../world/stones.js';
 import { WEIGHT } from '../world/debris.js';
+import { cheatOf } from '../world/cheat-forms.js';
 import { greatForm } from './skilljudge.js';
 import { StoneWorks } from '../combat/stoneworks.js';
 
@@ -130,7 +131,7 @@ export class Sandbox {
   }
   // what one had in the quick slots here last time (the story's own are the story's)
   slots() {
-    const kept = Array.isArray(G.settings?.sandboxSlots) ? G.settings.sandboxSlots.filter(e => e === null || e?.kind === 'item' || e?.kind === 'macro' || $data.skills?.[e?.id]) : null;
+    const kept = Array.isArray(G.settings?.sandboxSlots) ? G.settings.sandboxSlots.filter(e => e === null || e?.kind === 'item' || e?.kind === 'macro' || e?.kind === 'cheat' && !!cheatOf(e.id) || e?.kind !== 'cheat' && $data.skills?.[e?.id]) : null;
     const list = (kept?.some(Boolean) ? kept : firstSpells().map(id => ({ kind: 'skill', id }))).slice(0, 8);
     while (list.length < 8) list.push(null);
     return list.map(e => e && { ...e });
@@ -195,7 +196,7 @@ export class Sandbox {
   // all that was broken, burnt, frozen or dug whole again, at once and wherever one stands
   whole() {
     const c = G.combat;
-    c.breakables?.restore(-Infinity); c.breach?.undo(-Infinity, []); this.works?.restore(-Infinity); c.groundMagic?.field?.clear();
+    c.breakables?.restore(-Infinity); c.breach?.undo(-Infinity, []); this.works?.restore(-Infinity); c.groundMagic?.field?.clear(); c.breach?.chunks?.clear();
     for (const b of [c.breakables?.debris, c.breach?.debris, this.works?.debris].filter(Boolean)) b.pull({ x: 0, y: 0, z: 0 }, 1e5, 0, 0, { eat: 1e5 });      // (what lies about, swept up)
     this.mend();
     G.audio?.playSe?.(G.seAt('Saint3', 80, 120));
@@ -270,17 +271,20 @@ export class Sandbox {
   // ---- at hand: the wheel changes the spell, G makes all whole, V lightens everything (PC); a spell let go comes back
   // into the hand, till one puts it away -----------------------------------------------------------------------
   keys(dt) {
+    // (a cheat spell in the hand: it stays there and turns its own pages - cheat-magic.js)
+    const cheat = G.combat.ready?.kind === 'cheat';
+    if (cheat) this.last = this.back = 0;
     const input = G.input, c = G.combat, held = c.ready?.kind === 'skill' ? c.ready.obj : null;
     if (held) { this.last = held.id; this.fired = c.readyFired || 0; this.back = 0; }
     // (let go, not put away)
     else if (this.last && (c.readyFired || 0) !== this.fired) { this.fired = c.readyFired || 0; this.back = 0.35; }
     if (!input?.keyPressed || G.ui?.menuOpen || G.ui?.msg || input.typing?.()) return;
     if (this.back > 0 && (this.back -= dt) <= 0 && !c.ready && !c.held) c.useQuickEntry({ kind: 'skill', id: this.last });
-    this.say(held);
+    if (cheat) this.told = ''; else this.say(held);
     if (G.vr) return;
     if (input.keyPressed('KeyG')) { this.whole(); G.ui?.toast?.(tr('모든 것이 처음 그대로입니다')); }
     if (input.keyPressed('KeyV')) { this.setDream(!this.dream); G.ui?.toast?.(tr(this.dream ? '꿈속처럼 가벼워집니다' : '무게가 돌아옵니다')); }
-    const turn = Math.sign(input.mouse?.wheel || 0);
+    const turn = cheat ? 0 : Math.sign(input.mouse?.wheel || 0);
     if (turn) { input.mouse.wheel = 0; this.pick(turn); }
   }
   // the next of the game's spells, or the one before, into the hand
@@ -296,8 +300,9 @@ export class Sandbox {
 
   update(dt, paused) {
     if (!this.active || G.map?.mapId !== SANDBOX_MAP) return;
-    this.works?.update(dt, paused);
-    if (!paused && !G.combat.playerDead) { if (this.wave) this.waves(dt); this.keys(dt); }
+    const flow = G.combat.cheat?.flow ?? 1;
+    this.works?.update(dt * flow, paused || flow <= 0);
+    if (!paused && !G.combat.playerDead) { if (this.wave) this.waves(dt * flow); this.keys(dt); }
     if (this.freeMagic && !G.combat.playerDead) for (const m of G.state.party.members()) { if (m.hp > 0) { m.mp = m.mmp; m.tp = 100; } }
   }
 }

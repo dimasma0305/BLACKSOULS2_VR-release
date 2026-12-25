@@ -109,6 +109,7 @@ separately in `saves/to_original`; the app keeps the previous export as a backup
 | Menu / cancel | Tab / Esc |
 | Area map | N |
 | Skills / favorites | R |
+| Cheat magic (single player) | B |
 
 ## Play on Meta Quest 3
 

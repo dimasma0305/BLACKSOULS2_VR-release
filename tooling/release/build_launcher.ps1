@@ -67,7 +67,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Steam bridge tests failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Branding test build failed' }
 & (Join-Path $output 'BrandingTests.exe') (Join-Path $output 'BlacksoulsVR.exe') $icon $banner
 if ($LASTEXITCODE -ne 0) { throw 'Launcher branding tests failed' }
-& $compiler /nologo /codepage:65001 /warnaserror /optimize+ /target:exe /main:DiscoveryTests "/out:$output/DiscoveryTests.exe" $references $branding $sources (Join-Path $source 'tests/DiscoveryTests.cs') (Join-Path $source 'tests/AssetCacheTests.cs')
+& $compiler /nologo /codepage:65001 /warnaserror /optimize+ /target:exe /main:DiscoveryTests "/out:$output/DiscoveryTests.exe" $references $branding $sources (Join-Path $source 'tests/DiscoveryTests.cs') (Join-Path $source 'tests/AssetCacheTests.cs') (Join-Path $source 'tests/GraphicsChoiceTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Discovery test build failed' }
 & (Join-Path $output 'DiscoveryTests.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Discovery tests failed' }

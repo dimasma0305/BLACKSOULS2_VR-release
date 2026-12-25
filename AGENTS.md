@@ -35,16 +35,17 @@ were not tested.
 Setting breakables, on by default, nothing in co-op. world/breakables.js finds the
 map's small free-standing pictures and says how tough each is, world/debris.js draws the
 pieces, combat/breakables.js takes blows, shots, magic, explosions and ground fire. A
-broken thing opens nothing: where nobody could walk a stump stays and the cell keeps its
-original passage. Things that plug a way, or that an event stands on or is drawn with,
-never break. All of it is whole again when the area is left.
+light blow leaves a stump; a stump or log can be hewn away too, and the hardest blows leave
+none. The user asked to be able to destroy anything, so what plugs a way breaks
+too (whether one can walk there then: Tearing, below), and long rows, fences and shelves go a piece at a time
+('row'). Only what an event is seen standing on stays, and blood stains (NEVER). All of it is
+whole again when the area is left.
 
 A single drawing that turns to the viewer and is taller or wider than the small things
 (up to 4 x 6 tiles) or is a tree is "tall": it is not shattered but falls over whole, away
 from the blow (world/felling.js has the motion), a thick mesh of its own drawing at half
 the pixels. It rests on what is in its way, throws pieces and gives small things there a
-blow; it hurts nobody. At most 14 lie about, the oldest crumbling first. The stump stays,
-so passage never changes and plugsWay need not be asked. Fire (shots, ground fire) lights
+blow; it hurts nobody. At most 14 lie about, the oldest crumbling first. Fire (shots, ground fire) lights
 the wooden and green ones: at most 10 at once, 5 s each, and from tree to tree at most
 three times (source.pass), so one spark cannot burn a whole forest down.
 
@@ -58,17 +59,21 @@ a walk over the live map already joins both sides. That walk may not pass a bloc
 event, an event with commands that starts by touch, an exit or a boss. Do not relax it to
 the original's static reachability. Neither end nor the wall may hold an event or exit.
 
-The map mesh is not rebuilt. surface.js cuts fragments inside the BREACH and CRATERS
+The map mesh is not rebuilt. surface.js cuts fragments inside the BREACH uniforms and the dug ground
 uniforms and a lining or bowl mesh fills the cut. G.breach is asked by
 playerEdgePassable, collision.js, G.floorAt and G.solidTopAt; a hole passes only along its
 own line. Saving inside a hole stores the cell before it, since holes are never saved.
+
+A wall to where nobody may go yet breaks as well, but stays choked with its own stones, and a
+thick one gets a blind hole. Such holes are never in Breach.cells: to all but the eye they are
+wall. Keep it so, or the story opens.
 
 Any other wall is only hollowed (world/bites.js): a round, ragged cut in the BITES uniforms
 with a bowl of stones in the wall's own colours behind it, wider with each blow, at most
 24. It changes nothing but the look, and keeps to an even stretch of wall so that the bowl
 never shows round a corner.
 
-Craters (world/craters.js) are smooth dips up to 4.4 m in radius and 1.7 m deep on flat
+Craters (world/craters.js) are smooth dips (cheat magic: GREAT, up to 16 m and 6 m) up to 4.4 m in radius and 1.7 m deep on flat
 floor. What stands in one keeps its cell at the old height (keep) and the ground slopes up
 to it; water, slopes and pits are never reached, walls end it. The shader cuts only faces
 that look up, or walls would lose their feet. They change no passage.
@@ -86,8 +91,8 @@ material looks as before.
 
 Setting spellArt, on by default, looks only. spellart.js turns a skill number into a
 signature (light shape, flight, burst, arms: 1,200 combinations, so none of the game's
-skills share one) and a drawn circle; the element keeps its colours. The original
-animations still play. Guns and thrown blades stay plain. A co-op peer's shots show
+skills share one) and a drawn circle; the element keeps its colours. Where a skill has a
+look of its own (Blades that strike, below) of the original animation only the sounds are left. Guns and thrown blades stay plain. A co-op peer's shots show
 their element's look alone, because the skill number is not sent.
 
 ## Great spells (unreleased)
@@ -95,7 +100,8 @@ their element's look alone, because the skill number is not sent.
 Setting greatSpells, on by default; nothing in co-op or on a stage set, always on in the
 sandbox. An earlier version had eighteen spells of the mod's own; the user rejected those
 (they are not in BLACK SOULS II) and asked for big destructive and wholesome effects on the
-game's own spell list. Do not add spells the game does not have.
+game's own spell list. Do not add spells the game does not have; the only exception
+is the separate Cheat magic below, which the user asked for by name.
 
 world/great-forms.js says which skill shows as what and holds the numbers and motion alone,
 combat/great-spells.js performs them, world/great-view.js draws them. CAST forms (black
@@ -114,6 +120,203 @@ Gardens and dawn fill craters and holes; springs and cures put fires out.
 A spell's colours are ca/cb: a is a direction, and naming a colour so drew storms black.
 world/spell-paint.js declares every uniform it is given, so a shader must not declare them
 again. A light round the eye must stay faint: look at each form from inside as well.
+
+## Cheat magic (unreleased)
+
+The user asked for "all magic in Small Magic" as cheats and for destruction as massive as there. This supersedes "no spells the
+game does not have" for this one set. Ideas and scale only, from public pages and films: none of its code, art or texts.
+
+world/cheat-forms.js CHEATS is the list (21), combat/cheat-magic.js what they do (DEEDS), world/cheat-view.js how they look,
+ui/cheat-menu.js the book (B, or Mod tools). They are never in $data.skills: blowOf makes an object with a negative id. They cost
+nothing, stay in the hand, the wheel turns to the next, and they fit in quick slots. Nothing in co-op or on a stage set.
+
+Rules for the story: they change no passage beyond what Breach and Breakables allow anyway. A boss takes BOSS (0.4) of the share and
+is never moved. nadir comes down only where one could walk, never on an event. Time that stops or winds back touches the world's
+breakage only, no switches, events or HP. Every spell ends by itself and leaves nothing (tested, tapped and held).
+
+havoc() is the one great blast: a crater at once, then stones, trees and walls outward. Great craters (isGreat) only come with
+`great: true`; they keep GREAT.slope, so one can always walk out, swallow smaller ones and never reach water or stairs. The sandbox
+has a great tower (spire). Nothing loose stays within CLEAR m of the eyes (Debris.spare, Chunks.spare).
+
+## Physics and clean cuts (unreleased)
+
+The user found the physics unlike Small Magic's and Cleave broken by it, and wanted what is cut off to be cut again. They chose
+Rapier when asked. Small Magic's own physics was neither read nor copied. This supersedes the hand-written motion of slabs.js and chunks.js
+and the stair-stepped cuts of Stones.cleave.
+
+- world/physics.js is the only file that knows Rapier. Solids holds a body for every slab and chunk; the piece keeps p, q, v, w and its flag
+  for rest, and what others change there (a blast, a storm, a kick) is taken over before the next step. Without the engine slabs crumble
+  and chunks go by their old loop. combat.solids is one heap for all; the ground is felt in patches, only where something moves, and must be
+  told with dig() when it changes. Small rubble (debris.js) stays hand-made: 1,500 bodies cost 14-50 ms a step.
+- What rests is FROZEN (a fixed body), else a heap keeps itself awake for ever. warn() loosens what lies in the way of something heavy before
+  it is struck, stir() what lies against something that begins to move, remove() what lay near something that is gone. Keep all three.
+- rehearse() runs behind the loading screen: the first step of a fresh engine took 200 ms. Voxel colliders had such spikes too and are not used.
+- world/severing.js: a cut stone has `parts`, lists of planes it lies behind, so a cut is flat and what is above it can slide. shapes() makes
+  few hulls of a piece by letting boxes reach past planes that bound all of it; hundreds of small ones were ten times slower and caught.
+- Stones.sever: of two halves the one above a slanting cut comes loose, of an upright one the lesser. A great blade that has 0.3 of a
+  building goes through all of it. A clean cut crushes nothing (settle's `clean`). Great still pieces shut tiles, in the sandbox only.
+- "Its getting sliced but nothing happend": a thing cut through must come apart. Every art now goes on to the other side of what it is
+  5% into (Stones.through: what hangs together in space, so one chessman or a whole tower), both sides of a steep cut come loose, a split
+  half goes over (Slabs.over), and a piece that has gone nowhere 0.4 s after the last cut is pushed out along the blade (Slabs.urge), for
+  that way no crossing cut holds it.
+- "Still floating debris" had two reasons. Stones.settle took a stone that a blade went through for whole, so what hung by its other half
+  stayed: it now ends with pieces(), which knows cuts. And a frozen piece could miss that its support was gone: Solids.audit asks a few
+  a frame what they touch and lets go whatever lost a support, or a heap that hangs together on nothing. Keep both.
+- Re-cutting: Breakables.swathe and slice, Breach.swipe, Slabs.part and Debris.cleave part what lies there, down to chips.
+- Beyond SLAB.crowd slabs, the small ones crumble and blows break fewer; a crowd of bodies goes by steps of 1/30 s.
+
+Checks: 1,837 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop browser on the installed
+game (read-only), without script errors: level, slanting and upright cuts through the great tower, a hut, a wall and the chessmen, by real
+strokes of Cleave too, and again through what fell; a tree and a barrel cut six times each; all 21 cheat spells in the sandbox and five on
+map 47, where no switch changed and nothing was left. RTX 4060, Chrome: 174-228 frames a second during four such collapses, the longest frame
+25-33 ms (46 in the settling after them); before frozen heaps and larger hulls the same took 15-35 once the pieces lay. The other programs
+running differed, so read that roughly. Later, with every art cutting through: seven arts on the tower and the chessmen at 58-140 frames a
+second, and 48 arts with blasts among them in three rounds, twice, up to 64 pieces lying: nothing stood or lay on nothing, 52-60 frames a
+second. The first art within seconds of entering still costs one frame of 0.3-0.7 s. Headsets, other computers, boss fights and a full story run were not tried.
+
+## The ground is cut too (unreleased)
+
+The user found that the ground "at some point" took no more damage and wanted it sliced like everything else. It had been a list of at
+most 24 shapes of which only the deepest showed: what was dug over once hardly changed, and beyond 24 the oldest filled in.
+
+- world/land.js: the dug ground is heights (Land, immutable, by tile, shared when unchanged). Every blow takes its share out of what is
+  there, harder the deeper it is (LAND.bed, great spells LAND.great), and no slope is steeper than LAND.slope, so one can walk out.
+  Ask landOf(craters) and dip(), never the shapes. PIT.max only says how many blows are remembered for mending.
+- The shaders read it from one half-float texture (DUG_PARS, DUG_CUT). The floor is left out where the ground is dug, and the earth drawn
+  there must end exactly at the floor's own height: 2 cm lower showed the sky as white lines.
+- A blade takes slices off along its way (chunks.js sods, turf on top) and what cuts have gone all round comes out whole (freed, block).
+  Both are Chunks and move by Solids, so they can be cut again. They are made a moment after the blow, or it holds the picture up.
+- Breach.furrow: a held blade cuts the ground it reaches when one looks down at it, over and over. In VR only by the real blade.
+- Passage is as before: water, slopes, pits and what stands there are never reached. Earth is one mesh a plot of 6 x 6 tiles.
+- physics.js audit asks only pieces that still have a body: one taken away meanwhile stopped the frame.
+
+Checks: 1,846 JavaScript regressions (9 more), ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop browser on the
+installed game (read-only), without script errors at the end: 84 blows on one spot, each changed the ground; five arts and 24 plain swings
+of a great sword into grass; a square cut round; a trench at a shore, into which the water ran; three great explosions on one spot, 5 m
+deep, walked out of on three sides; all 21 cheat spells; explosion, tornado and fire on map 47, where no switch changed. Everything was
+mended. RTX 4060, Chrome, screen limited to 60: 60 frames a second while cutting, making a trench 4-21 ms in one frame. Headsets, other
+computers, boss fights and a full story run were not tried.
+
+## The ground breaks in slabs (unreleased)
+
+The user saw Gather on open grass and said "the ground isn't destroyed at all", and that ground behaves too differently from Small Magic. It
+was dug metres deep, but nobody could see it: the spell's circle lay flat across the hole, turf plates covered it, the bowl was one even
+dark brown. What the ground does there was read from public spell pages and films only; none of its code or art.
+
+- Breach.wrench: the land comes away in slabs, each out of a hole of its own (craters.js planSlab, points as freed uses them), none from
+  under who looks on. Gather tears so, wider and wider, and only then deepens the middle; the black hole does so a little.
+- Ground breaks, it is not scooped: craters have a broken edge (broken) and a rough bottom, great ones go down by ledges. The jag of the
+  edge must fade towards the middle, or the bottom is a star.
+- Earth shows how deep one looks (GRAIN with the attribute `down`): humus, clay, beds of stone, stones in its walls. Scars thin out in deep
+  holes (LOW in scars.js), and a great fire burns outward in streaks; both hid the earth under one black sheet.
+- Marks on the floor lie on the ground as it is (spell-paint.js lying, great-view.js lawn). A new circle on the ground needs flat: true.
+  The dug texture therefore holds the true depth and no longer stops at 1 m.
+- Plates of a great blast are at most as large as a cart; the jog of their corners is in metres, not in angle. The middle of a blow
+  leaves crumbs, no plates, so its hole stays open.
+- A great blast that cannot dig where it strikes digs the nearest ground it reaches (nearest), and a puddle one can walk through (map 47)
+  is kept as it lies while the ground about it goes: it used to forbid every crater near it. Passage is as before.
+- freed() took a third of the worst frames after a blast: it works on a bare array now, and cracks (`split`) do not ask it.
+
+Checks: 1,852 JavaScript regressions (6 more), ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop browser on the
+installed game (read-only), without script errors: pictures of Gather, Explosion, Gaze, Nadir, Spear, Zenith, singularity and tornado
+while they go and from above; all 21 cheat spells; a 4 m pit walked out of on three sides; the shore and cut squares as before; on map 47
+no switch changed and an Explosion that dug nothing before digs now. Radeon 890M, Chrome at 1920x1181, screen limited to 60: Gather
+47-48 frames a second on open grass, 55 without slabs, 48-50 at the tower either way; single frames of 70-120 ms remain when it lands.
+Cleave's drawn line, headsets, the RTX 4060 after this change, boss fights and a full story run were not tried.
+
+## Water that moves (unreleased)
+
+The user: "area in the water didn't get affected at all". Every blast over water had ended in one small splash.
+
+- world/waves.js: the rules alone. Shallow water on 128 x 128 nodes, 48 m wide, reckoned only while something moves; then the lake is
+  drawn as before. press() pushes away, lifts or parts (a line), freeze() holds the waves as they stand, crack() bursts ice.
+- world/water.js: one mesh, there from the start for its shaders' sake, is moved in the vertex shader from one texture. The lake's own
+  top is left out inside that square. still() is the lake when nothing moves it, at() what is there just now: ask still() (Breach.wet)
+  for whether there is a lake, or a blast into an emptied one does nothing.
+- Holes in the bed are `strikes`, fading out at the shore, whose own ground craters.js digs. mend() takes them away; undo, fill and clear call it.
+- breach.js: douse (a blow), parts (a blade), tug (what draws; ask every frame), wake (what flies low), shards (burst ice).
+- Looks only: no passage changes. The swimmer goes up and down with it, loose pieces drift and sink to the bed, stopped time stops it.
+- collision.js sightOver: to what the player aims or casts a lake is no wall any more (readyAim, clearWay); beams, breaths and swarms had
+  stopped at the shore. What monsters see, walking and lineOfSight itself are as before; what stands in the water or is shut by a fight stops it.
+- breach.js jolt: a quake or nova on land sends waves through a lake close by.
+- lift() must stay `one`, or a pull asked every frame adds up to a pillar 20 m high.
+
+Checks: 1,864 JavaScript regressions (12 more), ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop browser on the
+installed game (read-only), without script errors: all 21 cheat spells let go at the sandbox's lake, Cleave only up to its choosing of
+lines (a cut through the lake was made by script instead); blasts, frost, a pull and a cut from above; swimming while it moved; the shore
+blown open; everything mended with nothing left. On story map 47 no switch changed. RTX 4060, Chrome at 1920x1181: 85-160 frames a second at the lake;
+the water itself takes about 1 ms a step, the first blow one frame of 34 ms (88 before it was gone through while loading); single frames of
+70-150 ms were seen in the largest spells there. Of the game's own skills eleven (breaths, rain, beam, moon, swarm, quake, nova, cut,
+thrust) were used at the shore: each moved the lake; the long cut costs one frame of 90-165 ms. Later, with sightOver, all 21 cheats
+again: 50-221 frames a second. The rest of the skills, the Radeon, headsets, other maps' lakes, boss fights and a full story run were not tried.
+
+## Speed (unreleased)
+
+The user asked for massive optimization. What was slow was measured first: single freezes of up to 2.3 s, then the number of draws.
+
+- core/bit-by-bit.js: long work is a generator done for some ms a frame. Digging, scars, trenches (craterSoon, trenchesSoon) and the
+  drawing of stones go so. Whatever else changes the ground calls works.finish() first; clear() drops it. `crater` is still at once.
+- A slab waits in the air (unmade) until it is drawn, and what it came off stands until then, or it would blink.
+- masonry() is ONE material: a texture array, the picture told by the attribute `look`. Do not go back to a material a picture.
+- world/glows.js draws all sparks that share a picture at once, far ones first. spawnGlow gives an object with a sprite's names.
+- The water mirrors only when it is in view and seldom while frames are slow; shadows of falling stones are redrawn every SHADE s.
+- Input.tapped keeps a key that was pressed and let go within one frame, as mousePresses does for clicks: slow frames lost quick taps.
+- What never moves has matrixAutoUpdate off. Debris finds its neighbours by a spatial hash.
+- apps/launcher/GraphicsChoice.cs: Chrome takes the weak chip of a laptop with two. The launcher sets the browser flag
+  force-high-performance-gpu once, only in the game's own browser profiles, never the player's. It is called from Program.cs and not
+  from EngineHost.Create, because the update tests host the real form and would touch the real profile.
+  Checked with copies of the real profiles and the launcher's own arguments: Chrome then draws on the RTX 4060, without the flag on
+  the Radeon. Edge stayed on the Radeon either way; Windows holds a power-saving choice for msedge.exe there, which may be why.
+  With it the RTX 4060 is about 20-50% busy in play: script on the processor is the limit, so other heavy programs cost frames.
+
+Measured in Chrome at 1920x1181 on one laptop, frames a second and worst frame (ms), before -> after. Compare within one set-up only.
+
+| | Radeon 890M | RTX 4060 Laptop |
+| --- | --- | --- |
+| standing still | 66 -> 129 | 74 -> 238 |
+| explosion | 36 (384) -> 71 (67) | 70 (1067) -> 95 (58) |
+| gather | 18 (821) -> 59 (71) | 28 (2264) -> 80 (71) |
+| singularity | 28 -> 72 (75) | 32 (488) -> 135 (29) |
+| nadir | 25 (842) -> 76 (54) | 29 (1005) -> 90 (54) |
+| doom | 23 (450) -> 77 (67) | 51 (529) -> 129 (42) |
+
+Later the user still found it "sometimes just laggy". What stopped the game was first of all the making of shaders: up to 10 s of waiting on a
+computer with an empty shader store, 2.7 s in the middle of a fight.
+
+- core/shader-gate.js: whatever is new to the scene has its shaders asked for and is left out of the picture (by its LAYERS: use them for
+  nothing else) until they are there, those of its shadow too. What was seen once is never hidden again. Do not call renderer.compile or
+  compileAsync elsewhere; samples of what comes later go through G.shaders.ahead.
+- main.js shadersReady: an area prepares its spells behind the loading screen. The cheats too, in the sandbox or once one was used or is in a
+  quick slot; else while their book is open.
+- stains.js takes its noise from a small 3D texture (stainNoise), which halved the time the map's materials take to compile.
+- Craters of spells that go on for a while are dug by digOn, which leaves one out while the last is still being made. The crater() that does
+  all at once is for single blows only.
+- Stones.settle walks a building as rows of numbers (net) and looks again only at buildings that lost something. halve and fracturing work on
+  bare arrays, world/normals.js smooth() stands for computeVertexNormals. Breakables.bladeSoon cuts a wood a few things a frame.
+
+RTX 4060, Chrome at 1920x1181, frames a second and the longest frame (ms). The computer was 40-90% busy with other programs, so read them roughly:
+
+| | before | after |
+| --- | --- | --- |
+| walking in the sandbox | 154 | 232 (13) |
+| a fight | 57 (846) | 193 (87) |
+| great spells one upon another | 2,714 the longest | 120 (67) |
+| the same ground afterwards | 41-71 | 82 (25) |
+| story map 47, looking about | not measured | 238 (17) |
+
+What is left: single frames of 50-100 ms in the largest cheats (nadir, gaze, gather), and about 60 ms when a monster's picture is first made solid.
+Checks for this part: 1,812 JavaScript regressions (11 more), ESLint, Vite build, Ruff, 18 Python and 13 packaging cases; browser runs in the
+sandbox and on maps 47 and 101 left nothing hidden and had no script errors. Headsets, the AMD chip after this change and other computers
+were not tried.
+
+Not done: batching trees and loose turf, a resolution that follows the load. A canvas read back in a test costs seconds: never
+measure while taking pictures.
+
+Checks for both sections: 1,801 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python and 13 packaging cases, the launcher's native
+tests. In a desktop browser on the installed game (read-only), without script errors: all 21 spells on the sandbox's tower, the book
+and a quick slot, a crater walked out of, time wound back, everything mended; explosion, tornado and fire on story map 47, where no
+switch changed. The key B was pressed on map 47. A boss in the sandbox lost 40% of the common share and stayed where it was. Headsets,
+real boss fights, other computers, the launcher's browser flag on a second machine and a full story run were not tried.
 
 ## Solid artwork (unreleased)
 
@@ -156,6 +359,212 @@ Do not draw a side by stretching the outline's own pixels: outlines are black. M
 solid-bodies.js names lights, smoke, blood and floor signs, which stay flat. The user noticed
 objects of the wrong width at once: check a new kind of picture at 45 and 90 degrees.
 
+## Tearing, cleared ground and marks of magic (unreleased)
+
+The user wants everything to break and the ground to tear by the kind of magic. Small Magic's
+source was asked for and not used: see the licence note at the end of these sections.
+
+world/clearings.js: a cell where a thing is gone altogether becomes walkable only if every side one
+could come from is already joined to the others by a walk there AND back (allRound). Down a ledge is
+no way up it, so ask both ways here and in planBreach. What fails stays shut although nothing is
+seen there; do not relax it, or the story opens.
+
+world/chunks.js: things break into parts of their own body (fracture; a body made of boards goes
+board by board) and the ground comes up in plates with its own drawing on top. world/scars.js: what
+fire, ice, thunder, water, wind, earth, dark, holy and poison leave on the ground and in the crater,
+looks only, at most 22. The kind comes from skilljudge's shotStyle, never a name. Black hole and
+tornado lift turf, trees and objects and let them go in pieces (Breakables.pull, burst).
+
+Low blocks of the ground's own tiles (tables, counters, low stones: blockCell in mapmesh.js) are
+props of one tile each. A floor is always drawn beneath and the sides between two are drawn too.
+mesh.setBlock takes one out of isSolid, solidTopAt and floorAt; ledges (maphints lips) and pieces of
+walls are no such blocks.
+
+The wood drawn on sheet do2 is planted with trees (WOODS in tree-list.js, 'more' for its other cells).
+Its dark middle was 46 blockers on map 47 that nobody could see or break.
+
+Shaders: three frees a program with its last material, so Breach.warmUp keeps samples, and they must
+go through worldTone.patch or they are not the same program and each new crater compiles again.
+
+Checks: 1,687 JavaScript regressions (15 new), ESLint, Vite build, Ruff, 18 Python and 13 packaging
+cases. On the installed game (read-only) everything allowed to break was broken on all 17 of its maps by
+script: no place became reachable that was not before, and no script errors. What stayed whole holds
+an event that is seen. A black hole was cast in the sandbox and on map 47. Headsets, other GPUs, the
+maps the installed archive lacks and a full story run were not tested.
+
+## Skills without a target, blows of their own, natural shores (unreleased)
+
+The user wanted every skill to go off with nobody there, and the skills that are no magic to have
+animations and to mark the place too. This supersedes the older rule that a direct menu cast with no
+target is refused and costs nothing (0.2.37 to 0.2.45 below).
+
+combat.js: performOpen is a menu skill with nobody before one. It is paid for like any other, starts its
+cooldown and goes where one looks (letGo, shared with the readied skill; strikeOpen for a blow). It earns
+no Bonus Action; a queued extra (preferBonus) is still refused, so that it is not wasted. Costs, seals,
+recovery and Confusion refuse as before. An art on the weapon goes off on a swing or shot that meets
+nobody only if no foe is within ALONE m (openArt); in a fight a miss keeps it. A paid supporting skill is
+always seen. Reviving with nobody dead is still refused, but shown in the sandbox, where it is free.
+
+world/arms-looks.js draws slash, combo, cleave, claw, bite, rush, bash, shot and shatter (what a thrown
+item does where it breaks). Which skill has which: GREAT_FORMS by number, else BY_WEAPON by the weapon in
+the hand. Break and Hard Break keep their own handling and have none. ARM in great-spells.js says what
+each does to the ground and to things; a blow without cost does nothing to the ground. Looks only: the
+blows are the game's, as everywhere here. A 'gash' is a scar whose seed holds its way and number of
+lines, and the meadow is mown along it (scarLine); at most GASHES of them.
+
+world/borders.js mixes neighbouring kinds of loose ground in patches; built floors keep a sharp edge.
+Craters show the soil of their own ground (stuffOf, underOf): on sand and snow grains fly and trickle,
+no plates. At a shore the lake runs into the hole. world/splash.js is the crown, jet and drops of what
+strikes water; POND in debris.js tells falling pieces where water is. Lightning burns thin branching
+lines (bolt-marks.js), ground fire is smooth tongues.
+
+Checks: 1,707 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop
+browser on the installed game (read-only), of its 61 usable skills numbered above 78 the 47 a character can
+be taught were used from the menu with nobody there and all went off; the other 14 belong to monsters. An
+armed art was let go by a mouse swing, items thrown, a monster struck (Triple Shot three times, as before),
+and cuts looked at on grass, sand, cobble, snow and the shore, and on map 47, without script errors.
+Headsets, guns in the hand, co-op between two players and a full story run were not tried.
+
+## Blades that strike, and no old animations (unreleased)
+
+The user found the skills unclear: a slash flew as an orb and broke the ground like a shot, with the
+game's flat drawing on top. This supersedes "the original animations still play".
+
+great-forms.js BLADED names the forms that strike with steel, body or shot. None of them flies: strikeNow
+takes the skill's own targets (pickTargets) and gives each its own number of blows, timed with the strokes
+that are seen. On a melee weapon the readied skill arms the weapon and goes with the next swing; it also
+strikes a foe a step beyond the weapon but within the skill's reach. Magic still flies.
+
+oldAnim (the player's) and foeAnim (monsters, bosses, companions) play the old drawing with opts.bare, its
+sounds alone, wherever the skill has a look (great.shows); seenAs shows theirs, looks only. The old drawing stays
+with the setting off, in co-op, for things thrown or used, for the few skills without a form (plain attack,
+guard...), and for a boss's leap, spin and coming back to life. nick is the look of a plain hit, broken that of a Break.
+
+tears() says how the ground opens: trenches along the blade's own way, when the blade is there.
+craters.js planTrench makes them: a crater with a way, a half length and a bow, V-shaped, ending before
+anything that is no open floor. Like every crater it changes no passage. The scar 'gash' is only used where
+no trench can be dug. A plain attack digs only where the held blade itself reaches the ground (The ground is cut too, below). openOver lets a long cut pass over water, which it parts.
+Do not name a method of GreatSpells twice: the later one wins without a word.
+
+Checks: 1,724 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop
+browser on the installed game (read-only) all 88 of its skills numbered above 7 that aim at a foe were let go
+in the sandbox with nobody there, without script errors; only magic, a blast (78) and two without a form (13, 16) sent a shot.
+13 blade skills on two monsters gave exactly the skill's own number of blows. Seen on grass,
+cobble, snow and water; an armed cleaver was let go by a real swing. The looks of the 41 skills monsters use were shown one by
+one, not in boss fights. Headsets, guns in the hand, companions in a fight and a full story run were not tried.
+
+## Cuts along the blade, debris that lies, and speed (unreleased)
+
+The user saw upright strokes cut buildings level, found nearly every stroke upright, wanted trees and objects to break
+where they are cut, saw roof tiles hanging in the air, and asked for speed. This supersedes the fixed slant of each form.
+
+great-forms.js planes() is the one description of where a blade passes; what is seen, the ground, buildings, walls, trees
+and things all use it. rollOf(name, id) gives a skill its own way (TURNS by hand, else WAYS by number, never its name).
+A blow goes as high as one looks: aimed() uses the way of readyAim, since its point is always dropped to the floor.
+A level stroke leaves the ground whole, but only of forms in WAYS: charge, thrust and spin have no slant and still tear it.
+Held weapons do the same on a smaller scale (combat.js deskPlane, strokePlane, carve).
+
+- Buildings (Stones.cleave): an upright cut leaves a slit with both sides standing. Only a great one brings the weaker half down.
+- Map walls (bites.js): long thin hollows turned as the blade was, by the same rules as round ones; no passage changes.
+- Trees and things: world/halve.js parts a body along a plane and closes the wound. A model must have an underside
+  (Solid.under), or its halves show a hole when they lie. meets() says where a blade passes through something upright.
+- Chips take their colours from blocksOf, which ignores the black outlines; those of a trunk are wood.
+
+debris.js: pieces touch as flat boxes, not as balls, and one whose support is taken away falls again (lookAfter, carried).
+
+Speed: over CROWD moving pieces meet every other step; StonesView.show has 3 ms a frame and leaves the rest in `stale`;
+far grass is thinned out unseen (meadow.js thin, drawn: must agree with the shader); GreatSpells.prepare compiles the
+spells' shaders while nothing happens, never in a fight; shader error checks are on in development only.
+
+Checks: 1,737 JavaScript regressions (13 more), ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop
+browser on the installed game (read-only), without script errors: cuts of every kind on the sandbox's walls, tower, huts, trees,
+barrels, crates, a pot, a rock and stumps; plain swings on the tower; grooves on a wall of map 101. Three buildings broken to
+about 1,800 pieces each left none hanging. Speed at 1024x768 on one integrated GPU: with the old and the new grass in turn,
+a picture costs 5-9% less. The longest frame of a great cut through the tower fell from 33-41 ms to 14-20, but the first one
+after starting still takes 26-67 while the browser compiles that code. Map 47 took 2.1 ms of script and 3.7 of GPU a frame.
+Compare only within one session: a pair measured in two sessions had promised 42%. Headsets, cuts by a real controller,
+other GPUs, co-op and a full story run were not tried.
+
+## Magic on what stands (unreleased)
+
+The user asked to go on improving. Until now a great spell broke the ground in its own way but did the same to every
+building and tree, and left nothing on them. Looks and breakage only: blows, costs and passage are as before.
+
+world/stains.js: marks on walls, buildings, broken stone and trees (soot with embers, frost, lightning's branches, wet, pale,
+black veins, slime, earth). At most MOST_STAINS, held in the STAINS uniforms and drawn by the materials themselves; the oldest
+fades, frost melts, water dries. Breach.stain lays one, only where a wall, building or tall thing is near; undo and clear take
+them away. Broken stone wears them by `stainable`, trees by the vertex. Lightning uses the drawing in bolt-marks.js. stains.js
+has no kind for wind or a blade. Lay a mark BEFORE the blow that breaks what wears it, or a felled tree has none.
+
+StoneWorks: pluck (wind strips open stones), split (lightning, from the top down), bore (a beam or shaft goes right through), peak.
+A slab's body is in the coordinates it was built in, so that marks go with it as it falls. TOLL in great-spells.js says what
+nova, blast, pillar, implode and drain do; `through` lets a shot burst on a tall thing instead of passing through it.
+Thunder with no foe there seeks the highest stone. Its seam and what breaks at its foot are a frame apart, for speed.
+
+prepare() also goes through the cutting of stones, the laying of marks and the drawings of lightning while nothing happens
+(rehearsal, rehearseScars, readyBolt), a part a call, on things nobody sees. scarGeometry's `calm` skips the feeling for an
+end where none is near; `ends` is water, stairs and pits, never a wall. The funnel is thin near the eye.
+
+Checks: 1,749 JavaScript regressions (12 more), ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop
+browser on the installed game (read-only), without script errors at the end: the spells of these forms on the sandbox's
+tower, a hut and trees, frost, fire, thunder and wind on map 47, frost, fire and thunder on a wall of map 101. All mended with
+nothing left. One integrated GPU, 1024x768: longest frame of the first great cut after starting 34 ms before and 27 after, of the
+first thunder on the tower 62 and 32 (a repeat takes 16-21); twelve marks on a wall in view cost 0.8 ms of GPU a frame, none cost
+nothing measurable. A first use of a spell can still miss a frame. Headsets, other GPUs, co-op and a full story run were not tried.
+
+## Weapon arts with strokes of their own (unreleased)
+
+The user found every weapon art a level slash. All of them drew one white bow bulging upward, and the hand always made its ordinary
+cut. Looks and the moment of a blow only: number of blows, costs, damage and passage stay the skill's.
+
+world/art-moves.js ART_MOVES is the table by skill number: strokes (or lines, for a cut that travels), what stands beside them, how
+long it is drawn back (`draw`, never over 0.45 s). A skill without an entry gets the strokes of its kind and one of several blades.
+great-forms.js strokesOf is the one source: what is seen, planes, tears, the timing of blows (swung) and the hand all read it, so do not
+time or slant anything beside it. Skill 101 is a bow's and shows as 'shot', with a shot's reach; 105 and 106 are strokes, no bashes.
+
+world/art-view.js draws: `stroke` (eight blades: BLADE), weapons of light (OUTLINE, DOES), cuts that open late, spouts, drill, rings.
+samples() has one of each for GreatSpells.prepare; a new shader must be added there or it compiles in a fight. DeskSwing.play goes
+through the strokes over whatever swing is under way, only to be seen; the real swing still decides hits. Never in VR.
+Monsters' looks come with a short draw (`quick`), for their blow has fallen already.
+
+Checks: 1,776 JavaScript regressions (27 more), ESLint, Vite build, Ruff, 18 Python and 13 packaging cases. In a desktop browser on the
+installed game (read-only), without script errors: every entry of the table, 8 monster skills, 22 arts on one or two monsters (as many
+blows as before, each with its stroke), three armed arts let go by a mouse press, cuts on the sandbox's tower and a wall of map 101.
+One integrated GPU, 1024x768: 6-8 ms a frame while they show, single frames of 24 at a first use. Headsets, companions, co-op, boss
+fights and a full story run were not tried.
+
+## Trees, water, props and swimming (unreleased)
+
+The user asked for more realistic water, trees and objects, for everything to break, and for
+swimming. Trees, water and models are looks only (solidArt with scenery) and made at run time.
+
+world/trees.js grows a tree with trunk, boughs and leaf cards from what its drawing tells
+(readTree: size, outline, colours) and plants them as instanced patches with a coarser model
+far off. world/tree-list.js is the hand-made list of every tree the sheets draw: rules alone
+left crowded, very large and half hidden ones flat. findTrees takes them out before stacks are
+made, whole, one picture each; WOODS are the patterns that fill a wood, planted 1.9 tiles apart
+and 4 deep, with no foot in a cell one can walk. woodFloor carries the ground on under a wood
+that has none, in the view's grid alone. A tree that looks wrong belongs in that list. Left out
+on purpose: Christmas trees, a planter, arches, mushrooms, painted walls of trunks.
+
+world/water.js lays a sloping bed under the water tiles with clear water and a mirror over it.
+world/props.js has real barrels, crates, jars, stumps and rocks; world/shape-list.js says which
+drawing is which ('model:...').
+
+world/swim.js, setting swimming, on by default; nothing in co-op, on looping maps or stage sets,
+and nobody goes in during a boss fight. The story rule is that of the walls: one climbs out only
+where one could have walked to at that moment (Reach looks 500 cells a frame). In the water no
+event can be started, a save stores the shore, and a forced route begins there. The sandbox has
+no such limits. There is no diving.
+
+Checks: 1,672 JavaScript regressions (18 new), ESLint, Vite build, Ruff, 18 Python and 13
+packaging cases pass. Desktop browser runs on an older extracted copy: the list finds trees on 79
+of its maps; 12 were looked at. Which way one can walk, and the floor's height, were the same with
+solidArt off and on in every cell of maps 20, 26, 33, 37, 161, 294, 343 and 397. Firs were felled and lit
+without script errors. Swum across: the sandbox lake, maps 26 and 109. At 1024x768 on one integrated
+GPU a frame took 7-8 ms to draw in the sandbox and 11 ms in the thick wood of map 33. Headsets,
+other GPUs and a full story run were not tested.
+
 ## Sandbox mode (unreleased)
 
 The fourth step of the sandbox plan: a place of its own, opened from the title or Mod
@@ -185,6 +594,36 @@ Sandbox only: a spell comes back to the hand, held on the attack button a great 
 a village. Its quick slots and best wave live in settings, never in a save. The first slots
 hold the greatest skill of each kind. `whole()` mends everything without moving anyone. An
 old quick slot of kind 'big' reads as empty.
+
+## How things break (unreleased)
+
+The user said the breaking was not realistic: cubes, straight edges, and a round bowl left
+hanging where a wall had been. The rules of world/stones.js still decide what stands; only what
+is seen and what falls changed.
+
+world/masonry.js draws a building as one even surface, never as cubes. Stones share their corners;
+inside a wall those are pushed about, so a break is jagged and both sides of it fit. A corner moves
+only along what it does not bound, or whole walls would be uneven. Faces are WHOLE, CRACKED (near
+a gap: s.hurt) or TORN. It is made by part (Stones.chunks, stale): only what changed is made anew.
+
+world/slabs.js: what nothing holds up falls as one rigid piece, tips, and breaks where it strikes,
+harder blows wider. It pushes against the nearest open side of a stone (Stones.way): with "up"
+alone it climbed walls. Lying on the rest of a wall it crushes that (StoneWorks.give); on the
+ground only small lumps stay. It hurts nobody and stops nobody. (How they move and where they are cut: see Physics, above.)
+
+world/debris.js: rough hulls, boards and tiles that tumble, knock together, heap up and are kicked
+by who walks through (Breach.kick). wallAt has a third argument, the height: loose stones have
+gaps, so ask topUnder and not the whole tile. Sleeping pieces cost nothing.
+
+A sandbox building is no wall of the map's, though G.solidTopAt says so: Breach.hit must not hollow
+it (that was the hanging bowl). Hollows have a lobed outline; lobe() in bites.js and BITE_CUT
+must stay the same.
+
+Checks: 1,654 JavaScript regressions (8 new), ESLint, Vite build, Ruff, 18 Python and 13 packaging
+cases. Desktop browser runs on the installed game (read-only): towers, wall and hut broken, a
+tower cut through, a black hole and lightning cast, all mended, and a wall of map 101 hollowed.
+The sandbox's own work took about 1 ms a frame while a tower fell, with single frames near 20 ms.
+Headsets, other GPUs and a full story run were not tested.
 
 ## Checks for the sections above
 
@@ -404,6 +843,7 @@ Architecture and runtime compatibility details are below.
 ## Libraries and build tooling
 
 - **Three.js 0.170.0** is installed through npm, matching the upstream renderer revision.
+- **@dimforge/rapier3d-compat 0.21.0** (Apache-2.0) moves large loose pieces; its WebAssembly is inside its script.
 - **@webxr-input-profiles/assets 1.0.20** supplies the hand models; their bytes match upstream.
 - **Vite 8.3.4** resolves imports and bundles the client and dependencies for offline use.
 - **ESLint** and **Ruff** lint first-party JavaScript and Python.

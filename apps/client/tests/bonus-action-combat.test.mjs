@@ -216,7 +216,7 @@ test('ordinary support returns to gameplay and requires active recovery before a
 test('direct offensive repeats and an additional common event form one eligible action without charging absent targets', t => {
   const e = environment(t), attack = usable(102, { scope: 1, hit_type: 1, repeats: 3,
     effects: [{ code: 44, data_id: 4 }], damage: { type: 1 } });
-  e.targets([]); assert.equal(e.combat.performUsable(attack, 'skill', 'menu', { direct: true }), false);
+  e.targets([]); assert.equal(e.combat.performUsable(attack, 'skill', 'menu', { direct: true, preferBonus: true }), false);
   assert.equal(e.actor.mp, 100); assert.equal(e.combat.bonusStatus(), null);
   e.targets([e.enemy]); assert.equal(e.combat.performUsable(attack, 'skill', 'menu', { direct: true }), true);
   assert.equal(e.actor.mp, 95); assert.equal(e.combat.sideInterps.length, 1); assert.equal(e.hits.length, 1);

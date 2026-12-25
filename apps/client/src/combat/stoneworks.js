@@ -3,76 +3,118 @@
 // strikes, collision.js, gamemap.js and main.js ask what stands.
 import * as THREE from 'three';
 import { G } from '../core/globals.js';
+import { BitByBit } from '../core/bit-by-bit.js';
 import { clearEdgeCache } from '../world/collision.js';
 import { Debris, T } from '../world/debris.js';
+import { masonry, pieceTone, stoneGeometry, stoneSheet } from '../world/masonry.js';
+import { SLAB, Slabs, bulkOf } from '../world/slabs.js';
+import { Solids } from '../world/physics.js';
+import { pieces, shapes } from '../world/severing.js';
 import { STONE, PER, Stones, BUILDINGS, burnsUp } from '../world/stones.js';
+import { parting } from '../world/halve.js';
+import { inPlane } from '../world/great-forms.js';
 
-const MAX = 14000, RUBBLE = 1600;                      // stones there can be; pieces lying about
+const MAX = 24000, RUBBLE = 2000;                      // stones there can be; pieces lying about
 const BURN = 9, BURN_STEP = 0.35;                     // s a tile of wood burns; how often a piece of it gives
-const tones = [[0x8d8b86, 0x9d9a93, 0x7c7b79, 0xa6a196], [0x8a5f38, 0x7a5230, 0x96693f, 0x6d4828], [0x8f3f30, 0xa04a38, 0x7d3428, 0x96503f],
-  [0xe6e0d2, 0xd9d2c2, 0xf0ebe0, 0xcfc7b6], [0x34313a, 0x2a2830, 0x403c47, 0x24222a]]
-  .map(set => set.map(c => new THREE.Color(c)));
-const tone = new THREE.Color();
-// (each its own shade, a course a little apart from the next, the foot darker: masonry, not a chessboard)
-function toneOf(s) {
-  const n = Math.imul(s.i * 73856093 ^ s.j * 19349663 ^ s.k * 83492791, 0x9e3779b1) >>> 0, set = tones[s.mat];
-  return tone.copy(set[n & 3]).lerp(set[0], 0.55).multiplyScalar(0.93 + ((n >>> 8) & 255) / 255 * 0.13 + (s.k & 1 ? 0.02 : 0) - (s.k < 2 ? 0.08 - 0.04 * s.k : 0));
-}
+const SHADE = 0.09;                                       // s between two drawings of the shadows while stones move
+const MAKE = 4, LATE = 14;                                // ms a frame for the drawings of what broke off; frames a wall waits for them
+const FELLS = 5, HEAVY = 14;                           // how often what falls may break what it falls on; the least stones that does
+const DUST = [0xa39a8c, 0x9c8466, 0x9d7768, 0xd8d2c6, 0x6d6872], PIECE = ['rock', 'splinter', 'tile', 'rock', 'rock'];
 
-// one face of a stone: worn edges, a grain; the colour is each stone's own
-let face = null;
-function faceTexture() {
-  if (face) return face;
-  const n = 32, cv = document.createElement('canvas');
-  cv.width = cv.height = n;
-  const g = cv.getContext('2d');
-  let seed = 7;
-  const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const rim = Math.min(x, y, n - 1 - x, n - 1 - y), v = Math.round((rim < 1 ? 168 : rim < 2 ? 206 : 224) + rand() * 32 - (rand() < 0.05 ? 40 : 0));
-    g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 1, 1);
-  }
-  face = new THREE.CanvasTexture(cv);
-  face.colorSpace = THREE.SRGBColorSpace; face.magFilter = THREE.NearestFilter;
-  return face;
-}
-
+// the buildings, a part at a time (Stones.chunks): only what changed is made anew
 class StonesView {
-  constructor(parent) {
-    this.geometry = new THREE.BoxGeometry(STONE, STONE, STONE);
-    this.material = new THREE.MeshLambertMaterial({ map: faceTexture() });
-    this.mesh = new THREE.InstancedMesh(this.geometry, this.material, MAX);
-    this.mesh.name = 'stoneworks'; this.mesh.count = 0; this.mesh.frustumCulled = false;
-    this.mesh.castShadow = this.mesh.receiveShadow = true;
-    this.mesh.setColorAt(0, tones[0][0]);
-    parent.add(this.mesh);
+  constructor(parent) { this.root = new THREE.Group(); this.root.name = 'stoneworks'; parent.add(this.root); this.parts = new Map(); this.material = masonry(); this.works = new BitByBit(); this.batch = null; this.late = 0; this.waits = 0; }
+  mesh(geometry) {
+    const m = new THREE.Mesh(geometry, this.material);
+    m.castShadow = m.receiveShadow = true;
+    this.root.add(m);
+    return m;
   }
+  // (when much changed at once the rest waits for the next frames. True when all is shown)
   show(field) {
-    const m = new THREE.Matrix4();
-    let n = 0;
-    for (const s of field.all.values()) {
-      if (s.gone !== null || n >= MAX || field.hidden(s)) continue;
-      m.setPosition((s.i + 0.5) * STONE, s.floor + (s.k + 0.5) * STONE, (s.j + 0.5) * STONE);
-      this.mesh.setMatrixAt(n, m); this.mesh.setColorAt(n, toneOf(s)); n++;
+    // (where a piece has just come loose the wall is drawn anew a frame later: till then the two look alike)
+    if (this.loose) { this.loose = false; return false; }
+    if (this.waits && this.late < LATE) return false;
+    const start = this.parts.size ? performance.now() : Infinity;
+    for (const q of field.stale) {
+      if (performance.now() - start > 3) return false;
+      field.stale.delete(q);
+      const list = (field.chunks.get(q) || []).filter(s => s.gone === null), old = this.parts.get(q);
+      if (old) { old.removeFromParent(); old.geometry.dispose(); this.parts.delete(q); }
+      if (list.length) this.parts.set(q, this.mesh(stoneGeometry(list, (i, j, k, s) => s.gone === null, (i, j, k) => field.was(i, j, k))));
     }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
   }
-  dispose() { this.mesh.removeFromParent(); this.mesh.dispose(); this.geometry.dispose(); this.material.dispose(); }
+  slab(slab, field) {
+    // (made over the next frames, together with all that broke off in this one: it hangs still till then, and what it came off is
+    // seen in its place)
+    const b = this.batch ||= { slabs: [], old: [], field, wall: false };
+    slab.unmade = true; b.slabs.push(slab); if (!slab.part) b.wall = true;
+  }
+  *making(b) {
+    const made = [];
+    for (const slab of b.slabs) if (slab.unmade) made.push([slab, yield* stoneSheet(slab.stones, (i, j, k) => slab.has(i, j, k), (i, j, k) => b.field.was(i, j, k))]);
+    for (const [slab, geometry] of made) {
+      if (!slab.unmade) { geometry.dispose(); continue; }                 // (it is gone already)
+      slab.unmade = false; slab.mesh = this.mesh(geometry); this.place(slab);
+    }
+    for (const mesh of b.old) this.remove(mesh);
+    if (b.wall) { this.waits--; this.loose = this.parts.size > 0; }
+  }
+  // each frame
+  go() {
+    if (this.batch) { if (this.batch.wall) this.waits++; this.works.add(this.making(this.batch)); this.batch = null; }
+    this.late = this.works.idle ? 0 : this.late + 1;
+    this.works.go(MAKE + Math.min(10, this.late));
+  }
+  remove(mesh) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+  // (its drawing is measured from where it was built, as a wall's is: turned about its own middle)
+  place(slab) { slab.mesh.quaternion.copy(slab.q); slab.mesh.position.copy(slab.home).applyQuaternion(slab.q).negate().add(slab.p); }
+  // broken: its parts take its place as soon as they are made
+  drop(slab, broken = false) {
+    if (slab.mesh) { if (broken && this.batch) this.batch.old.push(slab.mesh); else this.remove(slab.mesh); }
+    slab.mesh = null; slab.unmade = false;
+  }
+  dispose() { this.works.drop(); this.batch = null; this.root.removeFromParent(); this.root.traverse(o => o.geometry?.dispose()); this.parts.clear(); }
+}
+
+// the breaking gone through on a wall and a hut nobody sees, a small part at a time: code that runs for the first time is slow, and
+// the first great cut would hold the game up for it (great-spells.js prepare). Each call does one part; false: no more
+export function rehearsal() {
+  let field = new Stones();
+  const solids = new Solids({ floorAt: () => 0 }), slabs = new Slabs({ random: () => 0.5, solids }), flat = { x: 3.6, y: 1.6, z: 3, u: [1, 0, 0], n: [0, 1, 0], d: [0, 0, -1], half: 6, from: -6, to: 6, gap: 0.27 };
+  const upright = { ...flat, u: [0, 1, 0], n: [1, 0, 0], half: 40 }, none = () => {};
+  const drawn = list => stoneGeometry(list, (i, j, k) => field.now(i, j, k), (i, j, k) => field.was(i, j, k)).dispose();
+  const cut = o => slabs.add(field.sever([...o.n, o.x * o.n[0] + o.y * o.n[1] + o.z * o.n[2]], (x, y, z) => inPlane({ ...o, gap: 0.45 }, x, y, z), true).loose, none), run = () => { for (let i = 0; i < 6; i++) { slabs.ready(); solids.update(0.02); slabs.update(0.02); } };
+  const again = () => { field.time++; slabs.clear(); field.restore(0); };
+  const once = [() => { again(); cut(upright); }, run, () => drawn([...field.all.values()].filter(s => s.gone === null).slice(0, 160)), () => { again(); field.blast({ x: 1, y: 1, z: 4 }, 1.4); },
+    () => { again(); cut(flat); }, run];
+  const parts = [() => field.build('wall', 0, 2), ...once, ...once, ...once, () => { slabs.clear(); field = new Stones(); }, () => field.build('hut', 0, 0), ...once, () => { slabs.clear(); solids.clear(); }];
+  return () => { parts.shift()?.(); return parts.length > 0; };
 }
 
 export class StoneWorks {
   constructor(combat, { view = p => new StonesView(p), debris = p => new Debris(p, RUBBLE), random = Math.random } = {}) {
     this.combat = combat; this.field = new Stones(); this.random = random;
     this.view = view(combat.root); this.debris = debris(combat.root);
-    this.shown = -1; this.burning = new Map(); this.burnAt = 0; this.heard = -9;
+    this.solids = combat.solids || new Solids({ floorAt: (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5) }); this.own = !combat.solids; this.stood = -1; this.firm = new Map(); this.lying = new Map(); this.lain = false;
+    this.shown = -1; this.burning = new Map(); this.burnAt = 0; this.heard = -9; this.dusted = 0; this.unshaded = false; this.shadeAt = 0; this.next = [];
+    this.slabs = new Slabs({ random, solids: this.solids,
+      crumbled: (stones, slab) => this.crumble(stones, slab), struck: hit => this.next.push(hit),
+      shown: slab => this.view.slab?.(slab, this.field), gone: (slab, broken) => this.view.drop?.(slab, broken) });
   }
   get time() { return this.field.time; }
   // ---- what the rest of the game asks (tiles; heights in tiles, as G.solidTopAt) ---------------------------
-  shut(x, y) { return this.field.shut(x, y); }
+  // (a great piece that lies still there shuts a tile as a wall would)
+  shut(x, y) { return this.field.shut(x, y) || this.lying.has(x + y * 512); }
   has(x, y) { return this.field.has(x, y); }
-  topAt(x, y) { return this.field.top(x, y) / T; }
+  topAt(x, y) { return Math.max(this.field.top(x, y), this.lying.get(x + y * 512) ?? -Infinity) / T; }
   stops(p) { return !!this.field.at(p.x, p.y, p.z); }
+  // what a loose piece at a height of y m comes to lie on there, or knocks against: the stones themselves, not their tile
+  topUnder(x, z, y) {
+    if (this.has(Math.floor(x / T), Math.floor(z / T))) return this.field.under(x, z, y);
+    return G.solidTopAt(Math.floor(x / T), Math.floor(z / T)) * T;
+  }
+  lieOn(x, z, y) { return Math.max(G.floorAt(x / T - 0.5, z / T - 0.5), this.topUnder(x, z, y)); }
 
   // ---- building -------------------------------------------------------------------------------------------
   build(kind, x, y) {
@@ -93,13 +135,15 @@ export class StoneWorks {
     }
     return true;
   }
-  changed() { clearEdgeCache(); if (G.scenery) G.scenery.shaded = null; }
+  changed() { clearEdgeCache(); this.unshaded = true; }
 
   // ---- blows ----------------------------------------------------------------------------------------------
   // a heavy blow or a shot that ended at a place, going dir: into the first stone there
   hit(at, dir, power = 2, reach = 0.9) {
     const s = this.field.along(at, dir, reach, 0.5);
-    return !!s && this.strike(s, 0.2 + 0.2 * power, dir);
+    if (s) return this.strike(s, 0.2 + 0.2 * power, dir);
+    const l = Math.hypot(dir.x, dir.y || 0, dir.z) || 1;
+    return power >= 2 && this.slabs.blast(new THREE.Vector3(at.x + dir.x / l * reach * 0.5, at.y + (dir.y || 0) / l * reach * 0.5, at.z + dir.z / l * reach * 0.5), 0.3 + 0.12 * power, power * 0.6) > 0;
   }
   // an explosion or spell at a place, r metres wide
   blast(at, r, power = 3) {
@@ -107,50 +151,219 @@ export class StoneWorks {
     return this.strike({ x: at.x, y, z: at.z }, Math.min(r * 0.8, 0.4 + 0.42 * power), null);
   }
   strike(at, r, dir) {
-    const res = this.field.blast(at, r);
-    if (!res.out.length) return false;
+    const res = this.field.blast(at, r), hit = this.slabs.blast(new THREE.Vector3(at.x, at.y, at.z), r + 0.2, 1 + r);
+    if (!res.out.length) return hit > 0;
     this.scatter(res, at, dir);
     return true;
   }
-  // the great cut (big spells): what is over it slides off to the low side
-  slice(near, height, at, slide) {
-    const res = this.field.slice(near, height);
+  // the ground under them is gone, r m round a place (a great crater): whatever stood there goes down into it whole
+  sink(at, r) {
+    const res = this.field.sink(at.x, at.z, r);
     if (!res.out.length && !res.fell.length) return 0;
-    this.scatter(res, at, null, slide);
+    this.scatter(res, at);
     return res.out.length + res.fell.length;
   }
+  // right through, along a line of places (r m wide): a light, a bolt that runs down it. dir: where the stones go
+  bore(line, r, dir = null) {
+    const res = this.field.bore(line, r);
+    if (!res.out.length) return 0;
+    const mid = line[line.length >> 1];
+    this.scatter(res, { ...mid }, dir);
+    return res.out.length;
+  }
+  // the highest stone within r m of a place: { x, y (its top), z }, or null
+  peak(x, z, r) {
+    let best = null;
+    const n = Math.ceil(r / T), cx = Math.floor(x / T), cy = Math.floor(z / T);
+    for (let j = cy - n; j <= cy + n; j++) for (let i = cx - n; i <= cx + n; i++) for (const s of this.field.cells.get(i + j * 512)?.stones || []) {
+      if (s.gone !== null) continue;
+      const p = { x: (s.i + 0.5) * STONE, y: s.floor + (s.k + 1) * STONE, z: (s.j + 0.5) * STONE }, d = Math.hypot(p.x - x, p.z - z);
+      if (d <= r && (!best || p.y - d * 0.3 > best.y - best.d * 0.3)) best = { ...p, d };
+    }
+    return best;
+  }
+  // struck by lightning from the top: a jagged seam down to the ground
+  split(top, r = 0.42) {
+    const floor = this.floor(top), line = [];
+    let x = top.x, z = top.z;
+    for (let y = top.y; y > floor; y -= 0.4) { line.push({ x, y, z }); x += (this.random() - 0.5) * 0.62; z += (this.random() - 0.5) * 0.62; }
+    return this.bore(line, r);
+  }
+  floor(p) { return G.floorAt(p.x / T - 0.5, p.z / T - 0.5); }
+  // stones torn off by a wind round a place, whole, into it
+  pluck(at, r, n, { swirl = 6, up = 5, inward = 2 } = {}) {
+    const list = this.field.open(at.x, at.z, r, n, this.random);
+    if (!list.length) return 0;
+    const { out, fell } = this.field.take(list), p = new THREE.Vector3(), v = new THREE.Vector3();
+    for (const s of out) {
+      p.set((s.i + 0.5) * STONE, s.floor + (s.k + 0.5) * STONE, (s.j + 0.5) * STONE);
+      const dx = at.x - p.x, dz = at.z - p.z, d = Math.hypot(dx, dz) || 1;
+      v.set(dx / d * inward - dz / d * swirl, up * (0.6 + 0.6 * this.random()), dz / d * inward + dx / d * swirl);
+      this.shatter(s, p, v, 2, 1.2);
+    }
+    if (fell.length) this.scatter({ out: [], fell }, at); else this.changed();
+    if (this.random() < 0.3) this.dust(p, out[0].mat, 1, 0.7);
+    return out.length;
+  }
+  // how far along its way the first stone is that a blade meets (m), or null
+  reach(o) {
+    let near = null;
+    for (const s of this.field.all.values()) if (s.gone === null) {
+      const x = (s.i + 0.5) * STONE, z = (s.j + 0.5) * STONE;
+      if (inPlane(o, x, s.floor + (s.k + 0.5) * STONE, z)) near = Math.min(near ?? Infinity, (x - o.x) * o.d[0] + (z - o.z) * o.d[2]);
+    }
+    return near;
+  }
+  // a blade goes through (o: great-forms.js planes): the stones part along its very line, and what hangs on nothing any more slides
+  // off or falls. great: what it split down to the ground comes apart too. Returns how many stones it went through or loosened
+  cleave(o, great = false) {
+    const plane = [...o.n, o.x * o.n[0] + o.y * o.n[1] + o.z * o.n[2]], reach = { ...o, gap: 0.45 }, { cut, loose } = this.field.sever(plane, (x, y, z) => inPlane(reach, x, y, z), great);
+    if (!cut.length) return 0;
+    const at = this.lean(cut, o), n = new THREE.Vector3(...o.n), p = new THREE.Vector3(), R = () => this.random() - 0.5;
+    at.y = cut.reduce((k, s) => k + s.floor + (s.k + 0.5) * STONE, 0) / cut.length;
+    let bulk = 0;
+    const small = this.slabs.add(loose, slab => {
+      bulk += slab.bulk; slab.slick = SLAB.slick; slab.broke = 0.5;
+      this.send(slab, o, n, great); this.slabs.release(slab, o.d, this.aside(slab, o, n));
+    });
+    for (const s of small) this.shatter(s, this.middle(s, p), new THREE.Vector3(o.d[0] + R(), 0.6 * this.random(), o.d[2] + R()), 2, 0.8);
+    // (chips and dust all along the wound)
+    const most = great ? 70 : 26, every = Math.max(1, Math.floor(cut.length / most)), v = new THREE.Vector3();
+    for (let i = 0; i < cut.length; i += every) {
+      const s = cut[i], off = plane[0] * (s.i + 0.5) * STONE + plane[1] * (s.floor + (s.k + 0.5) * STONE) + plane[2] * (s.j + 0.5) * STONE - plane[3];
+      this.middle(s, p).addScaledVector(n, -off); p.x += R() * STONE; p.z += R() * STONE;
+      v.set(o.d[0] * 2 * this.random() + R() * 3 + n.x * R() * 2, 0.8 + 2.4 * this.random(), o.d[2] * 2 * this.random() + R() * 3 + n.z * R() * 2);
+      this.debris.throwBlock(p, v, 0.05 + 0.15 * this.random() ** 2, pieceTone(s, i), 7, PIECE[s.mat]);
+      if (i % (every * 9) === 0) this.dust(p, s.mat, 1, 0.7);
+    }
+    this.disturb(at); this.rumble('Earth3', Math.min(100, 50 + cut.length / 4 + bulk / 4), at); this.changed();
+    return cut.length + loose.reduce((k, q) => k + q.stones.length, 0);
+  }
+  middle(s, out = new THREE.Vector3()) { return out.set((s.i + 0.5) * STONE, s.floor + (s.k + 0.5) * STONE, (s.j + 0.5) * STONE); }
+  // the way from the cut to a half of something split from the top down. Null: it slants, and it has no foot on the ground
+  aside(slab, o, n) { const foot = slab.stones.some(s => s.k === 0), l = Math.hypot(n.x, n.z), side = slab.home.clone().sub(new THREE.Vector3(o.x, o.y, o.z)).dot(n) > 0 ? 1 : -1; return Math.abs(n.y) > (foot ? 0.93 : 0.35) ? null : [n.x / l * side, n.z / l * side]; }
+  // which way what was cut off goes at first: down the slope of a slanting cut by itself; on a level one the blade takes it along; and
+  // of what was split from the top down the loose half goes over, away from the other
+  send(slab, o, n, great) {
+    const up = Math.abs(n.y), side = slab.home.clone().sub(new THREE.Vector3(o.x, o.y, o.z)).dot(n) > 0 ? 1 : -1, { half } = this.slabs.box(slab), k = Math.min(1.4, 2.2 / Math.max(1, slab.bulk ** 0.25)) * (great ? 1 : 0.6);
+    if (up > 0.35 && !this.aside(slab, o, n)) {
+      // (as far as takes about half of it over the edge)
+      const flat = Math.hypot(n.x, n.z), down = flat > 0.04 ? [n.x / flat, n.z / flat] : [o.d[0], o.d[2]], wide = Math.abs(down[0]) * half[0] + Math.abs(down[1]) * half[2];
+      const v = great ? Math.min(4.2, Math.sqrt(2 * 1 * wide * 1.15)) * Math.max(0.35, 1 - 1.6 * flat) : k, s = n.y > 0 ? side : -side;
+      if (s < 0) return;                                          // (it hung under the cut: it drops)
+      const a = Math.sign(n.y) || 1;
+      slab.v.set(down[0] * v * (flat > 0.04 ? a : 1), 0, down[1] * v * (flat > 0.04 ? a : 1));
+      return;
+    }
+    this.slabs.over(slab, ...this.aside(slab, o, n));
+  }
+  // all that lies there may have lost what it lay on
+  disturb(at) { this.debris.wake?.(at.x, at.z, 3); this.slabs.wake(at.x, at.z, 6); this.combat.breakables?.chunks?.wake(at.x, at.z, 6); this.combat.breakables?.debris?.wake?.(at.x, at.z, 3); }
+  // ... and through what has come off already, in the air or on the ground. Returns how many pieces it parted
+  part(o) {
+    let n = 0;
+    for (const slab of [...this.slabs.all]) {
+      // (unmade: this very blade has only just cut it loose)
+      if (slab.unmade || slab.age < 0.08 && slab.part || slab.cutAt !== undefined && this.time - slab.cutAt < 0.3 && Math.abs(slab.cutWay.x * o.n[0] + slab.cutWay.y * o.n[1] + slab.cutWay.z * o.n[2]) > 0.98) continue;
+      const m = parting(o, this.slabs.box(slab)), p = new THREE.Vector3(), v = new THREE.Vector3(), before = new Set(this.slabs.all), R = () => this.random() - 0.5;
+      if (!m || !this.slabs.part(slab, m.p, m.n)) continue;
+      for (const s of this.slabs.all) if (!before.has(s)) { s.cutAt = this.time; s.cutWay = m.n; if (!s.due?.away) this.slabs.release(s, o.d); }
+      // (chips along the wound)
+      let chips = 0;
+      for (const s of slab.stones) { if (chips > 12) break; slab.where(s, p); if (Math.abs(p.clone().sub(m.p).dot(m.n)) < STONE * 0.6 && this.random() < 0.5) { chips++; this.debris.throwBlock(p.addScaledVector(m.n, R() * 0.2), v.set(R() * 3, 1 + 2 * this.random(), R() * 3), 0.08 + 0.14 * this.random(), pieceTone(s, 2), 7, PIECE[s.mat]); } }
+      this.dust(m.p, slab.stones[0].mat, 1 + slab.stones.length / 30, 0.6); this.rumble('Earth3', Math.min(80, 45 + slab.stones.length / 3), m.p); n++;
+    }
+    return n;
+  }
   // whole again round a place: nobody is walled in by it
-  regrow(x, z, r) { if (this.field.regrow(x, z, r)) this.unwall(); }
-  scatter({ out, fell }, at, dir = null, slide = null) {
+  regrow(x, z, r) {
+    for (const s of [...this.slabs.all]) if (Math.hypot(s.p.x - x, s.p.z - z) < r + 2) this.slabs.drop(s);
+    // (never over a hole in the ground)
+    if (this.field.regrow(x, z, r, c => { const h = G.breach?.floorAt?.(c.x, c.y) ?? null; return h === null || h > c.floor - 0.3; })) this.unwall();
+  }
+  scatter({ out, fell }, at, dir = null) {
     const p = new THREE.Vector3(), v = new THREE.Vector3(), R = () => this.random() - 0.5;
     const l = dir ? Math.hypot(dir.x, dir.z) || 1 : 1;
     out.forEach((s, n) => {
       p.set((s.i + 0.5) * STONE, s.floor + (s.k + 0.5) * STONE, (s.j + 0.5) * STONE);
       const dx = p.x - at.x, dz = p.z - at.z, d = Math.hypot(dx, dz) || 1;
       // (struck, they mostly fly on with the blow; blown up, away from it on every side)
-      const out3 = dir && this.random() < 0.6 ? [dir.x / l, dir.z / l] : [dx / d, dz / d], k = 2 + 3.5 * this.random();
-      v.set(out3[0] * k + R(), 1.5 + 3.5 * this.random(), out3[1] * k + R());
-      for (let i = 0; i < (n < 40 ? 2 : 1); i++) this.debris.throwBlock(p, v, STONE * (0.35 + 0.45 * this.random()), toneOf(s));
+      const out3 = dir && this.random() < 0.6 ? [dir.x / l, dir.z / l] : [dx / d, dz / d], k = 1.5 + 3.5 * this.random();
+      v.set(out3[0] * k + R(), 1 + 3 * this.random(), out3[1] * k + R());
+      this.shatter(s, p, v, out.length < 60 ? 6 : out.length < 220 ? 4 : 2, 1.6);
     });
-    for (const s of fell) {
+    // what nothing holds up comes off in one piece, and leans to where it lost its hold
+    const lean = this.lean(out, at);
+    const loose = this.slabs.add(pieces(fell), slab => {
+      const dx = lean.x - slab.p.x, dz = lean.z - slab.p.z, d = Math.hypot(dx, dz) || 1, k = 0.3 + 0.25 * this.random();
+      slab.w.set(dz / d * k, R() * 0.2, -dx / d * k); slab.v.set(dx / d * 0.3, 0, dz / d * 0.3);
+    });
+    for (const s of loose) {
       p.set((s.i + 0.5) * STONE, s.floor + (s.k + 0.5) * STONE, (s.j + 0.5) * STONE);
-      v.set(R() * 1.6, -0.5 * this.random(), R() * 1.6);
-      if (slide) v.set(slide.x + R() * 0.8, slide.y + R() * 0.3, slide.z + R() * 0.8);
-      this.debris.throwBlock(p, v, STONE * (0.6 + 0.35 * this.random()), toneOf(s), 3);
+      v.set(R() * 1.2, -0.5 * this.random(), R() * 1.2);
+      this.shatter(s, p, v, 2, 0.6);
     }
-    this.debris.wake?.(at.x, at.z, 3);
-    const spot = new THREE.Vector3(at.x, at.y, at.z), big = out.length + fell.length;
-    for (let i = 0; i < Math.min(7, 1 + big / 12); i++) {
-      this.combat.spawnGlow?.(p.set(at.x + R() * 2, at.y + R(), at.z + R() * 2), { color: 0x9a9184, size: 0.8 + Math.min(1.2, big / 90), life: 1.1, grow: 2.2, normal: true, grav: -0.3, opacity: 0.35, vel: new THREE.Vector3(R() * 2, 0.5, R() * 2) });
-    }
-    if (this.field.time - this.heard > 0.12) {
-      this.heard = this.field.time;
-      G.audio?.playSe(G.seAt(fell.length > 60 ? 'Collapse1' : 'Earth3', Math.min(100, 55 + big / 3), fell.length > 60 ? 80 : 95), spot);
-    }
+    this.disturb(at);
+    this.dust(at, out[0]?.mat ?? fell[0]?.mat ?? 0, 2 + out.length / 9, 0.6 + Math.min(1, out.length / 60));
+    this.rumble('Earth3', Math.min(100, 55 + out.length / 2), at);
     this.changed();
+  }
+  lean(out, at) {
+    if (!out.length) return at;
+    return { x: out.reduce((n, s) => n + (s.i + 0.5) * STONE, 0) / out.length, z: out.reduce((n, s) => n + (s.j + 0.5) * STONE, 0) / out.length };
+  }
+  // one stone in n pieces or so: one or two that are large, and what splinters off them
+  shatter(s, at, v, n, spread) {
+    const p = new THREE.Vector3(), u = new THREE.Vector3(), R = () => this.random() - 0.5, whole = s.parts ? Math.max(0.3, Math.cbrt(bulkOf(s) / STONE ** 3)) : 1;
+    for (let i = 0; i < n; i++) {
+      const size = whole * STONE * (i === 0 ? 0.62 + 0.36 * this.random() : i === 1 ? 0.4 + 0.25 * this.random() : 0.1 + 0.24 * this.random() ** 2);
+      p.set(at.x + R() * STONE * 0.8, at.y + R() * STONE * 0.8, at.z + R() * STONE * 0.8);
+      const k = i < 2 ? 1 : 1.5;                      // (what is small flies further)
+      u.set(v.x * k + R() * spread, v.y * k + R() * spread, v.z * k + R() * spread);
+      this.debris.throwBlock(p, u, size, pieceTone(s, i), 7, PIECE[s.mat]);
+    }
+  }
+  // pieces out of something that falls: they go on as it went, and burst apart a little
+  crumble(stones, slab) {
+    const p = new THREE.Vector3(), v = new THREE.Vector3(), n = stones.length > 80 ? 1 : stones.length > 24 ? 2 : 3;
+    for (const s of stones) {
+      slab.where(s, p); slab.speedAt(p, v).multiplyScalar(0.55);
+      p.y = Math.max(p.y, this.lieOn(p.x, p.z, p.y) + 0.1);
+      this.shatter(s, p, v, n, 1.8);
+    }
+    this.dust(stones.length ? slab.where(stones[Math.floor(stones.length / 2)], p) : slab.p, stones[0]?.mat ?? 0, 1 + stones.length / 10, 0.7);
+  }
+  // a piece of a wall came down on something: what stands there may give as well
+  impact({ slab, at, speed }) {
+    const big = slab.stones.length;
+    this.rumble(big > 50 ? 'Collapse1' : 'Earth3', Math.min(100, 35 + speed * 5 + big / 6), at);
+    this.dust(at, slab.stones[0].mat, 2 + big / 30, 0.8 + Math.min(1.2, big / 120));
+    G.scenery?.gust?.(new THREE.Vector3(at.x, at.y, at.z), 2 + Math.min(5, big / 40));
+    if (big < HEAVY || slab.struck >= FELLS || speed < 6) return;
+    // (what stands beyond the spot, seen from the middle of what struck it)
+    const way = new THREE.Vector3(at.x, at.y, at.z).sub(slab.p).normalize(), hit = this.field.along(at, way, 0.5, 0.1);
+    if (!hit) return;
+    slab.struck++;
+    const res = this.field.blast(hit, 0.3 + 0.06 * Math.min(12, speed));
+    if (res.out.length) this.scatter(res, at);
+  }
+  dust(at, mat, n, size) {
+    const R = () => this.random() - 0.5, p = new THREE.Vector3();
+    for (let i = 0; i < Math.min(9, n) && this.dusted < 26; i++, this.dusted++) {
+      const s = this.combat.spawnGlow?.(p.set(at.x + R() * 1.6 * size, at.y + R() * size, at.z + R() * 1.6 * size), { color: DUST[mat], size: size * (1.3 + 1.3 * this.random()), life: 1.5 + 2 * this.random(), grow: 2.3, normal: true,
+        grav: -0.05, opacity: 0.52, vel: new THREE.Vector3(R() * 2.4, 0.25 + 0.5 * this.random(), R() * 2.4) });
+      if (s?.material) s.material.rotation = this.random() * 6.28;
+    }
+  }
+  rumble(name, volume, at) {
+    if (this.field.time - this.heard < 0.12) return;
+    this.heard = this.field.time;
+    G.audio?.playSe(G.seAt(name, volume, 78 + 24 * this.random()), new THREE.Vector3(at.x, at.y, at.z));
   }
   // since a moment (`time` then) nothing happened (the sandbox made whole). Nobody is walled in by it
   restore(since) {
+    this.slabs.clear();
+    this.lay(true);
     if (this.field.restore(since)) this.unwall();
   }
   unwall() {
@@ -181,14 +394,54 @@ export class StoneWorks {
       if (fell.length) this.scatter({ out: [], fell }, at); else this.changed();
     }
   }
+  // the bodies of what stands, by the same parts as its drawing: only what changed is made anew
+  stand() {
+    if (this.stood === this.field.revision || !this.solids.on) return;
+    this.stood = this.field.revision;
+    const left = new Set(this.firm.keys());
+    for (const [q, list] of this.field.chunks) {
+      let sum = 0;
+      const now = [];
+      for (const s of list) if (s.gone === null) { now.push(s); sum = (Math.imul(sum, 31) + s.i * 7 + s.j * 1031 + s.k * 65537 + (s.parts ? Math.round(s.parts.reduce((n, p) => n + p.reduce((k, o) => k + o[3] * 977 + o[0] * 311, 5), 17)) : 0)) | 0; }
+      left.delete(q);
+      if (this.firm.get(q) === sum) continue;
+      this.firm.set(q, sum); this.solids.stand(`stones${q}`, shapes(now));
+    }
+    for (const q of left) { this.firm.delete(q); this.solids.stand(`stones${q}`, []); }
+  }
+  // the tiles that great pieces which lie still take up, at the height of a body. None where somebody stands
+  lay(none = false) {
+    const had = this.lying.size, now = new Map(), many = new Map(), p = new THREE.Vector3();
+    if (!none) for (const slab of this.slabs.all) if (slab.asleep && slab.bulk > 1.6) for (const s of slab.stones) {
+      slab.where(s, p);
+      const x = Math.floor(p.x / T), y = Math.floor(p.z / T), k = x + y * 512, up = p.y - G.floorAt(x, y);
+      if (up < 0.4 || up > 2.1) { if (up > 0 && many.has(k)) now.set(k, Math.max(now.get(k), p.y + STONE / 2)); continue; }
+      many.set(k, (many.get(k) || 0) + 1); now.set(k, Math.max(now.get(k) ?? -Infinity, p.y + STONE / 2));
+    }
+    for (const [k, n] of many) if (n < 7) now.delete(k);
+    if (now.size) for (const b of [G.map.playerChar, ...(this.combat.enemies || []).filter(e => e.alive)]) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (Math.hypot(b.fx - Math.round(b.fx) - i, b.fy - Math.round(b.fy) - j) < 1.1) now.delete(Math.round(b.fx) + i + (Math.round(b.fy) + j) * 512);
+    this.lying = now;
+    if (had || now.size) clearEdgeCache();
+  }
   update(dt, paused) {
     if (!paused) {
       this.field.time += dt;
-      this.debris.update(Math.min(dt, 0.05), (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5), (x, z) => G.solidTopAt(Math.round(x / T - 0.5), Math.round(z / T - 0.5)) * T);
+      this.debris.update(Math.min(dt, 0.05), (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5), (x, z, y) => this.topUnder(x, z, y));
+      this.stand(); this.slabs.ready(); if (this.own) this.solids.update(Math.min(dt, 0.05));
+      this.slabs.update(Math.min(dt, 0.05)); if (this.slabs.all.length && G.player?.headWorld) this.slabs.spare(G.player.headWorld(new THREE.Vector3()));
+      this.dusted = Math.max(0, this.dusted - 30 * dt);
+      for (const hit of this.next.splice(0)) this.impact(hit);
+      for (const s of this.slabs.all) if (!s.asleep && s.mesh) this.view.place(s);
+      // (the sun's shadows are kept from frame to frame: drawn anew while stones move, and once when all lies still)
+      const lively = this.slabs.moving;
+      if (lively) this.unshaded = true;
+      if (lively !== this.lain) { this.lain = lively; this.lay(lively); }
+      if (this.unshaded && G.scenery && (this.time >= this.shadeAt || this.time < this.shadeAt - 1)) { G.scenery.shaded = null; this.shadeAt = this.time + SHADE; this.unshaded = lively; }
       if (this.time >= this.burnAt) { this.burnAt = this.time + BURN_STEP; this.burn(); }
     }
-    if (this.shown !== this.field.revision) { this.shown = this.field.revision; this.view.show(this.field); }
+    this.view.go?.();
+    if (this.shown !== this.field.revision && this.view.show(this.field) !== false) { this.shown = this.field.revision; this.field.stale.clear(); }
   }
-  dispose() { this.view.dispose(); this.debris.dispose(); this.burning.clear(); clearEdgeCache(); }
+  dispose() { this.slabs.clear(); this.lying.clear(); for (const q of this.firm.keys()) this.solids.stand(`stones${q}`, []); if (this.own) this.solids.clear(); this.view.dispose(); this.debris.dispose(); this.burning.clear(); clearEdgeCache(); }
 }
 export { PER };

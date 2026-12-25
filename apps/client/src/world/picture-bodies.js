@@ -3,6 +3,8 @@
 // becomes small squares of that skin, front and back. A leafy tree is round as if turned on a lathe, a quarter of
 // it painted by each of its four sides; a crate shows its drawing on all four; a barrel or a post is round too; a bare one's boughs are there a second time, crosswise about its one round trunk.
 import { HALF } from './shape-list.js';
+import { readTree } from './trees.js';
+import { readProp } from './props.js';
 import { cellsOf, deepest, flatAt, formOf, rimOf, swell } from './solidify.js';
 
 const SEEN = 127;                                            // alpha over this is drawn: as the map's material cuts it (alphaTest .5)
@@ -34,7 +36,7 @@ export function solidPictures(src, atlas, trees, out, { T, TS, budget = BUDGET, 
   const shapes = new Map();
   for (const [key, list] of groups) {
     const x0 = Math.min(...list.map(i => i.x)), y1 = Math.max(...list.map(i => i.y)), w = Math.max(...list.map(i => i.x)) + TS - x0, h = y1 - Math.min(...list.map(i => i.y)) + TS;
-    const named = trees.has(`${list[0].c[0]},${list[0].c[2]}`), as = set?.get(`${list[0].c[0]},${list[0].c[2]}`) || null, slim = as === 'slim', id = `${named}/${as}/${w}/${h}/` + list.map(i => `${i.x - x0}:${y1 - i.y}:${i.sx}:${i.sy}`).join();
+    const named = trees.has(`${list[0].c[0]},${list[0].c[2]}`), kin = trees.get?.(`${list[0].c[0]},${list[0].c[2]}`) || null, told = kin ? null : set?.get(`${list[0].c[0]},${list[0].c[2]}`) || null, made = told?.startsWith('model:') ? told.slice(6) : null, as = made ? null : told, slim = as === 'slim', id = `${named}/${told}/${w}/${h}/` + list.map(i => `${i.x - x0}:${y1 - i.y}:${i.sx}:${i.sy}`).join();
     if (!shapes.has(id)) {
       const px = new Uint8ClampedArray(w * h * 4);
       for (const i of list) {
@@ -50,15 +52,19 @@ export function solidPictures(src, atlas, trees, out, { T, TS, budget = BUDGET, 
       const skin = HALF[as] ? { at: () => HALF[as], lean: PANEL.lean } : box ? { at: () => box.half, lean: PANEL.lean } : slim && full > 0.5 || full > 0.92 ? PANEL : tree && leafy ? lathe(p, trunk.mid)
         : form?.kind === 'round' ? pressed(turnedOn(Float32Array.from({ length: h }, (_, y) => form.radius[y] || 0), new Float32Array(h).fill((form.x0 + form.x1) / 2)), deepest(form) / ((form.x1 - form.x0) / 2))
           : swell(p, slim ? { cells, round: 0.8, most: 0.25 } : tree ? { cells, round: 0.75, most: 0.4 } : { cells, round: 1.15, most: 0.6 });
-      shapes.set(id, { ...p, tree, leafy, trunk, light: tree && leafy ? evenLight(p) : null, uses: 0, area: list.length, skin, box });
+      // (one that can be told for a tree is grown as one - trees.js; a wood drawn in one piece is not)
+      const thing = made && out.trees && list.length === 1 ? readProp(p, made, T / TS) : null;
+      const grown = thing || (out.trees && kin ? readTree(p, trunk.mid, leafy, T / TS, kin) : out.trees && !as && w <= 5 * TS && h <= 9 * TS && (tree || greenOf(p) > 0.7 && w <= 2 * TS && h <= 2 * TS && full > 0.45) ? readTree(p, trunk.mid, leafy, T / TS) : null);
+      shapes.set(id, { ...p, tree, leafy, trunk, grown, id, light: tree && leafy ? evenLight(p) : null, uses: 0, area: list.length, skin, box });
     }
     const shape = shapes.get(id);
     shape.uses++;
+    if (shape.grown) out.trees.push({ x: list[0].c[0], y: list[0].c[1] + Math.min(...list.map(i => i.y0)) + (shape.grown.foot || 0), z: list[0].c[2], id: shape.id, look: shape.grown });
     for (const i of list) { i.shape = shape; i.ox = i.x - x0; i.oy = y1 - i.y; i.x0 = x0; }
   }
   // the finest squares the map can bear: what takes the most of them gets coarser ones first (a tree there two hundred times),
   // a barrel keeps its roundness
-  const cost = s => s.uses * s.area * (TS / s.size) ** 2 * (s.tree ? 3 : 2) * 0.6;
+  const cost = s => (s.grown ? 0 : 1) * s.uses * s.area * (TS / s.size) ** 2 * (s.tree ? 3 : 2) * 0.6;
   const list = [...shapes.values()];
   for (const s of list) s.size = SIZES[0];
   for (let sum = list.reduce((n, s) => n + cost(s), 0); sum > budget;) {
@@ -68,7 +74,7 @@ export function solidPictures(src, atlas, trees, out, { T, TS, budget = BUDGET, 
   }
   const masks = new Map();
   // the rim of each, a list for each of its tiles
-  for (const s of shapes.values()) if (s.skin && !s.box && !(s.tree && s.leafy)) {
+  for (const s of shapes.values()) if (s.skin && !s.grown && !s.box && !(s.tree && s.leafy)) {
     s.rim = new Map();
     const { size } = s;
     rimOf(s, size > 4 || s.tree ? 2 : 1, (x0, y0, x1, y1, nx, ny, u, v) => {
@@ -114,6 +120,7 @@ export function solidPictures(src, atlas, trees, out, { T, TS, budget = BUDGET, 
   };
   for (const i of all) {
     starts.push(out.n / 4);
+    if (i.shape.grown) continue;
     const { shape, c } = i, { size } = shape, n = TS / size, mk = `${i.sx},${i.sy},${size}`;
     let mask = masks.get(mk);
     if (!mask) {

@@ -185,6 +185,9 @@ export function adorn(look, obj, style, { scale = 1, tint = null, held = false }
   return look;
 }
 
+// one that is never seen, for its shader (great-spells.js prepare)
+export const artSample = () => lights({ a: new THREE.Color(1, 1, 1), b: new THREE.Color(1, 1, 1), arms: 5, turn: 1, seed: 1, motif: MOTIFS[0] }, 0, { count: 1, size: 0.1, reach: 1, bright: 1 });
+
 export class SpellArt {
   constructor(root) { this.root = root; this.live = []; }
   add(obj, life, step) { if (this.live.length >= 20) this.end(this.live.shift()); this.root.add(obj); this.live.push({ obj, life, step, t: 0 }); step(0, 0); }

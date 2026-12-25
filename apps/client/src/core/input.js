@@ -28,6 +28,7 @@ export class Input {
     this.dom = dom;
     this.keys = new Set();
     this.keysPrev = new Set();
+    this.tapped = new Set();                        // pressed since the last frame, even if let go again before it
     this.rmCancelFrame = null;                      // native Escape unlock, for the next original event logic tick
     this.mouse = { dx: 0, dy: 0, buttons: 0, prevButtons: 0, wheel: 0 };
     this.mousePresses = 0;                         // clicks completed between rendered frames still count once
@@ -65,7 +66,7 @@ export class Input {
 
     addEventListener('keydown', e => {
       if (e.repeat || e.target instanceof HTMLInputElement) return;     // (typing a name: ui.js keyboard)
-      this.keys.add(e.code);
+      this.keys.add(e.code); this.tapped.add(e.code);
       if (e.code === 'Escape' && !this.pointerBusy() && !this.pointerLocked) this.stopDesktopLook();
       else if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) &&
         this.desktopLookWanted && !this.pointerUiPaused && !this.pointerLocked && !this.pointerBusy()) this.lockPointer();
@@ -75,7 +76,7 @@ export class Input {
     addEventListener('blur', () => {
       this.pageFocused = false;
       this.stopDesktopLook();
-      this.keys.clear(); this.keysPrev.clear();
+      this.keys.clear(); this.keysPrev.clear(); this.tapped.clear();
       this.rmCancelFrame = null;
       this.releaseMouse();
     });
@@ -225,7 +226,7 @@ export class Input {
     if (vr) this.desktopLookBeforeVr = !!(this.pointerLocked || this.desktopLookWanted || this.softLook || this.pointerUiPaused);
     this.viewVr = vr;
     this.stopDesktopLook();
-    this.keys.clear(); this.keysPrev.clear(); this.releaseMouse();
+    this.keys.clear(); this.keysPrev.clear(); this.tapped?.clear(); this.releaseMouse();
     this.rmCancelFrame = null; this.rmXUntil = 0;
     this.btn = { left: [], right: [] }; this.btnPrev = { left: [], right: [] };
     this.axes = { left: [0, 0], right: [0, 0] };
@@ -442,7 +443,7 @@ export class Input {
   }
   // call at end of frame
   endFrame() {
-    this.keysPrev = new Set(this.keys);
+    this.keysPrev = new Set(this.keys); this.tapped?.clear();
     this.mouse.prevButtons = this.mouse.buttons;
     this.mousePresses = 0;
     this.mouse.dx = 0; this.mouse.dy = 0; this.mouse.wheel = 0;
@@ -455,7 +456,7 @@ export class Input {
   }
 
   key(code) { return !G.chat?.typing && this.keys.has(code); }
-  keyPressed(code) { return !G.chat?.typing && this.keys.has(code) && !this.keysPrev.has(code); }
+  keyPressed(code) { return !G.chat?.typing && (!!this.tapped?.has(code) || this.keys.has(code) && !this.keysPrev.has(code)); }
   mouseHeld(b) { return (this.mouse.buttons & (1 << b)) !== 0; }
   mousePressed(b) { return !!(this.mousePresses & (1 << b)) || this.mouseHeld(b) && !(this.mouse.prevButtons & (1 << b)); }
   xrHeld(hand, i) { return !!this.btn[hand][i]; }
@@ -563,6 +564,7 @@ export class Input {
   // quick slots: VR = X (left) held, PC = Q held; PC number keys 1-8 use a slot directly
   quickHeld() { return G.vr ? this.xrHeld('left', 4) : this.key('KeyQ'); }
   mapPressed() { return !G.vr && this.keyPressed('KeyN'); }
+  cheatMenuPressed() { return !G.vr && this.pageFocused !== false && !this.textInputFocused() && this.keyPressed('KeyB'); }
   skillMenuPressed() { return !G.vr && this.pageFocused !== false && !this.textInputFocused() && this.keyPressed('KeyR'); }
   quickPressed() { return G.vr ? this.xrPressed('left', 4) : this.keyPressed('KeyQ'); }
   // emotes (src/emotes.js): VR = B (right) held - the cancel button, nothing outside menus and messages, nor

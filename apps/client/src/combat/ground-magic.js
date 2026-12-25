@@ -12,6 +12,7 @@ import { G, magicOn } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
 import { isWater } from '../world/tiles.js';
 import { isFoliageTile } from '../world/foliage.js';
+import { isTreeCell } from '../world/tree-list.js';
 import { shotStyle } from '../game/skilljudge.js';
 import { GroundField } from '../world/ground-magic.js';
 import { GroundMagicView } from '../world/ground-magic-view.js';
@@ -41,7 +42,7 @@ export function mapGround() {
   let grid = null;
   const look = (x, y) => {
     const ids = [0, 1, 2].map(z => grid.tile(x, y, z)), tag = grid.terrainTag(x, y), names = grid.tileset?.tileset_names;
-    const tree = ids.some(id => isFoliageTile(id, names));
+    const tree = ids.some(id => isFoliageTile(id, names) || isTreeCell(id, names));
     const pond = isWater(ids[0]) && ids[0] < 2048 + 48 && ![5, 7].includes(tag) && !grid.isDamage(x, y) && !ids[1] && !ids[2];
     const water = tag === 4 || pond;
     const grass = !water && (tag === 2 || tree);

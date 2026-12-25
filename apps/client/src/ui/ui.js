@@ -15,6 +15,7 @@ import { cleanName, typedName, NAME_LEN } from '../network/coopnet.js';
 import * as J from '../game/skilljudge.js';
 import { WALL_VOLUMES, wallSample } from '../combat/bladefx.js';
 import { MacroMenuPart } from './macro-menu.js';
+import { CheatMenuPart } from './cheat-menu.js';
 import { SandboxMenuPart } from './sandbox-menu.js';
 import { battlerEffects, effectsKey, fitLabel } from './battler-status.js';
 import { NavigationMap } from './navigation-map.js';
@@ -2485,7 +2486,7 @@ export class UI {
   }
   reopenMain(id) {
     if (['turn', 'speed', 'diff', 'options', 'spectator'].includes(id)) { this.showSettingsMenu(id); return; }
-    if (['map', 'load', 'coop', 'macros', 'sandbox', 'adjust', 'settings'].includes(id)) { this.showToolsMenu(id); return; }
+    if (['map', 'load', 'coop', 'macros', 'sandbox', 'cheats', 'adjust', 'settings'].includes(id)) { this.showToolsMenu(id); return; }
     const order = ['items', 'skills', 'equip', 'status', 'oath', 'save', 'title', 'tools'];
     this.menuIndex = id === 'tools' ? this.mainReturnIndex || 0 : Math.max(0, order.indexOf(id)); this.showMainMenu();
   }
@@ -2504,7 +2505,7 @@ export class UI {
     this.menuGroup(tr('모드 도구'), [
       { text: tr('지도'), id: 'map', right: G.vr ? '' : 'N' },
       { text: tr('불러오기'), id: 'load' }, { text: tr('협력'), id: 'coop' },
-      { text: tr('매크로'), id: 'macros' }, { text: tr('샌드박스'), id: 'sandbox' }, { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
+      { text: tr('매크로'), id: 'macros' }, { text: tr('샌드박스'), id: 'sandbox' }, { text: tr('치트 마법'), id: 'cheats', right: G.vr ? '' : 'B' }, { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
     ], selected, 'tools');
   }
   showSettingsMenu(selected = 'options') {
@@ -2536,6 +2537,7 @@ export class UI {
       case 'map': this.showMap(); break;
       case 'macros': this.showMacros(); break;
       case 'sandbox': this.showSandbox(); break;
+      case 'cheats': this.showCheats(); break;
       case 'adjust': this.adjTarget = 'weapon'; this.showAdjust(); break;
       case 'save': this.list.close(); G.openSaveMenu?.(); break;
       case 'load': this.list.close(); G.openLoadMenu?.(); break;
@@ -2723,7 +2725,7 @@ export class UI {
     this.list.open(`${stripEscapes(s.name)}${cost ? `  (MP ${cost})` : hpCost ? `  (HP ${hpCost})` : ''}`, [
       { text: tr('사용'), id: 'use', enabled: !!status?.ok,
         desc: !status?.ok ? status?.reason || tr('사용할 수 없습니다') : aimed
-          ? tr('가까이 보이는 적에게 바로 사용합니다. 대상이 없으면 소모하지 않습니다') : s.description },
+          ? tr('가까이 보이는 적에게 바로 사용합니다. 없으면 보는 곳으로 나갑니다') : s.description },
       { text: slot >= 0 ? tr('퀵슬롯 ({n}번에 등록됨)', { n: slot + 1 }) : tr('퀵슬롯에 등록'), id: 'quick', enabled: s.occasion !== 3,
         desc: tr('퀵슬롯 버튼(VR: X, PC: Q)을 누른 채 손을 옮기고 떼면 사용') },
       { text: tr('취소'), id: 'back' },
@@ -2879,6 +2881,7 @@ export class UI {
       { text: tr('물건이 부서짐'), id: 'breakables', right: s.breakables === true ? tr('켬') : tr('끔'), desc: tr('상자, 항아리, 의자, 탁자 같은 물건이 부서지고 나무는 쓰러지거나 불타 넘어집니다 · 길을 막는 것과 이야기에 쓰이는 것은 그대로 · 지역을 떠나면 되돌아옵니다 (협동 플레이 제외)') },
       { text: tr('기술별 고유 연출'), id: 'spellArt', right: s.spellArt !== false ? tr('켬') : tr('끔'), desc: tr('마법과 기술마다 다른 빛, 궤적, 문양, 폭발 · 보이는 것만 달라지며 원작 애니메이션은 그대로 나옵니다') },
       { text: tr('벽과 땅이 부서짐'), id: 'breakWalls', right: s.breakWalls === true ? tr('켬') : tr('끔'), desc: tr('강한 공격, 마법, 폭발이 벽에서 조각을 떼어 냅니다 · 같은 곳에 거듭하면 이미 걸어서 갈 수 있는 곳으로 구멍이 뚫립니다 · 땅에는 구덩이가 파입니다 (협동 플레이 제외)') },
+      { text: tr('헤엄치기'), id: 'swimming', right: s.swimming !== false ? tr('켬') : tr('끔'), desc: tr('깊은 물에 들어가 헤엄칠 수 있습니다 · 이미 걸어서 갈 수 있는 곳으로만 올라올 수 있습니다 (협동 플레이 제외)') },
       { text: tr('큰 마법'), id: 'greatSpells', right: s.greatSpells === false ? tr('끔') : tr('켬'), desc: tr('게임의 마법이 블랙홀, 폭풍, 불길, 치유의 정원처럼 크게 펼쳐집니다 · 피해, MP, 횟수는 원래 그대로입니다 (협동 플레이 제외)') },
       { text: tr('전투 BGM'), id: 'bgm', right: (s.battleBgm || 'boss') === 'all' ? tr('모든 전투 (원작)') : tr('보스전만'), desc: tr('보스전만: 전용 곡이 있는 전투만 음악이 바뀝니다 · 모든 전투: 일반 전투도 전투곡') },
       { text: tr('피격 붉은 테두리'), id: 'hitFlash', right: s.hitFlash === false ? tr('끔') : tr('켬'), desc: tr('공격에 맞으면 시야 가장자리가 잠깐 붉게 물듭니다') },
@@ -2914,6 +2917,7 @@ export class UI {
         if (it.id === 'breakables') s.breakables = s.breakables !== true;
         if (it.id === 'spellArt') s.spellArt = s.spellArt === false;
         if (it.id === 'breakWalls') s.breakWalls = s.breakWalls !== true;
+        if (it.id === 'swimming') s.swimming = s.swimming === false;
         if (it.id === 'greatSpells') s.greatSpells = s.greatSpells === false;
         if (it.id === 'hitFlash') s.hitFlash = s.hitFlash === false;
         if (it.id === 'hitShake') s.hitShake = s.hitShake === false;
@@ -3456,7 +3460,7 @@ export class UI {
     if (!use || !status) return;
     const effective = status.skill || skill, aimed = effective.scope >= 1 && effective.scope <= 6;
     const desc = !status.ok ? status.reason || tr('사용할 수 없습니다') : aimed
-      ? tr('가까이 보이는 적에게 바로 사용합니다. 대상이 없으면 소모하지 않습니다') : skill.description;
+      ? tr('가까이 보이는 적에게 바로 사용합니다. 없으면 보는 곳으로 나갑니다') : skill.description;
     if (use.enabled !== !!status.ok || use.desc !== desc) {
       use.enabled = !!status.ok; use.desc = desc; this.list.draw();
     }
@@ -3509,7 +3513,7 @@ export class UI {
       }
       this.drawBanner();
     }
-    if (G.input.skillMenuPressed?.() && this.toggleSkillsMenu()) this.consumedConfirm = true;
+    if (G.input.cheatMenuPressed?.() && this.toggleCheats() || G.input.skillMenuPressed?.() && this.toggleSkillsMenu()) this.consumedConfirm = true;
     else if (this.msg) this.updateMessage(dt);
     else if (this.menuOpen || this.sceneOpen) {
       if (this.navigation.open) this.updateMap();
@@ -3597,6 +3601,6 @@ export class UI {
 for (const k of Object.getOwnPropertyNames(MacroMenuPart.prototype)) {
   if (k !== 'constructor') Object.defineProperty(UI.prototype, k, Object.getOwnPropertyDescriptor(MacroMenuPart.prototype, k));
 }
-for (const Part of [SandboxMenuPart]) for (const k of Object.getOwnPropertyNames(Part.prototype)) {
+for (const Part of [SandboxMenuPart, CheatMenuPart]) for (const k of Object.getOwnPropertyNames(Part.prototype)) {
   if (k !== 'constructor') Object.defineProperty(UI.prototype, k, Object.getOwnPropertyDescriptor(Part.prototype, k));
 }

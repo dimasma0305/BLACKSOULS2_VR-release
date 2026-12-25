@@ -82,6 +82,7 @@ internal static class DiscoveryTests
             string[] roundTrip = new JavaScriptSerializer().Deserialize<string[]>(output);
             Check(values.SequenceEqual(roundTrip), "Round-trip Windows command-line quoting");
             AssetCacheTests.Run(root, Check);
+            GraphicsChoiceTests.Run(root, Check);
             Console.WriteLine("Passed " + assertions + " discovery and command-line checks.");
             return 0;
         }

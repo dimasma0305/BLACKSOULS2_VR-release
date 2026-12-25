@@ -14,6 +14,7 @@ const runtimeAssets = {
   'models/hands/left.glb': join(profilesRoot, 'dist/profiles/generic-hand/left.glb'),
   'models/hands/right.glb': join(profilesRoot, 'dist/profiles/generic-hand/right.glb'),
   'licenses/three.LICENSE': join(threeRoot, 'LICENSE'),
+  'licenses/rapier3d.LICENSE': join(dirname(threeRoot), '@dimforge/rapier3d-compat/LICENSE'),
   'licenses/webxr-input-profiles-assets.LICENSE.md': join(profilesRoot, 'LICENSE.md'),
   'licenses/ogv/BUNDLED-DEPENDENCIES.txt': new URL('./licenses/ogv-bundled-dependencies.LICENSE.txt', import.meta.url),
 };

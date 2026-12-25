@@ -569,7 +569,7 @@ class Ally {
       const blow = {};                                   // (one attack for the groggy gauge, however many hits)
       targets.forEach((e, k) => {
         const at = e.worldPos(new THREE.Vector3());
-        if (anim > 0) G.screen.playAnimationOn(new THREE.Vector3(at.x, at.y + e.h * 0.5, at.z), anim, { rate: 3, height: e.h });
+        G.combat.foeAnim(s, new THREE.Vector3(at.x, at.y + e.h * 0.5, at.z), anim, { rate: 3, height: e.h }, { at, r: 1, way: { x: at.x - from.x, z: at.z - from.z }, up: e.h * 0.55 });
         if (it.far) G.combat.spawnTracer(from, new THREE.Vector3(at.x, at.y + e.h * 0.55, at.z), G.combat.skillColor(s));
         for (let r = 0; r < reps; r++) G.combat.later((k + r) * gap, () => G.combat.applyUsableToEnemy(e, s, from, { knock: 0.06, by: a, blow }),
           { battle: e.battle, valid: () => e.alive && !e.hidden && a.hp > 0 && this.members().includes(a) });
@@ -587,7 +587,8 @@ class Ally {
       // (on the player: its sounds, not its drawing in the eyes)
       if (s.animation_id > 0) {
         const at = f.ally ? f.ally.chest(new THREE.Vector3()) : G.player.headWorld(new THREE.Vector3()).add(new THREE.Vector3(0, -0.5, 0));
-        G.screen.playAnimationOn(at, s.animation_id, { world: true, visual: !!f.ally });
+        if (f.ally) G.combat.foeAnim(s, at, s.animation_id, { world: true });
+        else G.screen.playAnimationOn(at, s.animation_id, { world: true, visual: false });
       }
     }
   }

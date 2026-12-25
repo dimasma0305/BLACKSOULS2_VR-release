@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { billboardUniforms, T } from './mapmesh.js';
 
-const MAX = { scorch: 400, wet: 160, ice: 160, charge: 60, flame: 340, shard: 480 };
-const FLAMES = 3, SHARDS = 3;
+const MAX = { scorch: 400, wet: 160, ice: 160, charge: 60, flame: 460, shard: 480 };
+const FLAMES = 4, SHARDS = 3;
 const hash = (x, y, n) => { const v = Math.sin(x * 127.1 + y * 311.7 + n * 74.7) * 43758.5453; return v - Math.floor(v); };
 
 // a round patch with a ragged, soft edge (alpha), and veins of light in it (red)
@@ -77,17 +77,23 @@ function flameMaterial() {
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
       void main() {
-        // (in square pixels and four flat colours, as the game's own art is drawn; its licks move in steps too)
-        vec2 q = (floor(vUv * vec2(18.0, 26.0)) + 0.5) / vec2(18.0, 26.0);
-        float y = q.y, t = floor(time * 14.0) / 14.0 * 1.5 + vSeed * 40.0;
-        float n = vn(vec2(q.x * 4.0 + vSeed * 9.0, y * 3.0 - t)) * 0.65 + vn(vec2(q.x * 9.0, y * 7.0 - t * 1.7)) * 0.35;
-        float x = (q.x - 0.5) * 2.0 + (n - 0.5) * 0.9 * y;
-        float foot = 1.0 - 1.9 * max(0.0, 0.16 - y) / 0.16 * abs(x);
-        float body = ((1.0 - abs(x) * (1.0 + y * 1.6)) * (1.12 - y) + (n - 0.55) * 1.0 * (0.25 + y)) * foot;
-        float a = step(0.2 + 0.5 * (1.0 - vFade), body);
-        if (a < 0.5) discard;
-        vec3 c = body < 0.32 ? vec3(0.40, 0.025, 0.004) : body < 0.5 ? vec3(0.86, 0.13, 0.008) : body < 0.72 ? vec3(1.0, 0.34, 0.02) : vec3(1.0, 0.74, 0.22);
-        gl_FragColor = vec4(c * bright, 0.94);
+        // tongues of fire: the air tears them upward, thinner and faster the higher; each keeps its own time
+        float y = vUv.y, t = time * (1.15 + 0.35 * fract(vSeed * 7.3)) + vSeed * 40.0;
+        vec2 q = vec2((vUv.x - 0.5) * 2.0, y);
+        float sway = (vn(vec2(vSeed * 13.0, y * 1.6 - t * 1.3)) - 0.5) * 1.1 * y + (vn(vec2(vSeed * 31.0, y * 4.5 - t * 2.6)) - 0.5) * 0.45 * y;
+        float x = q.x + sway;
+        float big = vn(vec2(x * 2.1 + vSeed * 9.0, y * 2.0 - t * 1.9)), mid = vn(vec2(x * 4.6 - vSeed * 5.0, y * 4.2 - t * 3.1)), fine = vn(vec2(x * 10.0, y * 8.5 - t * 4.6));
+        float n = big * 0.5 + mid * 0.32 + fine * 0.18;
+        // (wide and low at its foot, drawn to a point; torn off above)
+        float wide = 0.62 * pow(max(0.0, 1.0 - y), 0.75) * smoothstep(-0.12, 0.2, y) + 0.05, body = 1.0 - abs(x) / wide;
+        float heat = body * 0.62 + (n - 0.52) * (1.1 + 1.5 * y) - y * 0.32 + 0.22 - (1.0 - vFade) * 0.9;
+        float a = smoothstep(0.0, 0.24, heat) * smoothstep(0.0, 0.05, y) * smoothstep(1.0, 0.86, y) * smoothstep(1.0, 0.8, abs(q.x));
+        if (a < 0.015) discard;
+        // (as glowing soot looks: deep red where it is thin and cools, orange, and nearly white where it is thick and low)
+        float k = clamp(heat * 1.15 - y * 0.25, 0.0, 1.0);
+        vec3 c = mix(vec3(0.55, 0.045, 0.004), vec3(1.0, 0.27, 0.022), smoothstep(0.02, 0.32, k));
+        c = mix(c, vec3(1.0, 0.62, 0.14), smoothstep(0.26, 0.58, k)); c = mix(c, vec3(1.0, 0.82, 0.40), smoothstep(0.62, 1.0, k) * (1.0 - 0.6 * y));
+        gl_FragColor = vec4(c * bright * (0.9 + 0.5 * k), a * (0.55 + 0.42 * smoothstep(0.0, 0.4, k)));
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
@@ -156,7 +162,7 @@ export class GroundMagicView {
       for (const c of field.cells.values()) {
         // (the ground blackens as it burns)
         if (c.kind === 'fire' && !c.snow) this.lay(L.scorch, c, place, floorAt, 1.45, 0.012);
-        if (c.kind === 'fire') this.scatter(L.flame, c, place, floorAt, FLAMES, (m, r, i) => m.scale(new THREE.Vector3(T * (0.42 + 0.2 * r), T * (0.45 + 0.4 * hash(c.x, c.y, i + 20)), 1)));
+        if (c.kind === 'fire') this.scatter(L.flame, c, place, floorAt, FLAMES, (m, r, i) => m.scale(new THREE.Vector3(T * (0.6 + 0.34 * r), T * (0.5 + 0.55 * hash(c.x, c.y, i + 20)), 1)));
         else this.lay(L[c.kind], c, place, floorAt, c.kind === 'ice' ? 1.35 : 1.5, c.kind === 'ice' ? 0.024 : 0.018);
         if (c.kind === 'ice') this.scatter(L.shard, c, place, floorAt, SHARDS, (m, r) => m.multiply(new THREE.Matrix4().makeRotationY(r * 6)).multiply(new THREE.Matrix4().makeRotationX(0.35 * (r - 0.5))).scale(new THREE.Vector3(0.14 + 0.1 * r, 0.16 + 0.26 * r, 0.14 + 0.1 * r)));
       }

@@ -114,7 +114,7 @@ def collect(root=ROOT):
                              ('vendor/launcher/upstream.json', 'upstream.json'),
                              ('AGENTS.md', 'AGENTS.md')]:
         payload[PREFIX + target] = (root / filename).read_bytes()
-    for license_file in ['app/licenses/three.LICENSE', 'app/licenses/webxr-input-profiles-assets.LICENSE.md']:
+    for license_file in ['app/licenses/three.LICENSE', 'app/licenses/rapier3d.LICENSE', 'app/licenses/webxr-input-profiles-assets.LICENSE.md']:
         if PREFIX + license_file not in payload:
             raise ValueError(f'Missing third-party license: {license_file}')
     # A source checkout alone is not a runnable client; require the actual compiled entry.

@@ -6,6 +6,7 @@ import { analyzeMap, reachableCells } from './mapanalysis.js';
 import { doorPictureHeight } from '../entities/sprites.js';
 import * as H from './maphints.js';
 import { loadMapNames, destinationName } from '../data/data.js';
+import { areaProfile } from './area-profiles.js';
 
 // what the map hints tell buildMapMesh for a map
 export function meshHintOptions(mapId) {
@@ -133,7 +134,7 @@ export async function buildMapView({ map, grid, mapId, events, pageOf, seeds = [
   const mesh = await buildMapMesh(meshGrid, {
     pits: ana.pits, gaps: ana.gaps, isDoorCell: (x, y) => ana.doors.has(x + y * grid.w), falls: ana.falls, lifts: ana.lifts, reach: walk?.reach,
     eventPieces: eventPieces(grid, events, pageOf),
-    solidArt: G.settings.solidArt !== false,
+    solidArt: G.settings.solidArt !== false, sunlit: G.settings.scenery !== false, outdoor: areaProfile(map, { mapId, tileset: grid.tileset }).outdoor,
     doorHeight: (x, y) => doorH.get(x + y * grid.w) || 0, ...meshHintOptions(mapId), ...extra,
   });
   return { mesh, ana, walk };

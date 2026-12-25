@@ -20,6 +20,8 @@ function edgeOpen(x, y, d) {
   const hole = G.breach?.edge(x, y, x2, y2) ?? null;          // (a hole broken through a wall - breach.js)
   if (hole !== null) return hole;
   if ((G.arena?.opens(x2, y2) || G.arena?.opens(x, y)) && m.walkable(x, y) && m.walkable(x2, y2)) return true;
+  const bare = G.cleared?.edge(x, y, x2, y2) ?? null;         // (where something stood that is gone - breakables.js)
+  if (bare !== null) return bare;
   const fake = { isPlayer: false };
   return m.passableFor(fake, x, y, d) && m.passableFor(fake, x2, y2, 10 - d);
 }
@@ -83,7 +85,7 @@ function cellShut(x, y) {
     const fake = { isPlayer: false };
     const set = G.terrain?.setAt(x, y);
     v = set ? !set.walkable(x, y)
-      : m.grid.valid(x, y) && (!!G.arena?.shuts?.(x, y) || !!G.sandbox?.works?.shut(x, y) || (!G.arena?.opens(x, y) && !G.breach?.cell(x, y) && ![2, 4, 6, 8].some(d => m.passableFor(fake, x, y, d))));
+      : m.grid.valid(x, y) && (!!G.arena?.shuts?.(x, y) || !!G.sandbox?.works?.shut(x, y) || (!G.arena?.opens(x, y) && !G.breach?.cell(x, y) && !G.cleared?.cell(x, y) && ![2, 4, 6, 8].some(d => m.passableFor(fake, x, y, d))));
     edgeCache.set(k, v);
   }
   return v;
@@ -92,7 +94,7 @@ function cellShut(x, y) {
 // Grid walk (DDA) between tile-centre coordinates; true if no blocked edge is crossed. leave: a start inside such
 // cells (a flier over a pillar, a boss chasing through a wall) does not shut the line in - it runs out of that block
 // freely, and edges count from the first open cell on
-export function lineOfSight(x0, y0, x1, y1, leave = false) {
+export function lineOfSight(x0, y0, x1, y1, leave = false, over = null) {
   let x = Math.round(x0), y = Math.round(y0);
   const tx = Math.round(x1), ty = Math.round(y1);
   const dx = x1 - x0, dy = y1 - y0;
@@ -106,17 +108,26 @@ export function lineOfSight(x0, y0, x1, y1, leave = false) {
     if (x === tx && y === ty) return true;
     if (tMaxX < tMaxY) {
       if (tMaxX > 1) return true;
-      if (!inside && !edgeOpenCached(stepX > 0 ? x : x - 1, y, 6)) return false;
+      if (!inside && !edgeOpenCached(stepX > 0 ? x : x - 1, y, 6) && !over?.(x, y, x + stepX, y)) return false;
       x += stepX; tMaxX += tDeltaX;
     } else {
       if (tMaxY > 1) return true;
-      if (!inside && !edgeOpenCached(x, stepY > 0 ? y : y - 1, 2)) return false;
+      if (!inside && !edgeOpenCached(x, stepY > 0 ? y : y - 1, 2) && !over?.(x, y, x, y + stepY)) return false;
       y += stepY; tMaxY += tDeltaY;
     }
     inside &&= cellShut(x, y);
   }
   return true;
 }
+
+// ... for what is aimed or cast by the player: a lake is no wall to it, only what stands in it or behind it
+const CELL = 1.5, wetCell = (x, y) => !!G.scenery?.water?.still?.((x + 0.5) * CELL, (y + 0.5) * CELL);
+const overWater = (x, y, x2, y2) => {
+  if (G.arena?.shuts?.(x, y) || G.arena?.shuts?.(x2, y2)) return false;
+  const a = wetCell(x, y), b = wetCell(x2, y2), clear = (cx, cy) => !((G.solidTopAt?.(cx, cy) ?? -Infinity) > (G.floorAt?.(cx, cy) ?? 0) + 0.4);
+  return (a || b) && (a || clear(x, y)) && (b || G.map.validW(x2, y2) && clear(x2, y2));
+};
+export const sightOver = (x0, y0, x1, y1) => lineOfSight(x0, y0, x1, y1, false, overWater);
 
 // BFS next waypoint from (sx,sy) toward (tx,ty) on the tile grid (max radius limit)
 export function nextStep(sx, sy, tx, ty, limit = 24) {

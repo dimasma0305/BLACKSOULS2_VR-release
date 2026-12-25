@@ -2,6 +2,7 @@
 // is behind it, and lights that move on set ways. Shaders alone; no pictures.
 import * as THREE from 'three';
 import { G } from '../core/globals.js';
+import { DUG, DUG_PARS } from './land.js';
 
 export const NOISE = `
 float h31(vec3 p) { p = fract(p * 0.3183 + vec3(0.1, 0.17, 0.13)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -17,6 +18,20 @@ const OUT = 'gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);\n#include <colorspace_
 export const PLAIN = 'varying vec2 at; void main() { at = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 // (always turned to the eye)
 export const FACING = 'varying vec2 at; void main() { at = position.xy; vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); mv.xy += position.xy * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * mv; }';
+// Lying on the ground as it is by now, down into what was dug (needs a shape of many points: great-view.js `lawn`): over the highest
+// of what is about a point, or the sides of a hole would cut through it
+const LYING = `${DUG_PARS}
+varying vec2 at;
+void main() {
+  at = position.xy; vec4 w = modelMatrix * vec4(position, 1.0);
+  if (dugOn > 0) {
+    float s = length(modelMatrix[0].xyz) / 90.0, low = dugThere(w.xz).r;
+    low = max(low, max(max(dugThere(w.xz + vec2(s, 0.0)).r, dugThere(w.xz - vec2(s, 0.0)).r), max(dugThere(w.xz + vec2(0.0, s)).r, dugThere(w.xz - vec2(0.0, s)).r)));
+    w.y += low;
+  }
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+export function lying(material) { material.vertexShader = material.vertexShader.replace(PLAIN, LYING); Object.assign(material.uniforms, DUG); return material; }
 export const bright = () => 0.6 + 0.8 * THREE.MathUtils.clamp(G.settings.fxBrightness ?? 0.5, 0.1, 1);
 
 export function paint(vertexShader, body, uniforms, more = {}) {

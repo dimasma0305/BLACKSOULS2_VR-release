@@ -7,7 +7,7 @@ import { TIMES, WEATHERS } from '../world/sandbox-map.js';
 import { BUILDING_KINDS } from '../world/stones.js';
 
 const BANDS = [['약한 몬스터', 3000], ['보통 몬스터', 15000], ['강한 몬스터', 60000], ['아주 강한 몬스터', Infinity]];
-const NAMES = { tower: '돌탑', wall: '돌벽과 문', hut: '나무 오두막', keep: '작은 성', pyramid: '피라미드', colonnade: '기둥 회랑', chess: '거울 나라의 체스', table: '다과회 식탁', day: '낮', night: '밤', none: '맑음', rain: '비', storm: '폭풍', snow: '눈' };
+const NAMES = { tower: '돌탑', spire: '큰 탑', wall: '돌벽과 문', hut: '나무 오두막', keep: '작은 성', pyramid: '피라미드', colonnade: '기둥 회랑', chess: '거울 나라의 체스', table: '다과회 식탁', ruin: '무너진 방', day: '낮', night: '밤', none: '맑음', rain: '비', storm: '폭풍', snow: '눈' };
 
 // (never made: its methods are UI's own - mixed into it in ui.js)
 export class SandboxMenuPart {

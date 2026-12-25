@@ -283,7 +283,7 @@ export const bossMoves = {
     const at = a.to;
     this.root.remove(a.orb);
     a.orb.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
-    this.playAreaAnim(s.animation_id, { x: at.x, z: at.z, w: 2 * plan.r });
+    this.playAreaAnim(s.animation_id, { x: at.x, z: at.z, w: 2 * plan.r }, {}, s);
     this.spawnGlow(at.clone().setY(at.y + 0.6), { color: this.skillColor(s), size: plan.r * 2.4, life: 0.45, grow: 1.25 });
     this.spawnRing(at, plan.r, this.skillColor(s));
     G.audio?.playSe(G.seAt('Explosion3', 100, 70), at);
@@ -433,7 +433,7 @@ export const bossMoves = {
     if (s.animation_id > 0 && !plan.animAt?.[p.at ?? 0]) {
       (plan.animAt ||= {})[p.at ?? 0] = true;
       const x = p.x + Math.cos(p.aim) * p.len * 0.5, z = p.z + Math.sin(p.aim) * p.len * 0.5;
-      this.playAreaAnim(s.animation_id, this.partsSpan(plan.parts.filter(q => (q.at ?? 0) === (p.at ?? 0))));
+      this.playAreaAnim(s.animation_id, this.partsSpan(plan.parts.filter(q => (q.at ?? 0) === (p.at ?? 0))), {}, s);
       G.audio?.playSe(G.seAt(plan.move === 'lattice' ? 'Thunder1' : 'Slash12', 80, 100), new THREE.Vector3(x, p.y + 1, z));
     }
     const head = G.player.headWorld(new THREE.Vector3());
@@ -679,7 +679,7 @@ export const bossMoves = {
     const land = () => {
       for (const st of info.states) actor.removeState?.(st);
       const head = G.player.headWorld(new THREE.Vector3()), feet = new THREE.Vector3(head.x, G.floorAt(head.x / T - 0.5, head.z / T - 0.5), head.z);
-      if (d.skill.animation_id > 0) G.screen.playAnimationOn(feet.clone().setY(feet.y + 0.6), d.skill.animation_id, { world: true, size: 2.2 });
+      this.foeAnim(d.skill, feet.clone().setY(feet.y + 0.6), d.skill.animation_id, { world: true, size: 2.2 }, { at: feet });
       G.audio?.playSe(G.seAt('Earth4', 100, 70), feet);
       this.spawnGlow(feet.clone().setY(feet.y + 0.15), { color: 0xc8c0b0, size: 2.6, life: 0.4, grow: 1.4 });
       G.screen.hitShake(new THREE.Vector3(0, 0, 1), 0.8);

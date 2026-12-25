@@ -286,10 +286,9 @@ test('borrowed stages preserve both native source and effective requirements and
   assert.equal(e.combat.useSkillFromMenu(e.art), true); assert.equal(enemy.b.hp, 9800); assert.equal(e.actor.mp, 85);
 });
 
-for (const reason of ['no target', 'wall', 'recovery', 'unaffordable', 'sealed', 'lost item']) test(`failed borrowed action (${reason}) never trades gear, spends resources or starts cooldown`, t => {
+for (const reason of ['recovery', 'unaffordable', 'sealed', 'lost item']) test(`failed borrowed action (${reason}) never trades gear, spends resources or starts cooldown`, t => {
   const e = environment(t, { note: '<クールタイム:2>' });
-  if (reason !== 'no target') e.addTarget();
-  if (reason === 'wall') e.blocked.add('3,3,8');
+  e.addTarget();
   if (reason === 'recovery') e.combat.playerRecoveryUntil = G.time + 3;
   if (reason === 'unaffordable') e.actor.mp = 9;
   if (reason === 'sealed') $data.actors[1].features.push(trait(44, 101));
@@ -297,6 +296,15 @@ for (const reason of ['no target', 'wall', 'recovery', 'unaffordable', 'sealed',
   const before = e.snapshot();
   assert.equal(e.combat.useSkillFromMenu(e.art), false); assert.equal(e.snapshot(), before);
   assert.equal(e.combat.menuWeaponVisual, undefined); assert.deepEqual(e.gains, []);
+});
+
+for (const reason of ['no target', 'wall']) test(`a borrowed action (${reason}) goes into the open: paid once, no gear traded, nobody hurt`, t => {
+  const e = environment(t, { note: '<クールタイム:2>' }), foe = reason === 'wall' ? e.addTarget() : null;
+  if (foe) e.blocked.add('3,3,8');
+  const gear = JSON.stringify(e.actor.equips);
+  assert.equal(e.combat.useSkillFromMenu(e.art), true);
+  assert.equal(e.actor.mp, 90); assert.ok(e.combat.skillCooling(e.art) > 0); assert.equal(JSON.stringify(e.actor.equips), gear); assert.deepEqual(e.gains, []);
+  if (foe) assert.equal(foe.b.hp, 10000);
 });
 
 for (const reason of ['generation', 'map', 'leader', 'state', 'death', 'transfer']) test(`borrowed delayed hits are canceled by ${reason} changes and cannot leak into another action owner`, t => {

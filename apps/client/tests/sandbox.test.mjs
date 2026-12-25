@@ -58,7 +58,7 @@ test('the field is laid out of real tiles, with ground of every kind and buildin
   const f = sandboxField(), g = new MapGrid(f.map, f.map.tileset), tags = new Set();
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) tags.add(g.terrainTag(x, y));
   for (const tag of [2, 4, 7]) assert.ok(tags.has(tag), `ground ${tag}`);
-  for (const w of f.works) { const [bw, bh] = BUILDINGS[w.kind].size; for (let j = 0; j < bh; j++) for (let i = 0; i < bw; i++) assert.ok(g.anyPassable(w.x + i, w.y + j)); }
+  for (const w of f.works.filter(w => w.kind !== 'ruin')) { const [bw, bh] = BUILDINGS[w.kind].size; for (let j = 0; j < bh; j++) for (let i = 0; i < bw; i++) assert.ok(g.anyPassable(w.x + i, w.y + j)); }
   assert.ok(g.anyPassable(FIELD.start[0], FIELD.start[1]));
   assert.deepEqual([...sandboxField().map.data.data], [...f.map.data.data], 'the same each time');
   assert.equal(sandboxTileset().flags.data.length, 8192);

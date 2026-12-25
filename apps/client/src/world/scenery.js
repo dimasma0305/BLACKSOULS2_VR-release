@@ -8,7 +8,10 @@ import { G } from '../core/globals.js';
 import { areaProfile } from './area-profiles.js';
 import { skyLook, sunDirection } from './skylook.js';
 import { RICH, richSurface } from './surface.js';
-import { Meadow, MEADOW, groundPixels, sow } from './meadow.js';
+import { Water } from './water.js';
+import { Meadow, MEADOW, dice, groundPixels, lush, sow } from './meadow.js';
+import { POND } from './debris.js';
+import { Splashes } from './splash.js';
 import { worldFx } from './worldfx.js';
 import { pixelTexture } from '../data/assets.js';
 import { TS, isA1, isWater, isWaterfall, isA2, isA5, isVisible } from './tiles.js';
@@ -154,7 +157,7 @@ export class Scenery {
     this.strip(); this.shut = false;
     if (!this.on) return;
     const profile = areaProfile(map, { mapId, tileset: grid.tileset });
-    const pixels = groundPixels(grid, mesh.drawer);
+    const pixels = groundPixels(grid, mesh.drawer, mesh.border);
     this.shut = profile.outdoor && !map?.parallax_name && shutIn(grid, pixels);
     if (this.shut) profile.outdoor = false;
     const lying = new Set(mesh.lyingCells || []);
@@ -162,18 +165,44 @@ export class Scenery {
     const tufts = sow({ w: grid.w, h: grid.h, pixels, tagged, floorAt: mesh.floorAt,
       open: (x, y) => (profile.outdoor || tagged(x, y)) && !isA1(grid.tile(x, y, 0)) && !mesh.isSolid(x, y) && !mesh.isPit(x, y) && !lying.has(x + y * grid.w) &&
         !(profile.kind === 'snow' && !tagged(x, y)) });
+    const land = profile.outdoor && !loops && !profile.openSky ? landBeyond(grid, mesh) : null;
+    if (profile.outdoor) this.castFrom(mesh.group, !loops);
+    this.fill(mesh, grid, pixels, land, loops);
+    if (profile.outdoor && profile.kind !== 'snow') for (const r of this.water?.reeds((x, z) => lush(x / T + 40, z / T + 9), dice) || []) {
+      const k = dice(r.x * 90 | 0, r.z * 90 | 0, 5);
+      tufts.push({ x: r.x / T, y: r.z / T, h: r.y / T, r: 74 + 60 * k, g: 96 + 38 * k, b: 40 + 12 * k, tall: 1.9 + 1.7 * dice(r.x * 90 | 0, r.z * 90 | 0, 6), turn: k * 40, flower: 0 });
+    }
     if (tufts.length) {
       this.meadow = new Meadow(tufts, grid);
       mesh.group.add(this.meadow.group);
       this.revision = -1;
     }
-    if (profile.outdoor && !loops && !profile.openSky) this.spreadLand(mesh, grid);
-    if (profile.outdoor) this.castFrom(mesh.group, !loops);
+    if (land) this.spreadLand(mesh, grid, land);
     this.shaded = null;
   }
-  spreadLand(mesh, grid) {
-    const land = landBeyond(grid, mesh);
-    if (!land) return;
+  // lakes and rivers with a bed and a shore (water.js)
+  fill(mesh, grid, pixels, land, loops) {
+    if (!mesh.waters?.length) return;
+    const cv = document.createElement('canvas'), seen = new Map();
+    cv.width = cv.height = TS;
+    const ctx = cv.getContext('2d', { willReadFrequently: true }), look = id => {
+      if (!seen.has(id)) { ctx.clearRect(0, 0, TS, TS); mesh.drawer.draw(ctx, id - (id - 2048) % 48, 0, 0); let px = null; try { px = ctx.getImageData(0, 0, TS, TS).data; } catch { /* unreadable: left as it is */ } seen.set(id, px); }
+      return seen.get(id);
+    };
+    const { w, h } = grid, wet = new Set(mesh.waters.map(c => c.x + c.y * w)), side = (x, y) => (y < 0 ? 0 : y >= h ? 1 : x < 0 ? 2 : 3);
+    // (a map that goes round: its other side; else the land that goes on past its edge)
+    const beyond = (x, y) => {
+      if (loops) return wet.has((x + w) % w + (y + h) % h * w) ? 'water' : null;
+      const l = land?.[side(x, y)];
+      return l ? (l.water ? 'water' : { y: l.level * T, tone: [104, 98, 72] }) : null;
+    };
+    const water = new Water({ ...mesh, waters: mesh.waters.map(c => ({ ...c, pixels: look(c.id) })) }, grid, { pixels, ground: mesh.border?.ground, beyond, renderer: this.renderer });
+    if (!water.group) return;
+    this.water = water;
+    POND.at = (x, z) => water.at(x, z); POND.splash = (x, z, level, size, fast) => this.splash(x, z, level, size, fast);
+    mesh.group.add(water.group);
+  }
+  spreadLand(mesh, grid, land) {
     this.land = new THREE.Group();
     this.land.name = 'land-beyond';
     const mats = new Map(), W = grid.w * T, H = grid.h * T, B = 180;
@@ -192,6 +221,7 @@ export class Scenery {
     const E = 0.4;
     [[-B, -B, W + B, E], [-B, H - E, W + B, H + B], [-B, E, E, H - E], [W - E, E, W + B, H - E]].forEach(([x0, z0, x1, z1], i) => {
       if (!land[i]) return;
+      if (land[i].water && this.water?.spread(x0 + (i === 3 ? 0.4 : 0), z0 + (i === 1 ? 0.4 : 0), x1 - (i === 2 ? 0.4 : 0), z1 - (i === 0 ? 0.4 : 0), land[i].level * T - 0.09)) return;
       const pos = [], uv = [], g = new THREE.BufferGeometry();
       for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { pos.push(x, 0, z); uv.push(x / T, -z / T); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -236,7 +266,7 @@ export class Scenery {
     if (!look) { RICH.richSunAt.value.set(0.35, 0.8, 0.48); return; }
     const d = sunDirection(look);
     RICH.richSunAt.value.set(d.x, d.y, d.z);
-    RICH.richSun.value.setHex(look.sun); RICH.richSky.value.setHex(look.zenith).lerp(new THREE.Color(look.horizon), 0.45);
+    RICH.richSun.value.setHex(look.sun); RICH.richSky.value.setHex(look.zenith).lerp(new THREE.Color(look.horizon), 0.45); RICH.richLow.value.setHex(look.horizon);
     this.sun.color.setHex(look.sun);
     // (never so low that a wall's shadow covers a whole street)
     this.dir = new THREE.Vector3(d.x, Math.max(d.y, 0.62), d.z).normalize();
@@ -244,11 +274,13 @@ export class Scenery {
   }
   // magic going off (or a heavy blow landing) here: the grass round it is blown flat for a moment
   gust(at, r) { if (this.on && this.meadow) { if (this.gusts.length > 3) this.gusts.shift(); this.gusts.push({ x: at.x, y: at.y, z: at.z, r: Math.min(r, 8), t: 0 }); } }
-  update(dt, head, { time = G.time, dim = 0, walkers = [], field = null } = {}) {
+  update(dt, head, { time = G.time, dim = 0, walkers = [], field = null, flow = 1 } = {}) {
     if (!this.on) return;
     RICH.richTime.value = time;
     if (head) this.motes.uniforms.moteEye.value.copy(head);
     this.motes.uniforms.moteTime.value = time;
+    this.spray?.update(Math.min(dt, 0.05));
+    this.water?.flow(dt * flow);
     if (this.meadow) {
       this.gusts = this.gusts.filter(g => (g.t += dt) < 0.9);
       const blown = this.gusts.map(g => ({ x: g.x, y: g.y, z: g.z, r: g.r * 1.5 * Math.sin(Math.min(1, g.t / 0.12) * Math.PI / 2) * (1 - g.t / 0.9) }));
@@ -266,7 +298,24 @@ export class Scenery {
       if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
     }
   }
+  // something so big (m) fell in, so fast (m/s): rings, and drops thrown up
+  splash(x, z, level, size, fast) {
+    const force = Math.min(1, size * 1.6 * Math.min(1.5, fast / 4)), now = G.time || 0;
+    if (force > 0.07) this.water?.ripple(x, z, force);
+    if (now - (this.wetAt ?? -9) > 0.25) { this.wetAt = now; this.drops = 0; }
+    if (fast < 0.6 || ++this.drops > 9) return;
+    this.throwUp(x, z, level, force * 0.55, size * 0.5);
+  }
+  // the water itself thrown up (power 0-1.5, wide: m)
+  throwUp(x, z, level, power, wide) {
+    if (!this.on || !this.water) return;
+    if (!this.spray) this.scene.add((this.spray = new Splashes()).group);
+    this.spray.add(x, z, level, power, wide);
+  }
+  // (just before the picture is drawn - main.js)
+  reflect(scene, camera, head) { if (this.on) this.water?.reflect(scene, camera, head); }
   strip() {
+    this.water?.dispose(); this.water = null; POND.at = POND.splash = null; this.spray?.dispose(); this.spray = null;
     this.meadow?.dispose(); this.meadow = null;
     if (this.land) {
       this.land.removeFromParent();

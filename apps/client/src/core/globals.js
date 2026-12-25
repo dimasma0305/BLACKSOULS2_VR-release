@@ -28,6 +28,7 @@ export const G = {
     solidArt: true,          // people, monsters, trees and things have bodies made of their drawings, not flat pictures (entities/solid-bodies.js)
     spellArt: true,          // each skill's own lights and circle of signs (combat/spellart.js)
     breakWalls: true,       // strong blows, spells and explosions break holes through walls (combat/breach.js)
+    swimming: true,          // deep water can be swum in; out of it one climbs only where one could walk to (world/swim.js)
     groundMagic: true,      // elemental magic acts on the ground - fire, ice, water, lightning (combat/ground-magic.js)
     greatSpells: true,       // the game's own spells in their great forms: a black hole, a storm, a healing garden (combat/great-spells.js)
     breakables: true,        // trees fall and burn; crates, chairs, pots and other small things of the map break (combat/breakables.js)

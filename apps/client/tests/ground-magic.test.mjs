@@ -227,7 +227,7 @@ test('it does nothing while turned off or in co-op, pauses with the game and goe
   G.coop = null; strike(); assert.equal(w.gm.field.fires(), 1);
   for (let k = 0; k < 400; k++) w.gm.update(0.05, true);
   assert.equal(w.gm.field.fires(), 1); assert.equal(w.gm.time, 0);
-  assert.equal(w.combat.root.getObjectByName('flame').count, 3);
+  assert.equal(w.combat.root.getObjectByName('flame').count, 4);
   G.settings.groundMagic = false; w.gm.update(0.05, false);
   assert.ok(w.gm.field.empty); assert.equal(w.combat.root.children.length, 0);
 });
@@ -239,7 +239,7 @@ test('the view draws one batch per kind, follows a looping map and frees what it
   const draw = (dx, placeKey) => view.update(f, { time: 1, bright: 1, place: (x, y) => [x + dx, y], placeKey, floorAt: () => 0.5 });
   draw(0, 'a');
   const L = view.layers, m = new THREE.Matrix4(), at = name => { L[name].mesh.getMatrixAt(0, m); return new THREE.Vector3().setFromMatrixPosition(m); };
-  assert.deepEqual(['scorch', 'wet', 'ice', 'flame', 'charge'].map(k => L[k].mesh.count), [2, 1, 1, 3, 0]);
+  assert.deepEqual(['scorch', 'wet', 'ice', 'flame', 'charge'].map(k => L[k].mesh.count), [2, 1, 1, 4, 0]);
   assert.equal(at('ice').x, 3.5 * T); assert.ok(at('ice').y > 0.5 && at('ice').y < 0.55);
   draw(20, 'b'); assert.equal(at('ice').x, 23.5 * T);
   let freed = 0;

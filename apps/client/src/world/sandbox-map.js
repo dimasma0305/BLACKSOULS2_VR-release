@@ -9,9 +9,9 @@ export const SANDBOX_SHEETS = ['Outside_A1', 'Outside_A2', '', 'Outside_A4', '',
 export const TIMES = ['day', 'night'], WEATHERS = ['none', 'rain', 'storm', 'snow'];
 export const FIELD = { w: 60, h: 56, start: [30, 45, 8] };
 
-const A2 = k => TILE.A2 + k * 48, A4 = k => TILE.A4 + k * 48;
-const GRASS = A2(0), PATH = A2(1), COBBLE = A2(2), SAND = A2(16), SNOW = A2(24), LAKE = TILE.A1, TOP = A4(0), SIDE = A4(8);
-const FLAT = [GRASS, PATH, COBBLE, SAND, SNOW, LAKE, TOP];
+const A2 = k => TILE.A2 + k * 48;
+const GRASS = A2(0), PATH = A2(1), COBBLE = A2(2), SAND = A2(16), SNOW = A2(24), LAKE = TILE.A1;
+const FLAT = [GRASS, PATH, COBBLE, SAND, SNOW, LAKE];
 // pictures two tiles high or more: [dx, dy, tile, overhead]
 const OAK = [[0, 0, 112, 1], [1, 0, 113, 1], [0, 1, 120], [1, 1, 121]], POPLAR = [[0, 0, 93, 1], [0, 1, 101]];
 const SNOWY = [[0, 0, 128, 1], [1, 0, 129, 1], [0, 1, 136], [1, 1, 137]], FIR = [[0, 0, 157, 1], [0, 1, 165]];
@@ -38,13 +38,11 @@ export function floorShape(same) {
   if (b) return 28 + tl + 2 * tr;
   return tl + 2 * tr + 4 * br + 8 * bl;
 }
-const wallShape = same => !same(-1, 0) + 2 * !same(0, -1) + 4 * !same(1, 0) + 8 * !same(0, 1);
 
 export function sandboxTileset() {
   const flags = new Uint16Array(8192), all = (from, v) => flags.fill(v, from, from + 48), tag = n => n << 12;
   flags[0] = 0x10;
   all(GRASS, tag(2)); all(PATH, tag(1)); all(COBBLE, tag(3)); all(SAND, tag(3)); all(SNOW, tag(7)); all(LAKE, 0x0f | tag(4));
-  all(TOP, 0x0f); all(SIDE, 0x0f);
   for (const tree of [OAK, POPLAR, SNOWY, FIR]) for (const [, , id, over] of tree) flags[id] = over ? 0x10 : 0x0f;
   for (const id of Object.values(THINGS)) flags[id] = 0x0f;
   // (trees: pictures that stand, never a block of wall however many touch - mapmesh.js)
@@ -80,19 +78,13 @@ export function sandboxField(sky = {}) {
   // the way up from where one starts, and the paved yards the buildings stand in
   rect(29, 24, 31, 46, 1, PATH); rect(14, 42, 29, 43, 1, PATH); rect(31, 33, 40, 34, 1, PATH);
   take(28, 24, 5, 23); take(14, 41, 16, 4); take(31, 32, 10, 4);
-  const works = [{ kind: 'tower', x: 28, y: 13 }, { kind: 'tower', x: 39, y: 17 }, { kind: 'wall', x: 19, y: 17 }, { kind: 'hut', x: 10, y: 41 }, { kind: 'chess', x: 33, y: 26 }, { kind: 'table', x: 37, y: 47 }];
-  rect(26, 11, 33, 23, 1, COBBLE); rect(37, 15, 44, 22, 1, COBBLE); rect(33, 18, 37, 20, 1, COBBLE); rect(17, 16, 28, 19, 1, COBBLE);
-  take(25, 10, 21, 14); take(16, 15, 12, 6); take(8, 39, 9, 8);
+  const works = [{ kind: 'spire', x: 27, y: 9 }, { kind: 'tower', x: 39, y: 17 }, { kind: 'wall', x: 19, y: 17 }, { kind: 'hut', x: 10, y: 41 }, { kind: 'chess', x: 33, y: 26 }, { kind: 'table', x: 37, y: 47 }, { kind: 'ruin', x: 41, y: 28 }];
+  rect(25, 7, 34, 23, 1, COBBLE); rect(37, 15, 44, 22, 1, COBBLE); rect(33, 18, 37, 20, 1, COBBLE); rect(17, 16, 28, 19, 1, COBBLE);
+  take(24, 6, 22, 18); take(16, 15, 12, 6); take(8, 39, 9, 8);
   rect(32, 25, 39, 30, 1, COBBLE); take(32, 24, 9, 8); take(36, 46, 9, 5);
-  // the ruin: a room of the map's own kind of wall, open to the south
-  const [rx, ry, rw, rh] = [41, 28, 9, 9];
-  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
-    const gate = x >= 4 && x <= 5, ends = x === 0 || x === rw - 1;
-    if (y === 0 || ends && y < rh - 2 || y === rh - 3 && !gate) put(rx + x, ry + y, 0, TOP);
-    else if (y <= 2 && !ends || y >= rh - 2 && !gate) put(rx + x, ry + y, 0, SIDE);
-  }
-  rect(rx + 1, ry + 3, rx + rw - 2, ry + rh - 4, 1, COBBLE);
-  take(rx - 1, ry - 1, rw + 2, rh + 3);
+  // the ruin (loose stones like the rest), paved, open to the south
+  rect(42, 29, 48, 36, 1, COBBLE);
+  take(40, 27, 11, 12);
 
   const place = (picture, x, y) => { for (const [dx, dy, id] of picture) { put(x + dx, y + dy, 2, id); used.add(`${x + dx},${y + dy}`); } };
   const fits = (picture, x, y) => picture.every(([dx, dy]) => free(x + dx, y + dy));
@@ -118,7 +110,6 @@ export function sandboxField(sky = {}) {
   for (let z = 0; z < 2; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const id = base[x + y * w + z * n], same = (dx, dy) => !inside(x + dx, y + dy) || base[x + dx + (y + dy) * w + z * n] === id;
     if (FLAT.includes(id)) put(x, y, z, id + floorShape(same));
-    else if (id === SIDE) put(x, y, z, id + wallShape(same));
   }
   return {
     works, start,

@@ -3,18 +3,33 @@
 // and its turn. Shaders on a few plain shapes; no lights and no pictures, nothing over the status window (order < 900).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAST, FORMS, GIFT, LAND, clamp01, holeSize, starAt } from './great-forms.js';
-import { FACING, MOTES, PLAIN, bright, motes, paint } from './spell-paint.js';
+import { CAST, FORMS, GIFT, LAND, clamp01, holeSize, starAt, strokesOf } from './great-forms.js';
+import { ARMS } from './arms-looks.js';
+import { beside, samples, stroke } from './art-view.js';
+import { beat } from './art-moves.js';
+import { FACING, MOTES, PLAIN, bright, lying, motes, paint } from './spell-paint.js';
 
 const UP = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const C = hex => new THREE.Color(hex);
 const SOLID = { depthWrite: true };
 // a solid thing lit from above and a little from one side
-const FORM = 'varying vec3 on; varying vec3 nrm; varying float edge; void main() { on = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); nrm = normalize(mat3(modelMatrix) * normal); edge = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }';
-const LIT = 'float sun = 0.42 + 0.58 * max(0.0, dot(nrm, vec3(0.36, 0.86, 0.36)));';
+export const FORM = 'varying vec3 on; varying vec3 nrm; varying float edge; void main() { on = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); nrm = normalize(mat3(modelMatrix) * normal); edge = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }';
+export const LIT = 'float sun = 0.42 + 0.58 * max(0.0, dot(nrm, vec3(0.36, 0.86, 0.36)));';
 const SHELL = 'varying vec3 on; varying float rim; void main() { on = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); rim = 1.0 - abs(dot(normalize(normalMatrix * position), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }';
 // comes in `a` s, goes in the last `b` s
-const span = (s, a = 0.2, b = 0.4) => Math.min(1, s.t / a) * clamp01((s.life - s.t) / b);
+export const span = (s, a = 0.2, b = 0.4) => Math.min(1, s.t / a) * clamp01((s.life - s.t) / b);
+
+// one of each plain light, spark, smoke and line that skills throw about by the dozen (combat.js spawnGlow and the like). They
+// are made and done away with as they come, and with the last of a kind its shader would go too
+export function plainLights() {
+  const g = new THREE.Group(), map = new THREE.DataTexture(new Uint8Array(4), 1, 1), quad = new THREE.PlaneGeometry(1, 1), line = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
+  map.needsUpdate = true; map.colorSpace = THREE.SRGBColorSpace;
+  const look = { transparent: true, depthWrite: false, toneMapped: false };
+  for (const fog of [true, false]) g.add(new THREE.Sprite(new THREE.SpriteMaterial({ ...look, map, fog })), new THREE.Line(line, new THREE.LineBasicMaterial({ ...look, fog })));
+  for (const side of [THREE.FrontSide, THREE.DoubleSide]) for (const m of [map, null]) g.add(new THREE.Mesh(quad, new THREE.MeshBasicMaterial({ ...look, side, map: m })));
+  g.add(new THREE.Mesh(quad, new THREE.MeshBasicMaterial({ toneMapped: false })));
+  return g;
+}
 
 export class GreatView {
   constructor(parent) {
@@ -22,6 +37,7 @@ export class GreatView {
     parent.add(this.root);
     this.shown = new Map(); this.kept = new Map(); this.made = {};
     this.square = this.shape('square', () => new THREE.PlaneGeometry(2, 2));
+    this.lawn = this.shape('lawn', () => new THREE.PlaneGeometry(2, 2, 90, 90));
     this.globe = this.shape('globe', () => new THREE.SphereGeometry(1, 32, 22));
     this.disc = this.shape('disc', () => new THREE.RingGeometry(0.12, 1, 72, 4));
     this.pipe = this.shape('pipe', () => new THREE.CylinderGeometry(1, 1, 1, 36, 22, true).translate(0, 0.5, 0));
@@ -42,7 +58,7 @@ export class GreatView {
   }
   // lying on the floor, `size` m round
   floorMark(material, size, order = 880) {
-    const m = this.mesh(this.square, material, order, THREE.DoubleSide);
+    const m = this.mesh(this.lawn, lying(material), order, THREE.DoubleSide);
     m.rotation.x = -Math.PI / 2; m.position.y = 0.06; m.scale.setScalar(size);
     return m;
   }
@@ -57,11 +73,29 @@ export class GreatView {
     if (form && !this.kept.has(form)) { this.kept.set(form, g); return; }
     g.traverse(o => { if (o.isMesh) o.material.dispose(); });
   }
+  // a form as it might be, only for its shaders (great-spells.js prepare). null: there is none that can be made so
+  sample(form) {
+    if (this.kept.has(form)) return this.kept.get(form);
+    if (form === 'plain') { const g = plainLights(); this.kept.set(form, g); return g; }
+    const s = { form, obj: { mp_cost: 0, repeats: 1, id: 0, damage: {} }, t: 0.1, k: 1, x: 0, y: 0, z: 0, life: 1, ca: C(0xffc890), cb: C(0xffffff), arms: 5, turn: 1, seed: 0.4, emblem: 0, dx: 0, dz: -1, n: 2, up: 1.1, len: 6, from: new THREE.Vector3(0, 1, 0), to: { x: 0, y: 1, z: -2 }, list: [{ x: 1, z: 0, y: 0, t: 0, k: 1, a: 0, lean: 0 }] };
+    let g = null;
+    try { g = form === 'arts' ? samples(this, s) : LOOKS[form](this, s); } catch { /* it asks for more than there is */ }
+    this.kept.set(form, g);
+    return g;
+  }
+  // a form as it is drawn, and what the skill shows of its own beside it (art-view.js)
+  look(s) {
+    const g = LOOKS[s.form](this, s);
+    if (!s.move || s.move.plain) return g;
+    const more = beside(this, s), step = g.step;
+    g.add(more); g.step = (dt, o) => { step(dt, o); more.go(o); };
+    return g;
+  }
   update(dt, live) {
     for (const [s, g] of this.shown) if (!live.includes(s)) { this.shown.delete(s); this.drop(g, s.form); }
     for (const s of live) {
       let g = this.shown.get(s);
-      if (!g) { this.shown.set(s, g = LOOKS[s.form](this, s)); this.root.add(g); }
+      if (!g) { this.shown.set(s, g = this.look(s)); this.root.add(g); }
       g.position.set(s.x, s.y, s.z);
       g.step(dt, s);
     }
@@ -77,7 +111,7 @@ export class GreatView {
 
 // ---- pieces several are made of ----------------------------------------------------------------------------
 // a column standing up from the floor (scaled: width, height, width): flames, or - fire 0 - light
-const column = (v, a, b, fire = 0, order = 884) => v.mesh(v.pipe, paint(`varying vec2 at; varying float rim, far; void main() {
+export const column = (v, a, b, fire = 0, order = 884) => v.mesh(v.pipe, paint(`varying vec2 at; varying float rim, far; void main() {
     float h = position.y, a = atan(position.z, position.x), r = mix(1.0, (1.12 - 0.55 * h) * (0.8 + 0.4 * vn(vec3(cos(a) * 1.5, sin(a) * 1.5 + seed, h * 3.0 - t * 3.0))), fire); vec3 p = vec3(cos(a) * r, h, sin(a) * r);
     vec4 mv = modelViewMatrix * vec4(p, 1.0); at = vec2(a, h); far = length(mv.xyz); rim = abs(dot(normalize(normalMatrix * vec3(cos(a), 0.0, sin(a))), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
   `varying vec2 at; varying float rim, far; void main() { float h = at.y, n = fbm(vec3(cos(at.x) * 1.7 + seed, sin(at.x) * 1.7, h * 3.2 - t * (0.5 + 2.6 * fire))), n2 = fbm(vec3(cos(at.x) * 5.0, sin(at.x) * 5.0 + seed, h * 8.0 - t * (0.8 + 4.0 * fire)));
@@ -85,13 +119,13 @@ const column = (v, a, b, fire = 0, order = 884) => v.mesh(v.pipe, paint(`varying
     float v = body * open * light * (1.0 + 0.6 * fire), k = min(1.0, body * open * mix(0.45, 0.85, fire)); vec3 c = mix(ca, cb, clamp(n2 * 1.3 - 0.25 + 0.5 * (1.0 - h), 0.0, 1.0)); c = mix(c, vec3(1.0, 0.97, 0.88), fire * 0.55 * smoothstep(0.55, 0.8, n) * (1.0 - h)); OUT; }`,
   { ca: a, cb: b, fire, seed: Math.random() * 20 }), order, THREE.DoubleSide);
 // a ring running out over the floor (go: 0-1), with the skill's arms in it
-const wave = (v, s, size, a = s.ca, b = s.cb) => v.floorMark(paint(PLAIN, `varying vec2 at; void main() { float r = length(at), a = atan(at.y, at.x), n = fbm(vec3(at * 6.0, t)), ring = smoothstep(0.12, 0.0, abs(r - go)) * (0.6 + 0.8 * n);
+export const wave = (v, s, size, a = s.ca, b = s.cb) => v.floorMark(paint(PLAIN, `varying vec2 at; void main() { float r = length(at), a = atan(at.y, at.x), n = fbm(vec3(at * 6.0, t)), ring = smoothstep(0.12, 0.0, abs(r - go)) * (0.6 + 0.8 * n);
     float ray = pow(abs(cos(a * arms * 0.5 + turn * (r * 3.0 - t))), 14.0) * smoothstep(go, go * 0.25, r) * 0.7, v = (ring + ray + 0.25 * smoothstep(go, 0.0, r)) * (1.0 - go * go) * open * light * smoothstep(1.0, 0.9, r), k = v * 0.6; vec3 c = mix(ca, cb, clamp(ring * 0.7 + n * 0.4, 0.0, 1.0)); OUT; }`,
   { ca: a, cb: b, arms: s.arms, turn: s.turn, go: 0 }), size);
 // a thin bubble, brightest at its edge
-const shell = (v, a, b, order = 885) => v.mesh(v.globe, paint(SHELL, `varying vec3 on; varying float rim; void main() { float n = fbm(on * 3.0 + vec3(0.0, -t * 0.8, 0.0)), cell = smoothstep(0.06, 0.0, abs(fbm(on * 4.5 + 3.0) - 0.5));
+export const shell = (v, a, b, order = 885) => v.mesh(v.globe, paint(SHELL, `varying vec3 on; varying float rim; void main() { float n = fbm(on * 3.0 + vec3(0.0, -t * 0.8, 0.0)), cell = smoothstep(0.06, 0.0, abs(fbm(on * 4.5 + 3.0) - 0.5));
     float v = (pow(rim, 2.2) * (0.6 + 0.8 * n) + cell * (0.07 + 0.35 * rim)) * open * light * smoothstep(-0.45, 0.0, on.y), k = v * 0.5; vec3 c = mix(ca, cb, clamp(n + pow(rim, 4.0) * 0.5, 0.0, 1.0)); OUT; }`, { ca: a, cb: b }), order, THREE.DoubleSide);
-const glowing = (v, a, b, size, order = 883) => { const m = v.mesh(v.square, paint(FACING, 'varying vec2 at; void main() { float r = length(at), v = pow(max(0.0, 1.0 - r), 2.4) * 1.3 * light * open, k = v * 0.5; vec3 c = mix(ca, cb, v); OUT; }', { ca: a, cb: b }), order); m.scale.setScalar(size); return m; };
+export const glowing = (v, a, b, size, order = 883) => { const m = v.mesh(v.square, paint(FACING, 'varying vec2 at; void main() { float r = length(at), v = pow(max(0.0, 1.0 - r), 2.4) * 1.3 * light * open, k = v * 0.5; vec3 c = mix(ca, cb, v); OUT; }', { ca: a, cb: b }), order); m.scale.setScalar(size); return m; };
 // mist lying in soft heaps
 const heaps = (v, a, b, r, thick) => [[0, 0.5, 0, 0.75, 0.7], [0.55, 0.4, 0.2, 0.55, 0.55], [-0.5, 0.42, 0.35, 0.55, 0.6], [0.1, 0.4, -0.6, 0.55, 0.5], [-0.35, 0.85, -0.25, 0.42, 0.45]].map(([x, y, z, w, h], i) => {
   const m = v.mesh(v.globe, paint(`varying vec3 on; varying float rim; void main() { on = position; vec4 mv = modelViewMatrix * vec4(position * (0.85 + 0.35 * vn(position * 2.0 + seed + t * 0.3)), 1.0); rim = abs(dot(normalize(normalMatrix * position), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
@@ -116,7 +150,7 @@ const spike = v => v.shape('spike', () => {
   const p = out.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), n = 1 + 0.16 * Math.sin(y * 17 + p.getX(i) * 9) * Math.cos(p.getZ(i) * 11); p.setX(i, p.getX(i) * n); p.setZ(i, p.getZ(i) * n); }
   out.computeVertexNormals(); return out;
 });
-const stone = v => v.shape('stone', () => {
+export const stone = v => v.shape('stone', () => {
   const g = new THREE.IcosahedronGeometry(1.05, 3), p = g.attributes.position, q = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) { q.fromBufferAttribute(p, i); q.multiplyScalar(1 + 0.2 * (Math.sin(q.x * 3.1 + 1) * Math.sin(q.y * 2.7 + 2) * Math.sin(q.z * 3.4) + 0.5 * Math.sin(q.x * 6.3 + q.y * 5.1) * Math.sin(q.z * 7.1 + 1))); p.setXYZ(i, q.x, q.y, q.z); }
   g.computeVertexNormals(); return g;
@@ -141,7 +175,7 @@ const spikes = (v, s, ice) => {
   return g;
 };
 // something drawn along +y put between two places (from: world; s: where it ends)
-const between = (o, s, from, to, wide) => { const way = v2.copy(to).sub(from), len = way.length() || 0.01; o.position.copy(from).sub(v1.set(s.x, s.y, s.z)); o.quaternion.setFromUnitVectors(UP, way.normalize()); o.scale.set(wide, len, wide); return len; };
+export const between = (o, s, from, to, wide) => { const way = v2.copy(to).sub(from), len = way.length() || 0.01; o.position.copy(from).sub(v1.set(s.x, s.y, s.z)); o.quaternion.setFromUnitVectors(UP, way.normalize()); o.scale.set(wide, len, wide); return len; };
 const darkness = (v, s) => {
   const g = new THREE.Group(), mid = new THREE.Group();
   // (the light it bends: a thin burning ring round it, and the world dark about that)
@@ -178,6 +212,7 @@ const dial = (v, s, speed) => {
 
 // ---- each form ---------------------------------------------------------------------------------------------
 export const LOOKS = {
+  ...ARMS,
   hole: darkness, implode: darkness,
   breath(v, s) {
     const g = new THREE.Group(), jet = new THREE.Group(), B = CAST.breath, hot = s.ca.r > s.ca.b ? 1 : 0;
@@ -196,10 +231,11 @@ export const LOOKS = {
   },
   tornado(v, s) {
     const g = new THREE.Group(), W = CAST.tornado, a = C(0x7c705e).lerp(s.ca, 0.25), b = C(0xd6ccb8).lerp(s.cb, 0.4);
-    const funnel = (wide, fast, thick) => v.mesh(v.pipe, paint(`varying vec2 at; varying float rim; void main() { float h = position.y, a = atan(position.z, position.x), r = wide * (0.16 + 0.84 * pow(h, 1.5) + 0.3 * exp(-h * 14.0)) * (1.0 + 0.09 * sin(a * 2.0 + t * fast + h * 9.0));
-        vec3 p = vec3(cos(a) * r + 0.32 * h * sin(t * 1.7 + h * 3.1), h * high, sin(a) * r + 0.32 * h * cos(t * 1.4 + h * 2.6)); vec4 mv = modelViewMatrix * vec4(p, 1.0); at = vec2(a, h); rim = 1.0 - abs(dot(normalize(normalMatrix * vec3(cos(a), -0.25, sin(a))), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
-      `varying vec2 at; varying float rim; void main() { float a = at.x + t * fast - at.y * 7.0, h = at.y, n = fbm(vec3(cos(a) * 1.7, sin(a) * 1.7, h * 5.0 - t * 1.1)), n2 = fbm(vec3(cos(a) * 4.0, sin(a) * 4.0, h * 26.0 - t * 2.0));
-        float k = smoothstep(0.24, 0.58, n * 0.7 + n2 * 0.45) * (0.72 + 0.4 * rim) * smoothstep(1.0, 0.72, h) * smoothstep(0.0, 0.03, h) * thick * open, v = k; vec3 c = mix(ca, cb, clamp(n2 * 1.3 - 0.2 + hot * (0.6 - h), 0.0, 1.0)) * (0.35 + 0.95 * n * n2 * 2.0) * (1.0 + hot * 1.5 * light); OUT; }`, { wide, fast, thick, high: W.high, ca: a, cb: b, hot: 0 }), 881, THREE.DoubleSide);
+    // (thin about the eye: one who stands in it must still see out)
+    const funnel = (wide, fast, thick) => v.mesh(v.pipe, paint(`varying vec2 at; varying float rim, away; void main() { float h = position.y, a = atan(position.z, position.x), r = wide * (0.16 + 0.84 * pow(h, 1.5) + 0.3 * exp(-h * 14.0)) * (1.0 + 0.09 * sin(a * 2.0 + t * fast + h * 9.0));
+        vec3 p = vec3(cos(a) * r + 0.32 * h * sin(t * 1.7 + h * 3.1), h * high, sin(a) * r + 0.32 * h * cos(t * 1.4 + h * 2.6)); vec4 mv = modelViewMatrix * vec4(p, 1.0); at = vec2(a, h); rim = 1.0 - abs(dot(normalize(normalMatrix * vec3(cos(a), -0.25, sin(a))), normalize(mv.xyz))); away = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      `varying vec2 at; varying float rim, away; void main() { float a = at.x + t * fast - at.y * 7.0, h = at.y, n = fbm(vec3(cos(a) * 1.7, sin(a) * 1.7, h * 5.0 - t * 1.1)), n2 = fbm(vec3(cos(a) * 4.0, sin(a) * 4.0, h * 26.0 - t * 2.0));
+        float k = smoothstep(0.24, 0.58, n * 0.7 + n2 * 0.45) * (0.72 + 0.4 * rim) * smoothstep(1.0, 0.72, h) * smoothstep(0.0, 0.03, h) * thick * open * mix(0.14, 1.0, smoothstep(1.5, 5.5, away)), v = k; vec3 c = mix(ca, cb, clamp(n2 * 1.3 - 0.2 + hot * (0.6 - h), 0.0, 1.0)) * (0.35 + 0.95 * n * n2 * 2.0) * (1.0 + hot * 1.5 * light); OUT; }`, { wide, fast, thick, high: W.high, ca: a, cb: b, hot: 0 }), 881, THREE.DoubleSide);
     const layers = [funnel(W.reach * 0.62, 9, 1.25), funnel(W.reach * 0.95, 6.5, 0.95), funnel(W.reach * 1.35, 4.5, 0.55)];
     const dust = v.floorMark(paint(PLAIN, `varying vec2 at; void main() { float r = length(at), a = atan(at.y, at.x) - t * 5.0 + r * 5.0, n = fbm(vec3(cos(a) * 2.0, sin(a) * 2.0, r * 5.0 - t)), k = smoothstep(1.0, 0.35, r) * smoothstep(0.32, 0.7, n) * 0.75 * open, v = k; vec3 c = mix(ca, cb, n) * 0.85; OUT; }`, { ca: a, cb: b }), W.reach * 1.5);
     g.add(dust, ...layers, v.motes('tornado', { count: 110, size: 0.05, reach: W.reach, high: W.high, rate: 0.5, stretch: 0.02, a, b }));
@@ -246,6 +282,8 @@ export const LOOKS = {
     g.step = (dt, o) => {
       const k = span(o, 0.45, 0.4), z = o.k;
       v.tick(g, o.t, k);
+      // (it gathers over what stands there, however high)
+      const over = Math.max(Z.high, (o.over || 0) + 2.6); cloud.position.y = over;
       cloud.scale.set(z * (0.4 + 0.6 * k), 0.4 + 0.6 * k, z * (0.4 + 0.6 * k));
       let glow = 0;
       // (each stroke: the great one and a thin branch beside it)
@@ -254,6 +292,7 @@ export const LOOKS = {
         m.visible = age < 0.32;
         if (!m.visible) return;
         m.position.set(b.x - o.x, b.y - o.y, b.z - o.z);
+        u.high.value = over - (b.y - o.y);
         u.seed.value = b.seed + (i & 1) * 31 + Math.floor(age * 22) * 3.1; u.open.value = (1 - age / 0.32) * (0.65 + 0.35 * Math.sin(age * 90)) * (i & 1 ? 0.55 : 1); u.wide.value = (i & 1 ? 0.12 : 0.36) * z; u.wild.value = i & 1 ? 2 : 0.8;
         glow = Math.max(glow, 1 - age / 0.32);
       });
@@ -391,36 +430,66 @@ export const LOOKS = {
   dial: (v, s) => dial(v, s, 1.1), haste: (v, s) => dial(v, s, 15),
   // a crescent flying off, tilted as the cut is, and the line it leaves on the ground
   cut(v, s) {
-    const g = new THREE.Group(), body = new THREE.Group(), K = LAND.cut, great = (s.obj?.mp_cost || 0) >= 25;
-    const moon = v.mesh(v.square, paint(PLAIN, `varying vec2 at; void main() { float outer = length(at - vec2(0.0, -1.2)) - 1.62, inner = length(at - vec2(0.0, -1.62)) - 1.86, n = fbm(vec3(at * 5.0, t * 9.0)), blade = smoothstep(0.03, -0.02, outer) * smoothstep(-0.03, 0.02, inner), halo = exp(-9.0 * abs(outer + 0.03)) * 0.5 * smoothstep(1.0, 0.75, abs(at.x)) * (0.6 + n), v = (blade * 1.6 + halo) * open * light, k = min(1.0, blade * 0.95 + halo * 0.4) * open; vec3 c = mix(ca, vec3(1.0), clamp(blade * (0.3 + 0.8 * smoothstep(-0.16, 0.0, outer)), 0.0, 1.0)); OUT; }`, { ca: s.ca }), 886, THREE.DoubleSide);
-    const line = v.mesh(v.square, paint('varying vec2 at; void main() { at = vec2(position.x * 0.5 + 0.5, position.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      `varying vec2 at; void main() { float n = fbm(vec3(at.x * 60.0, at.y * 2.0, t * 3.0)), run = step(at.x, go), d = abs(at.y + 0.25 * (n - 0.5)), tip = exp(-max(0.0, go - at.x) * 14.0) * run, v = (smoothstep(0.35, 0.0, d) * (0.5 * run + 1.6 * tip) + exp(-d * 4.0) * 0.5 * tip) * open * light, k = v * 0.6; vec3 c = mix(ca, vec3(1.0, 0.96, 0.92), clamp(tip + 0.4 * smoothstep(0.12, 0.0, d), 0.0, 1.0)); OUT; }`, { go: 0, ca: s.ca }), 885, THREE.DoubleSide);
-    body.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(s.dx, 0, s.dz), UP, new THREE.Vector3(-s.dz, 0, s.dx)));
-    line.rotation.x = -Math.PI / 2; line.position.set(s.len / 2, 0.12, 0); line.scale.set(s.len / 2, great ? 0.5 : 0.28, 1);
-    moon.rotation.set(0, -Math.PI / 2, 0.28 * s.side); body.add(line, moon); g.add(body);
+    const g = new THREE.Group(), K = LAND.cut, great = (s.obj?.mp_cost || 0) >= 25, lines = strokesOf('cut', s), drawnAt = new Set();
+    const list = lines.map(l => {
+      const body = new THREE.Group(), a = l.yaw || 0, dx = s.dx * Math.cos(a) - s.dz * Math.sin(a), dz = s.dz * Math.cos(a) + s.dx * Math.sin(a), flat = Math.abs(Math.sin(l.roll)) < 0.3;
+      body.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-dz, 0, dx), UP, new THREE.Vector3(-dx, 0, -dz)));
+      // (the blade's way, going on along the line)
+      const moon = stroke(v, s, { ...l, lean: 1.0, wait: 0 }, (great ? 2.6 : 1.55), 0.1, 1); body.add(moon); g.add(body);
+      let line = null;
+      if (!flat && !drawnAt.has(a)) {
+        drawnAt.add(a);
+        line = v.mesh(v.square, paint('varying vec2 at; void main() { at = vec2(position.x * 0.5 + 0.5, position.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          `varying vec2 at; void main() { float n = fbm(vec3(at.x * 60.0, at.y * 2.0, t * 3.0)), run = step(at.x, go), d = abs(at.y + 0.25 * (n - 0.5)), tip = exp(-max(0.0, go - at.x) * 14.0) * run, v = (smoothstep(0.35, 0.0, d) * (0.5 * run + 1.6 * tip) + exp(-d * 4.0) * 0.5 * tip) * open * light, k = v * 0.6; vec3 c = mix(ca, vec3(1.0, 0.96, 0.92), clamp(tip + 0.4 * smoothstep(0.12, 0.0, d), 0.0, 1.0)); OUT; }`, { go: 0, ca: s.ca }), 885, THREE.DoubleSide);
+        line.rotation.set(-Math.PI / 2, 0, Math.PI / 2); line.position.set(0, 0.12, -s.len / 2); line.scale.set(s.len / 2, great ? 0.5 : 0.28, 1); body.add(line);
+      }
+      return { l, moon, line };
+    });
     g.step = (dt, o) => {
-      const go = o.t * K.speed / o.len;
-      v.tick(g, o.t, clamp01((o.life - o.t) / 0.6)); line.material.uniforms.go.value = go;
-      moon.visible = go < 1.15; moon.position.set(0.8 + Math.min(1.15, go) * o.len, great ? K.high : 1.4, 0); moon.scale.setScalar((great ? 2.6 : 1.5) * (0.6 + 0.4 * clamp01(go * 4))); moon.material.uniforms.open.value = clamp01((1.15 - go) / 0.3);
+      v.tick(g, o.t, clamp01((o.life - o.t) / 0.6));
+      for (const { l, moon, line } of list) {
+        const t = o.t - l.wait, go = t * K.speed / o.len, high = o.high ?? (great ? K.high : 1.4), end = 0.1 + o.len / K.speed;
+        // (it is swung before one, then goes, and is gone a moment after it came to the end)
+        moon.go(t < 0 ? 0 : 0.0001 + Math.min(t, 0.1) + 0.95 * clamp01((t - end) / 0.28)); moon.position.set(0, high, -(0.7 + Math.max(0, Math.min(1.1, go) - 0.05) * o.len)); moon.visible = t > 0;
+        if (line) { line.visible = t > 0; line.material.uniforms.go.value = go; }
+      }
     };
     return g;
   },
-  // round and through everyone about one
+  // round and through everyone about one: a hard bright ring drawn by the blade, that hangs and breaks up
   sweep(v, s) {
-    const g = new THREE.Group(), R = LAND.sweep.reach;
-    const blade = v.mesh(v.disc, paint(PLAIN, `varying vec2 at; void main() { float r = length(at), a = atan(at.y, at.x) * turn, head = go * 7.2 - 0.6, tail = fract((head - a) / 6.2831853), n = fbm(vec3(cos(a) * 4.0, sin(a) * 4.0, r * 9.0)), arc = smoothstep(0.62, 0.0, tail) * smoothstep(0.55, 0.88, r) * smoothstep(1.0, 0.95, r), v = arc * (0.5 + 0.8 * n + 1.2 * smoothstep(0.06, 0.0, tail)) * open * light * 1.3, k = v * 0.6; vec3 c = mix(ca, vec3(1.0), clamp(smoothstep(0.86, 0.96, r) * arc, 0.0, 1.0)); OUT; }`, { go: 0, turn: s.turn, ca: s.ca }), 885, THREE.DoubleSide);
-    blade.rotation.set(-Math.PI / 2, 0.1 * s.turn, 0); blade.position.y = 1; const dust = wave(v, s, R);
-    g.add(blade, dust);
-    g.step = (dt, o) => { const k = o.t / o.life; v.tick(g, o.t, 1 - k ** 3); blade.material.uniforms.go.value = Math.min(1, k * 1.25); blade.scale.setScalar(R); dust.material.uniforms.go.value = k; };
+    const g = new THREE.Group(), R = LAND.sweep.reach * (s.k || 1);
+    const blade = v.mesh(v.disc, paint(PLAIN, `varying vec2 at; void main() { float r = length(at), a = atan(at.y, at.x) * turn, head = go * 6.6 - 0.3, tail = mod(head - a, 6.2831853), on = step(tail, go * 6.6), n = fbm(vec3(cos(a) * 3.0, sin(a) * 3.0, r * 14.0)), gone = 1.0 - open;
+        float left = smoothstep(gone * 1.4 - 0.3, gone * 1.4, n * 0.8 + 0.25), body = smoothstep(0.55, 0.92, r) * (0.3 + 0.75 * n), edge = smoothstep(0.90, 0.935, r) * smoothstep(0.985, 0.965, r), tip = smoothstep(0.22, 0.0, tail) * smoothstep(0.45, 0.7, r) * step(go, 0.99);
+        float k = clamp(body * 0.8 + edge + tip, 0.0, 1.0) * on * left * smoothstep(1.0, 0.98, r) * mix(0.5, 1.0, exp(-tail * 0.5)), v = k * (0.75 + 0.7 * edge + 0.8 * tip) * light; vec3 c = mix(ca * (0.6 + 0.6 * n), vec3(1.0), clamp(edge + tip, 0.0, 1.0)); OUT; }`, { go: 0, turn: s.turn, ca: s.ca }), 885, THREE.DoubleSide);
+    blade.rotation.set(-Math.PI / 2, 0.1 * s.turn, Math.atan2(-s.dz, s.dx) - s.turn * 1.4); blade.position.y = 0.95; const dust = wave(v, s, R);
+    // (seen from within: the same ring standing, a hand high)
+    const band = v.mesh(v.pipe, paint('varying vec2 at; void main() { float a = atan(position.z, position.x); at = vec2(a, position.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', `varying vec2 at; void main() { float a = -at.x * turn, head = go * 6.6 - 0.3, tail = mod(head - a, 6.2831853), on = step(tail, go * 6.6), n = fbm(vec3(cos(a) * 3.0, sin(a) * 3.0, at.y * 5.0)), gone = 1.0 - open;
+        float left = smoothstep(gone * 1.4 - 0.3, gone * 1.4, n * 0.8 + 0.25), edge = smoothstep(0.16, 0.05, abs(at.y - 0.5)), body = smoothstep(0.5, 0.1, abs(at.y - 0.5)) * (0.35 + 0.9 * n), tip = smoothstep(0.2, 0.0, tail) * smoothstep(0.5, 0.2, abs(at.y - 0.5)) * step(go, 0.99), k = clamp(edge + body * 0.8 + tip, 0.0, 1.0) * on * left * mix(0.5, 1.0, exp(-tail * 0.4)), v = k * (0.7 + 0.8 * edge) * light; vec3 c = mix(ca * (0.6 + 0.6 * n), vec3(1.0), clamp(edge + tip, 0.0, 1.0)); OUT; }`, { go: 0, turn: s.turn, ca: s.ca }), 886, THREE.DoubleSide);
+    band.position.y = 0.72; band.rotation.y = blade.rotation.z; g.add(blade, band, dust);
+    g.step = (dt, o) => { const k = o.t / o.life; v.tick(g, o.t, 1 - k ** 3); band.material.uniforms.go.value = clamp01(o.t / 0.26); band.material.uniforms.open.value = clamp01((o.life - o.t) / 0.5); band.scale.set(R * 0.95, 0.46, R * 0.95); blade.material.uniforms.go.value = clamp01(o.t / 0.26); blade.material.uniforms.open.value = clamp01((o.life - o.t) / 0.5); blade.scale.setScalar(R * (0.94 + 0.08 * k)); dust.material.uniforms.go.value = k; };
     return g;
   },
+  // the point driven home, as often as it strikes: a long bright spike, the air ringing off it
   thrust(v, s) {
-    const g = new THREE.Group(), jet = new THREE.Group(), lance = v.mesh(v.pipe, paint(`varying vec2 at; varying float rim; void main() { float h = position.y, a = atan(position.z, position.x), r = pow(1.0 - h, 0.7) * (0.25 + 0.75 * smoothstep(0.0, 0.3, h)); vec4 mv = modelViewMatrix * vec4(cos(a) * r, h, sin(a) * r, 1.0); at = vec2(a, h); rim = abs(dot(normalize(normalMatrix * vec3(cos(a), 0.0, sin(a))), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
-      `varying vec2 at; varying float rim; void main() { float n = fbm(vec3(cos(at.x) * 3.0, sin(at.x) * 3.0, at.y * 5.0 - t * 16.0)), body = smoothstep(0.3, 0.6, n + 0.3 * at.y) * (0.5 + 0.5 * rim) * smoothstep(go - 1.2, go, at.y) * step(at.y, go) * open, v = body * light * 1.5, k = body * 0.6; vec3 c = mix(ca, vec3(1.0), at.y * n); OUT; }`, { go: 0, ca: s.ca }), 885, THREE.DoubleSide);
-    const sparks = v.motes('jet', { count: 60, size: 0.035, reach: 0.5, high: 1, rate: 2.6, stretch: 0.06, a: s.cb, b: s.ca });
-    jet.add(lance); g.add(jet, sparks);
-    const from = new THREE.Vector3(), to = new THREE.Vector3();
-    g.step = (dt, o) => { from.set(o.x, o.y, o.z); const len = between(jet, o, from, to.set(o.x + o.dx * o.len, o.y - 0.15, o.z + o.dz * o.len), 0.55), k = o.t / o.life; v.tick(g, o.t, 1 - k * k); lance.material.uniforms.go.value = Math.min(1.7, k * 2.6); sparks.quaternion.copy(jet.quaternion); sparks.material.uniforms.high.value = len; };
+    const g = new THREE.Group(), n = Math.min(6, s.n || 1), every = beat(s, LAND.thrust.every), five = s.move?.star, from = new THREE.Vector3(), to = new THREE.Vector3();
+    const list = Array.from({ length: n }, (_, i) => {
+      const jet = new THREE.Group(), lance = v.mesh(v.pipe, paint(`varying vec2 at; varying float rim; void main() { float h = position.y, a = atan(position.z, position.x), r = (0.10 + 0.90 * smoothstep(0.0, 0.62, h)) * pow(max(0.0, (1.0 - h) / 0.38), 0.75); if (h < 0.62) r = 0.10 + 0.90 * smoothstep(0.0, 0.62, h); vec4 mv = modelViewMatrix * vec4(cos(a) * r, h, sin(a) * r, 1.0); at = vec2(a, h); rim = abs(dot(normalize(normalMatrix * vec3(cos(a), 0.0, sin(a))), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
+        `varying vec2 at; varying float rim; void main() { float n = fbm(vec3(cos(at.x) * 2.5, sin(at.x) * 2.5, at.y * 3.0 - t * 9.0)), on = smoothstep(go - 0.9, go - 0.1, at.y) * step(at.y, go), left = smoothstep((1.0 - open) * 1.3 - 0.3, (1.0 - open) * 1.3, n + 0.2 * at.y), core = max(pow(rim, 2.5), smoothstep(0.35, 0.9, at.y) * 0.8), k = clamp(core + 0.3 + 0.4 * n, 0.0, 1.0) * on * left, v = k * (0.8 + 0.9 * core) * light; vec3 c = mix(ca, vec3(1.0), clamp(core * 1.1 * at.y + 0.15, 0.0, 1.0)); OUT; }`, { go: 0, ca: s.ca }), 885, THREE.DoubleSide);
+      const rings = [0.45, 0.72, 0.95].map(h => { const m = v.mesh(v.disc, paint(PLAIN, `varying vec2 at; void main() { float r = length(at), w = fbm(vec3(at * 4.0, seed)), k = smoothstep(0.16, 0.0, abs(r - 0.84)) * (0.35 + 0.9 * w) * open, v = k * light; vec3 c = mix(ca, vec3(1.0), 0.55); OUT; }`, { ca: s.ca, seed: h * 9 + i }), 886, THREE.DoubleSide); m.rotation.x = Math.PI / 2; m.position.y = h; m.userData.h = h; return m; });
+      jet.add(lance, ...rings); g.add(jet);
+      return { jet, lance, rings, x: five ? 0.5 * Math.sin(i * 2.5133) : n > 1 ? 0.24 * Math.sin(i * 2.4 + 0.6) : 0, y: five ? 0.45 * Math.cos(i * 2.5133) + 0.1 : n > 1 ? 0.2 * Math.cos(i * 1.9) : 0 };
+    });
+    g.step = (dt, o) => {
+      v.tick(g, o.t, 1);
+      list.forEach((q, i) => {
+        const t = o.t - i * every, k = clamp01(t / 0.1); q.jet.visible = t > 0;
+        if (t <= 0) return;
+        const wide = 0.15, len = between(q.jet, o, from.set(o.x - o.dz * (0.42 + q.x) + o.dx * 0.6, o.y - 0.3 + q.y, o.z + o.dx * (0.42 + q.x) + o.dz * 0.6), to.set(o.x + o.dx * o.len - o.dz * q.x * 0.5, o.y - 0.25 + q.y * 0.4, o.z + o.dz * o.len + o.dx * q.x * 0.5), wide);
+        q.lance.material.uniforms.go.value = 0.2 + 0.85 * k; q.lance.material.uniforms.open.value = clamp01(1 - (t - 0.12) / 0.32);
+        for (const m of q.rings) { const u = clamp01((t - 0.09 * m.userData.h) / 0.35); m.visible = u > 0 && u < 1; m.scale.set((0.25 + 0.75 * u) / wide * 0.75, (0.25 + 0.75 * u) / wide * 0.75, 1 / len); m.material.uniforms.open.value = (1 - u) ** 1.5; }
+      });
+    };
     return g;
   },
 

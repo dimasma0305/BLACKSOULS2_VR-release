@@ -7,13 +7,22 @@ import { isFoliageTile } from './foliage.js';
 export const MAX_COLS = 3, MAX_ROWS = 3, MAX_AREA = 4;       // tiles: anything bigger is tall, or a building, a wood, a wall
 export const TALL = { cols: 4, rows: 6 };                    // a tree, a post, a statue: one that turns to the viewer falls over whole
 export const TOUGH = { wood: 2, stone: 3, plant: 2, other: 1 };
-// drawings that are no thing to break, looked at on the original sheets: a cell's bars, a stain of blood
-const NEVER = { Inside_B: [244, 245, 246, 247, 252, 253, 254, 255], Inside_C: [28] };
+// drawings that are no thing to break, looked at on the original sheets: a stain of blood
+const NEVER = { Inside_C: [28] };
 const WINDOW = 5;                                            // tiles round a thing looked at for a way past it
 
 // may an upright box of the map view (mapmesh.js boxes) break at all: small ('tall': one that falls over), on the ground,
-// nobody's wall or gate
-export function uprightBreaks(box, { long, names, furniture, trees = null }) {
+// nobody's wall or gate. What is none of these - a long fence, a shelf along a wall, an arch, a lamp over the floor -
+// breaks too, a piece of it at a time: 'row'
+export function uprightBreaks(box, opts) {
+  const whole = breaksWhole(box, opts);
+  if (whole) return whole;
+  const tiles = (box.line || box.cols).flatMap(c => c.tiles).filter(Boolean);
+  return tiles.length && !tiles.some(t => never(t, opts.names)) ? 'row' : false;
+}
+const never = (t, names) => t < 1024 && NEVER[names?.[5 + (t >> 8)]]?.includes(t & 255);
+function breaksWhole(box, { long, names, furniture, trees = null }) {
+  if (box.tree) return 'tall';                               // (known for a tree by hand - tree-list.js)
   const { cols } = box, rows = Math.max(...cols.map(c => c.tiles.length));
   const single = !box.fixed && !box.slab;
   if (box.line || box.arch || box.flat || cols.length > (single ? TALL.cols : MAX_COLS) || rows > (single ? TALL.rows : MAX_ROWS)) return false;
@@ -23,7 +32,7 @@ export function uprightBreaks(box, { long, names, furniture, trees = null }) {
   if (cols.some(c => c.elev || c.star || c.whole || c.arch)) return false;
   if (!furniture && cols.some(long)) return false;
   if (!furniture && rows > 1 && cols.some(c => c.againstWall)) return false;      // (a barred door, a niche: the wall's)
-  if (tree && !tall || tiles.some(t => t < 1024 && NEVER[names?.[5 + (t >> 8)]]?.includes(t & 255))) return false;
+  if (tree && !tall || tiles.some(t => never(t, names))) return false;
   return tall ? 'tall' : true;
 }
 

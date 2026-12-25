@@ -35,6 +35,8 @@ for (const [sheet, ids] of [['Inside_B', [104, 105, 106]], ['VXTileD', [72, 102,
   const list = PROFILES[sheet] ||= {};
   for (const id of ids) list[id] = { kind: 'stool', front: id, seat: 5, foot: 23, direction: 2 };
 }
+// (the library's round stools)
+PROFILES.f35a79042e44ba6a46f422ea4aac8ee8_793d3d845d8388f7cdea162b1404daa4 = { 69: { kind: 'stool', front: 69, seat: 8, foot: 20, direction: 2 } };
 // Loose covers, open pages and scattered papers, drawn from above. Bookcases
 // and the game's animated floating-book character sheets are separate artwork.
 for (const [sheet, ids] of [['Inside_C', Array.from({ length: 25 }, (_, i) => 56 + i)], ['VXTileD', [204, 205]]]) {

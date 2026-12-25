@@ -14,13 +14,13 @@ const { Breakables } = await import('../src/combat/breakables.js');
 const { MapGrid, T, buildMapMesh } = await import('../src/world/mapmesh.js');
 
 const names = ['', '', '', '', '', 'Inside_B', 'Inside_C', 'VXTileD', 'RoyalTileset-TileB'];
-const FLOOR = 2816, CRATE = 224, CHAIR = 578, TABLE = 96, POT = 300;
+const FLOOR = 2816, CRATE = 224, CHAIR = 578, TABLE = 96, POT = 300, COUNTER = 3200;
 const art = (w = 32, h = 32, rgb = [150, 100, 50]) => {
   const px = new Uint8ClampedArray(w * h * 4);
   for (let y = 4; y < h; y++) for (let x = 5; x < w - 5; x++) px.set([...rgb, 255], (y * w + x) * 4);
   return px;
 };
-// a drawn room: c crate, h chair, t table, p pot, # nowhere to walk, . floor
+// a drawn room: c crate, h chair, t table, b counter (of the ground's tiles), p pot, # nowhere to walk, . floor
 async function room(t, rows, { events = [], loop = false } = {}) {
   const old = { ...G }, doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   t.after(() => {
@@ -36,7 +36,9 @@ async function room(t, rows, { events = [], loop = false } = {}) {
   data.fill(FLOOR, 0, w * h);
   flags[0] = 16;
   for (const id of [CRATE, CHAIR, TABLE, POT, 2864]) flags[id] = 15;
+  flags[COUNTER] = 15 | 0x80;
   rows.forEach((r, y) => [...r].forEach((c, x) => {
+    if (c === 'b') data[x + y * w + w * h] = COUNTER;
     if (c === '#') data[x + y * w] = 2864;
     const id = { c: CRATE, h: CHAIR, t: TABLE, p: POT }[c];
     if (id) data[x + y * w + 2 * w * h] = id;
@@ -58,12 +60,12 @@ async function room(t, rows, { events = [], loop = false } = {}) {
   const b = new Breakables(combat, { pixels: p => { const pw = p.cols.length * 32, ph = Math.max(...p.cols.map(c => c.length)) * 32; return { px: art(pw, ph), w: pw, h: ph }; } });
   t.after(() => b.clear());
   b.sync();
-  const prop = (x, y) => b.byCell.get(`${x},${y}`);
-  const hit = (x, y, power = 9) => { b.time += 1; return b.strike(prop(x, y), power, new THREE.Vector3((x + 0.5) * T, 1, (y + 2) * T)); };
+  const prop = (x, y) => b.byCell.get(`${x},${y}`)?.[0];
+  const hit = (x, y, power = 3.9) => { b.time += 1; return b.strike(prop(x, y), power, new THREE.Vector3((x + 0.5) * T, 1, (y + 2) * T)); };
   return { b, combat, mesh, grid, prop, hit, at, sounds, broken: (x, y) => !!b.state.get(b.key(prop(x, y)))?.broken };
 }
 // the area the map's meshes draw over a cell above its floor
-function drawnOver(mesh, x, y) {
+function drawnOver(mesh, x, y, wide = 0.5) {
   let area = 0;
   const v = [0, 1, 2].map(() => new THREE.Vector3()), m = new THREE.Matrix4(), tri = new THREE.Triangle();
   mesh.group.updateMatrixWorld(true);
@@ -79,7 +81,7 @@ function drawnOver(mesh, x, y) {
           q.applyMatrix4(m).applyMatrix4(o.matrixWorld);
         });
         const cx = (v[0].x + v[1].x + v[2].x) / 3 / T, cz = (v[0].z + v[1].z + v[2].z) / 3 / T, cy = (v[0].y + v[1].y + v[2].y) / 3;
-        if (cy > 0.05 && Math.abs(cx - x - 0.5) <= 0.5 && Math.abs(cz - y - 0.5) <= 0.55) area += tri.set(...v).getArea();
+        if (cy > 0.05 && Math.abs(cx - x - 0.5) <= wide && Math.abs(cz - y - 0.5) <= 0.55) area += tri.set(...v).getArea();
       }
     }
   });
@@ -105,43 +107,45 @@ test('the map lists its small things, and breaking one takes away its drawing an
   assert.equal(r.combat.root.children.length, 0);
 });
 
-test('what stops up a way does not break', async t => {
+test('what stops up a way breaks too, and opens nothing: the cell stays shut, with a stump on it', async t => {
   const gate = await room(t, ['.....', '..c..', '.....']);
   G.map.blockedCells = new Set([0, 1, 3, 4].map(x => x + 5));
-  assert.equal(gate.hit(2, 1), false); assert.equal(gate.broken(2, 1), false);
+  const shut = [2, 4, 6, 8].map(d => gate.grid.passable(2, 1, d));
+  assert.equal(gate.hit(2, 1), true); assert.equal(gate.broken(2, 1), true);
+  assert.deepEqual([2, 4, 6, 8].map(d => gate.grid.passable(2, 1, d)), shut); assert.ok(gate.b.state.get(gate.b.key(gate.prop(2, 1))).stump);
   const open = new Set(['0,0', '1,0', '2,0', '0,1', '2,1', '0,2', '1,2', '2,2']);
   assert.equal(plugsWay([[1, 1]], (x, y) => open.has(`${x},${y}`)), false);
   open.delete('0,1'); open.delete('2,1');
   assert.equal(plugsWay([[1, 1]], (x, y) => open.has(`${x},${y}`)), true);
 });
 
-test('what an event stands on or began on does not break', async t => {
-  const story = await room(t, ['.....', '.c.c.', '.....'], { events: [{ x: 0, y: 0, event: { x: 1, y: 1 } }] });
-  assert.equal(story.hit(1, 1), false, 'where an event began');
+test('what something seen of the story stands on does not break', async t => {
+  const story = await room(t, ['.....', '.c.c.', '.....'], { events: [{ x: 1, y: 1, characterName: 'someone', event: { x: 0, y: 0 } }] });
+  assert.equal(story.hit(1, 1), false, 'someone there');
   assert.equal(story.hit(3, 1), true);
-  G.map.eventList = [{ x: 1, y: 1, event: { x: 0, y: 0 } }];
-  assert.equal(story.hit(1, 1), false, 'where it stands now');
+  G.map.eventList = [{ x: 1, y: 1, characterName: '', event: { x: 1, y: 1 } }];
+  assert.equal(story.hit(1, 1), true, 'nothing seen there');
 });
 
-test('walls, gates and buildings are never on the list; what is tall and turns falls over whole', () => {
+test('all that stands is on the list: whole, tall ones that fall over, and long or fixed ones a piece at a time; stains are not', () => {
   const col = (tiles, extra = {}) => ({ tiles, elev: false, star: false, whole: false, arch: false, ...extra });
-  const ok = (cols, box = {}, opts = {}) => uprightBreaks({ cols, ...box }, { long: () => false, names, furniture: false, ...opts });
+  const ok = (cols, box = {}, opts = {}) => uprightBreaks({ cols, ...box, ...(box.line ? { line: cols } : {}) }, { long: () => false, names, furniture: false, ...opts });
   assert.equal(ok([col([POT])]), true); assert.equal(ok([col([POT, POT]), col([POT, POT])]), true);
   // (one that turns to the viewer: a tree, a post; one with sides, or fixed to its place, is a building)
   const wide = (n, h) => Array.from({ length: n }, () => col(Array(h).fill(POT)));
   for (const cols of [wide(1, 4), wide(2, 3), wide(4, 6)]) {
     assert.equal(ok(cols), 'tall');
-    for (const box of [{ fixed: true }, { slab: {} }, { line: true }, { arch: true }]) assert.equal(ok(cols, box), false);
+    for (const box of [{ fixed: true }, { slab: {} }, { line: true }, { arch: true }]) assert.equal(ok(cols, box), 'row');
   }
   assert.equal(ok(wide(2, 2), {}, { trees: new Set([POT]) }), 'tall', 'a tree of the sandbox');
-  assert.equal(ok(wide(5, 2)), false); assert.equal(ok(wide(1, 7)), false);
-  assert.equal(ok([col([252, 244])]), false, 'prison bars'); assert.equal(ok([col([256 + 28])]), false, 'a stain');
-  for (const box of [{ line: true }, { arch: true }, { flat: true }]) assert.equal(ok([col([POT])], box), false);
-  for (const extra of [{ elev: true }, { star: true }, { whole: true }, { arch: true }]) assert.equal(ok([col([POT], extra)]), false);
-  assert.equal(ok([col([POT])], {}, { long: () => true }), false);
-  assert.equal(ok([col([POT, POT], { againstWall: true })]), false, 'a barred door in a wall');
+  assert.equal(ok(wide(5, 2)), 'row'); assert.equal(ok(wide(1, 7)), 'row');
+  assert.equal(ok([col([252, 244])]) !== false, true, 'prison bars'); assert.equal(ok([col([256 + 28])]), false, 'a stain');
+  for (const box of [{ line: true }, { arch: true }, { flat: true }]) assert.equal(ok([col([POT])], box), 'row');
+  for (const extra of [{ elev: true }, { star: true }, { whole: true }, { arch: true }]) assert.equal(ok([col([POT], extra)]), 'row');
+  assert.equal(ok([col([POT])], {}, { long: () => true }), 'row');
+  assert.equal(ok([col([POT, POT], { againstWall: true })]), 'row', 'a barred door in a wall');
   assert.equal(ok([col([POT], { againstWall: true })]), true); assert.equal(ok([col([CRATE, CRATE], { againstWall: true })], {}, { furniture: true }), true);
-  assert.equal(uprightBreaks({ cols: [col([130])] }, { long: () => false, names: ['', '', '', '', '', 'do2'], furniture: false }), false);
+  assert.equal(uprightBreaks({ cols: [col([130])] }, { long: () => false, names: ['', '', '', '', '', 'do2'], furniture: false }), 'row');
 });
 
 test('plain blows wear a thing down, one swing counts once, and harder ones do it sooner', async t => {
@@ -243,12 +247,14 @@ test('index runs follow a buffer into its chunks, and hiding and showing give ba
 test('pieces fall, come to rest on the floor, stay bounded and are freed', () => {
   const parent = new THREE.Group(), d = new Debris(parent, 20);
   for (let i = 0; i < 50; i++) d.throwBlock({ x: 0, y: 1, z: 0 }, { x: 1, y: 2, z: 0.5 }, 0.2, new THREE.Color(1, 0, 0));
-  assert.equal(d.blocks.length, 20); assert.equal(d.mesh.count, 20);
+  assert.equal(d.blocks.length, 20); assert.equal(d.count, 20);
   for (let k = 0; k < 200; k++) d.update(0.05, () => 0.5, () => -Infinity);
-  assert.equal(d.moving, false); assert.ok(d.blocks.every(b => Math.abs(b.y - 0.6) < 1e-6));
+  assert.equal(d.moving, false); assert.ok(d.blocks.every(b => b.y > 0.53), 'on the floor or on one another, not in it');
+  assert.ok(d.blocks.some(b => b.y < 0.61));
+  d.blocks.length = 0; d.next = 0;
   d.throwBlock({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 1, z: 0 }, 0.2, new THREE.Color(1, 0, 0));
   for (let k = 0; k < 200; k++) d.update(0.05, () => 0, () => 0.75);
-  assert.ok(d.blocks.some(b => Math.abs(b.y - 0.85) < 1e-6), 'on the table, not in it');
+  assert.ok(d.blocks.some(b => b.y > 0.77 && b.y < 0.87), 'on the table, not in it');
   d.addStump(new THREE.BoxGeometry(), new THREE.Vector3());
   d.dispose(); assert.equal(parent.children.length, 0);
 });
@@ -296,7 +302,7 @@ async function grove(t) {
 test('a tall one goes over away from the blow, comes to rest and leaves its stump; the area is whole again after', async t => {
   const r = await grove(t);
   r.b.strike(r.prop, 1, r.from); assert.equal(r.b.logs.length, 0, 'one light blow is not enough');
-  r.b.time += 1; r.b.strike(r.prop, 5, r.from);
+  r.b.time += 1; r.b.strike(r.prop, 3.9, r.from);
   const [log] = r.b.logs;
   assert.ok(log && log.dz < -0.99, 'away from the blow');
   assert.ok(r.b.state.get(r.b.key(r.prop)).stump, 'the cell keeps something on it');
@@ -333,4 +339,48 @@ test('a falling thing leans on a wall in its way, and is drawn half as fine', ()
   const c = coarse(art(32, 32), 32, 32);
   assert.deepEqual([c.w, c.h, c.px.length], [16, 16, 1024]);
   assert.equal(c.px[(12 * 16 + 8) * 4], 150); assert.equal(c.px[3], 0);
+});
+
+test('a stump can be hewn away as well, and then nothing stands there; harder blows leave none at all', async t => {
+  const r = await room(t, ['.....', '.c.h.', '.....']);
+  while (!r.broken(1, 1)) r.hit(1, 1);
+  const st = r.b.state.get(r.b.key(r.prop(1, 1)));
+  assert.ok(st.stump); assert.equal(r.b.gone(1, 1), false);
+  const from = new THREE.Vector3(2.5 * T, 1, 4 * T);
+  for (let i = 0; i < 6 && st.stump; i++) { r.b.time += 1; const left = r.b.remains(1, 1).find(o => o.st === st); assert.ok(left, 'it can be struck'); r.b.hew(left, 2, from, from); }
+  assert.equal(st.stump, null); assert.equal(r.b.gone(1, 1), true); assert.equal(r.b.remains(1, 1).length, 0);
+  while (!r.broken(3, 1)) r.hit(3, 1, 9);
+  assert.equal(r.b.gone(3, 1), true);
+});
+
+test('a hole draws in what stands near it, one after another, and lets it go in pieces', async t => {
+  const r = await room(t, ['.......', '.c...h.', '.......']), at = new THREE.Vector3(2.5 * T, 2.3, 1.5 * T);
+  for (let i = 0; i < 200 && !r.broken(1, 1); i++) { r.b.pull(at, 9, 36, 1 / 60, { hold: 0.8, tear: 2.5 }); r.b.update(1 / 60, false); }
+  assert.ok(r.broken(1, 1)); assert.equal(r.broken(5, 1), false, 'too far to be torn up'); assert.equal(r.b.gone(1, 1), true);
+  r.b.burst(at, 9, 8);
+  for (let i = 0; i < 400; i++) r.b.update(1 / 60, false);
+  assert.equal(r.b.adrift.length, 0);
+  r.b.clear(); assert.equal(r.b.state.size, 0);
+});
+
+test('a counter that is part of the ground breaks a tile at a time, is gone for all who ask, and comes back', async t => {
+  const r = await room(t, ['......', '.bbb..', '......']), m = r.mesh;
+  const tiles = Int16Array.from(r.grid.data), whole = [1, 2, 3].map(x => drawnOver(m, x, 1, 0.45));
+  assert.ok(whole.every(a => a > 0.5), whole.join());
+  assert.deepEqual([1, 2, 3].map(x => [r.prop(x, 1)?.kind, m.isBlock(x, 1), m.isSolid(x, 1), m.solidTopAt(x, 1)]), Array(3).fill(['low', true, true, 0.5]));
+  assert.equal(m.isBlock(4, 1), false);
+  while (!r.broken(2, 1)) r.hit(2, 1, 9);
+  assert.ok(drawnOver(m, 2, 1, 0.45) < 1e-6); assert.ok(Math.abs(drawnOver(m, 1, 1, 0.45) - whole[0]) < 1e-6);
+  assert.deepEqual([m.isSolid(2, 1), m.solidTopAt(2, 1), m.solidHeight(2, 1), m.floorAt(2, 1), m.isBlock(2, 1)], [false, -Infinity, 0, 0, true]);
+  assert.equal(m.isSolid(1, 1), true); assert.deepEqual(r.grid.data, tiles);
+  r.b.clear();
+  assert.deepEqual([m.isSolid(2, 1), m.solidTopAt(2, 1)], [true, 0.5]); assert.ok(Math.abs(drawnOver(m, 2, 1, 0.45) - whole[1]) < 1e-6);
+});
+
+test('setBlock only ever takes away what is a block of its own', async t => {
+  const r = await room(t, ['#####', '#.b.#', '#####']);
+  r.mesh.setBlock(0, 0, false); r.mesh.setBlock(1, 1, false);
+  assert.equal(r.mesh.isSolid(0, 0), true); assert.equal(r.mesh.isSolid(1, 1), false);
+  r.mesh.setBlock(2, 1, false); assert.equal(r.mesh.isSolid(2, 1), false);
+  r.mesh.setBlock(2, 1, true); assert.equal(r.mesh.isSolid(2, 1), true);
 });

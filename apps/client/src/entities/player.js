@@ -5,6 +5,7 @@ import { T } from '../world/mapmesh.js';
 import { movementSpeedRate } from '../game/movement-speed.js';
 import { eventActionPosition } from './event-position.js';
 import { DialogueCamera } from './dialogue-camera.js';
+import { SWIM } from '../world/swim.js';
 
 const R = 0.22;          // body radius in tiles (~0.33 m)
 const EVENT_R = 0.24;    // blocking event radius in tiles (about a person, like the player)
@@ -81,6 +82,7 @@ export class Player {
     this.rig.position.x += (tx + 0.5) * T - head.x;
     this.rig.position.z += (ty + 0.5) * T - head.z;
     this.floorY = G.floorAt ? G.floorAt(tx, ty) : 0;
+    G.swim?.left();
     this.fallV = 0; this.jumpY = 0; this.jumpV = 0;
     this.knock = null;
     this.carry = null;                // (carried off over walls - startCarry: put down where it is taken)
@@ -119,7 +121,7 @@ export class Player {
       if (k >= 1) { a.phase = 'hold'; a.t = 0; }
     } else if (a.phase === 'hold') a.y = a.top + Math.sin(a.t * 1.7) * 0.12;
     else if (a.phase === 'drop') { a.v += 22 * dt; a.y -= a.v * dt; }
-    else a.y -= 2.4 * dt;
+    else a.y -= (a.sink || 2.4) * dt;
     if (a.y > 0 || a.phase === 'up' || a.phase === 'hold') return a.y;
     // down
     this.air = null;
@@ -212,7 +214,7 @@ export class Player {
         else if (Math.abs(t) < 0.3) this.snapReady = true;
       } else if (t) this.rotateRigAroundHead(-t * THREE.MathUtils.degToRad(s.smoothTurnSpeed) * dt);
     } else {
-      if (!G.combat?.quick?.isOpen && !G.emotes?.ring.isOpen) {     // the mouse picks a quick slot / an emote instead
+      if (!G.combat?.quick?.isOpen && !G.emotes?.ring.isOpen && !G.combat?.cheat?.brush) {     // the mouse picks a quick slot / an emote instead
         this.yaw -= input.mouse.dx * 0.0025;
         this.pitch = THREE.MathUtils.clamp(this.pitch - input.mouse.dy * 0.0025, -1.45, 1.45);
       }
@@ -280,6 +282,7 @@ export class Player {
       let speed = s.moveSpeed * movementSpeedRate(pc, G.combat?.inCombat ? G.combat.battles : null) * (run ? s.runMultiplier : 1);
       if (G.vr) speed *= s.vrSpeed ?? 2;
       if (G.combat?.inCombat && G.combat.guardUp) speed *= 0.55;
+      if (G.swim?.swimming) speed *= SWIM.pace;
       speed *= G.combat?.groundMagic?.playerPace(fx, fy) ?? 1;     // (ice underfoot - combat/ground-magic.js)
       mvx = (f.x * fwd - f.z * side) * speed * dt / T;
       mvy = (f.z * fwd + f.x * side) * speed * dt / T;
@@ -346,8 +349,9 @@ export class Player {
     // the logical facing follows the view, except while an event runs: it keeps facing what was talked to
     // (an event's "move forward" must go there, not where the head happens to turn)
     if (!G.map.interpreter.running()) pc.direction = this.facingDir();
+    G.swim?.update(dt);
     this.updateHeight(dt);
-    this.updateFootsteps(dt, this.runningNow, this.jumpY > 0.05 || this.dodge.t > 0);
+    this.updateFootsteps(dt, this.runningNow, this.jumpY > 0.05 || this.dodge.t > 0 || !!G.swim?.swimming);
     this.afterMove();
   }
 
@@ -380,14 +384,15 @@ export class Player {
   // follow the floor (stairs, slopes, pits) and the cosmetic jump
   updateHeight(dt) {
     const pc = G.map.playerChar;
-    const target = G.floorAt ? G.floorAt(pc.fx, pc.fy) : 0;
+    const wet = G.swim?.swimming ? G.swim.feet(pc.fx, pc.fy, G.vr ? Math.max(0.6, this.headWorld(tmpV).y - this.rig.position.y) : G.settings.eyeHeight) : null;
+    const target = wet ?? (G.floorAt ? G.floorAt(pc.fx, pc.fy) : 0);
     if (this.floorY === undefined) this.floorY = target;
     if (target < this.floorY - 0.3) {            // stepped off an edge: fall
       this.fallV = (this.fallV || 0) + 9.8 * dt;
       this.floorY = Math.max(target, this.floorY - this.fallV * dt);
     } else {
       this.fallV = 0;
-      this.floorY += (target - this.floorY) * Math.min(1, dt * 14);
+      this.floorY += (target - this.floorY) * Math.min(1, dt * (wet === null ? 14 : 6));
     }
     // jump (A / C): only a feel thing, collision stays on the grid
     if (this.jumpY === undefined) { this.jumpY = 0; this.jumpV = 0; }
@@ -466,7 +471,7 @@ export class Player {
       G.combat?.onPlayerStep?.();
     }
     // action button
-    if (this.canMove() && G.input.interact() && !G.ui.consumedConfirm) { if (G.coop?.phantom) this.askBossAction(); else this.tryAction(); }
+    if (this.canMove() && !this.outOfReach() && G.input.interact() && !G.ui.consumedConfirm) { if (G.coop?.phantom) this.askBossAction(); else this.tryAction(); }
   }
   // (a co-op phantom) the action button on an event of the host's world (a boss fight by the rules, a door when the
   // guests go their own way): under the player, or in front of it
@@ -499,9 +504,11 @@ export class Player {
   }
   // World grabs use the same event and co-op authority path as the action button.
   // Never grant inventory directly or report an event that refused to start.
+  // (from the water nothing of the story's is begun: it may stand where one cannot walk to yet)
+  outOfReach() { return !!G.swim?.swimming && !G.sandbox?.active; }
   startActionEvent(ev) {
     const map = G.map, pc = map?.playerChar;
-    if (!pc || !this.canMove() || G.ui?.sceneOpen || G.combat?.gripAdjust || map.interpreter.running()) return false;
+    if (!pc || !this.canMove() || this.outOfReach() || G.ui?.sceneOpen || G.combat?.gripAdjust || map.interpreter.running()) return false;
     if (!this.actionEventReady(ev) || map.eventList.some(other => other.starting)) return false;
     const position = eventActionPosition(ev, map, pc);
     if (!position) return false;
@@ -642,12 +649,13 @@ export class Player {
     if (!inA && !inB) return false;
     if (!inA || !inB) return true;
     const onA = d === 6 ? px < i + 1 : py < j + 1;
-    return onA ? !m.playerEdgePassable(i, j, d) : !m.playerEdgePassable(ni, nj, 10 - d);
+    const [x, y, way] = onA ? [i, j, d] : [ni, nj, 10 - d];
+    return !m.playerEdgePassable(x, y, way) && !G.swim?.edge(x, y, way);       // (into, through and out of deep water - swim.js)
   }
 
   checkBump(mvx, mvy, fx, fy) {
     const phantom = !!G.coop?.phantom;
-    if (this.bumpCooldown > 0 || G.map.interpreter.running()) return;
+    if (this.bumpCooldown > 0 || G.map.interpreter.running() || this.outOfReach()) return;
     const l = Math.hypot(mvx, mvy);
     if (l < 1e-5) return;
     const ux = mvx / l, uy = mvy / l;

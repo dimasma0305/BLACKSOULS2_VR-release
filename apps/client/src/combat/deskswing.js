@@ -59,14 +59,22 @@ const CUTS = [
   { name: 'Unterhau', f: [0.14, 0.02, -1], s: [1, 1, 0], a0: -1.45, a1: 1.35, from: [-0.2, -0.36, -0.44], mid: [0.04, -0.18, -0.6], to: [0.28, -0.04, -0.44] },
   { name: 'Zwerchhau', f: [0, -0.06, -1], s: [-1, 0, 0], a0: -1.6, a1: 1.4, from: [0.32, -0.16, -0.38], mid: [0.04, -0.16, -0.62], to: [-0.28, -0.18, -0.44] },
   { name: 'Mittelhau', f: [0, -0.04, -1], s: [1, 0, 0], a0: -1.55, a1: 1.4, from: [-0.28, -0.18, -0.44], mid: [0.02, -0.16, -0.62], to: [0.32, -0.15, -0.4] },
-].map(c => {
+].map(whole);
+// (its sides found once)
+function whole(c) {
   const f = V(c.f).normalize(), s0 = V(c.s);
   const s = s0.addScaledVector(f, -s0.dot(f)).normalize();
   const up = new THREE.Vector3().crossVectors(f, s).addScaledVector(new THREE.Vector3(0, 0, 1), TILT).normalize();
   const cut = { ...c, f, s, up, from: V(c.from), mid: V(c.mid), to: V(c.to) };
   cut.q0 = orient(bladeAt(cut, c.a0), up);          // (drawn back: where the cut starts)
   return cut;
-});
+}
+// ... one that goes any way at all: roll (0: level, over 0: rising, -PI / 2: straight down) and side as the strokes of an art
+// have them (world/great-forms.js strokesOf)
+export function cutAlong(roll, side = 1) {
+  const x = Math.cos(roll) * side, y = Math.sin(roll);
+  return whole({ f: [-0.12 * x, -0.1 - 0.06 * y, -1], s: [x, y, 0], a0: -1.75, a1: 1.45, from: [0.04 - 0.32 * x, -0.16 - 0.27 * y, -0.4], mid: [0.04, -0.16, -0.64], to: [0.04 + 0.3 * x, -0.18 + 0.28 * y, -0.46] });
+}
 // the charge's guard (Ochs: raised beside the head, the point to the front - at what is before the eyes) and the
 // thrust's end (Stich: the arm out, the point on into it)
 const OCHS = pose([0.2, -0.08, -0.26], [-0.24, -0.02, -0.97]);
@@ -111,8 +119,39 @@ export function deskBlowPose(which, k, start = which === 'thrust' ? OCHS : DESK_
   const out = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
   return which === 'thrust' ? thrustPose(k, start, out) : cutPose(CUTS[which], k, start, out);
 }
+// how a cut goes, to the eyes: { f: where the blade points as it passes the front, s: the way its tip goes }; null: a thrust
+export const deskWay = style => (CUTS[style] ? { f: CUTS[style].f, s: CUTS[style].s } : null);
 export const DESK_CUTS = CUTS.map(c => c.name);
 const _rest = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+
+// the strokes of an art, one after another: list: [{ wait (s until it has passed the middle), roll, side } | { wait, stab, i }]
+// each is drawn back for as long as there is before it (raised, and held there, where that is long), and then cuts
+const ART_CUT = 0.13, ART_REST = 0.24;
+export function artMoves(list) {
+  let from = 0;
+  return list.map((o, i) => {
+    const next = list[i + 1], hit = Math.max(from + 0.06, o.wait + 0.05), end = next ? Math.min(hit + ART_CUT / 2, Math.max(hit, next.wait)) : hit + ART_CUT / 2, m = { from, hit: Math.max(from + 0.04, hit - ART_CUT / 2), end, stab: o.stab ? new THREE.Vector3(Math.sin((o.i || 0) * 2.5) * 0.09, Math.cos((o.i || 0) * 2.5) * 0.07, 0) : null, cut: o.stab ? null : cutAlong(o.roll, o.side) };
+    from = end;
+    return m;
+  });
+}
+const STAB_BACK = pose([0.2, -0.2, -0.2], [-0.12, 0.05, -0.99]);
+// where the blade is t s into them; start: where it was before
+function artPose(moves, t, start, out) {
+  const i = Math.max(0, moves.findIndex(m => t < m.end)), last = moves[moves.length - 1], m = t >= last.end ? last : moves[i], before = m === moves[0] ? start : ends(moves[moves.indexOf(m) - 1]), first = m.cut ? { p: m.cut.from, q: m.cut.q0 } : { p: STAB_BACK.p.clone().add(m.stab), q: STAB_BACK.q };
+  if (t < m.hit) {
+    const long = m.hit - m.from, k = easeOut(Math.min(1, (t - m.from) / Math.min(long, 0.16)));
+    out.p.lerpVectors(before.p, first.p, k); out.q.slerpQuaternions(before.q, first.q, k);
+    // (held back, it trembles, and goes back a little further)
+    if (long > 0.25) { const h = Math.max(0, t - m.from - 0.12); out.p.z += 0.09 * smooth(Math.min(1, h / long)); out.p.x += Math.sin(t * 61) * 0.004 * Math.min(1, h * 6); }
+    return out;
+  }
+  const k = Math.min(1, (t - m.hit) / Math.max(0.03, m.end - m.hit));
+  if (m.cut) { through(m.cut.from, m.cut.mid, m.cut.to, easeInOut(k), out.p); orient(bladeAt(m.cut, m.cut.a0 + (m.cut.a1 - m.cut.a0) * easeInOut(k)), m.cut.up, out.q); }
+  else { const e = ends(m); out.p.lerpVectors(first.p, e.p, easeOut(k)); out.q.slerpQuaternions(first.q, e.q, easeOut(k)); }
+  return out;
+}
+const ends = m => (m.cut ? { p: m.cut.to, q: orient(bladeAt(m.cut, m.cut.a1), m.cut.up) } : { p: STICH.p.clone().add(m.stab), q: STICH.q });
 
 // one player's blade on the flat screen: begin() as a blow starts, update() every frame (the blow's own time, the press
 // or charge held, or rest), reset() when the weapon changes (blade: false - a fist, gun or bow - held as DESK_HOLD)
@@ -122,23 +161,33 @@ export class DeskSwing {
     this.blade = blade;
     this.next = 0; this.endedAt = -99; this.blow = null; this.coming = null;
     const rest = blade ? DESK_REST : DESK_HOLD;
+    this.art = null;
     this.pose = { p: rest.p.clone(), q: rest.q.clone() };
     if (weapon) { weapon.position.copy(rest.p); weapon.quaternion.copy(rest.q); }
   }
   // the cut a click now makes: the chain's next one - its first again when the last blow ended a while ago
   cutNow(now) { return now - this.endedAt > CHAIN ? 0 : this.next; }
+  // an art's own strokes, only to be seen: over whatever blow is under way, until they are done or a new blow begins
+  play(list, now) {
+    if (!this.blade || !list?.length) return false;
+    const moves = artMoves(list);
+    this.art = { moves, from: now, till: now + moves[moves.length - 1].end + ART_REST, start: { p: this.pose.p.clone(), q: this.pose.q.clone() } };
+    return true;
+  }
+  playing(now) { return !!this.art && now < this.art.till; }
   // a blow begins (combat.js's swing, its charge): a thrust if charged, else the cut the press drew back for
   begin(swing, now) {
     const thrust = (swing.charge || 0) >= CHARGED;
     const cut = this.coming ?? this.cutNow(now);
     swing.style = thrust ? 'thrust' : cut;
     if (!thrust) this.next = (cut + 1) % CUTS.length;
-    this.blow = swing; this.coming = null;
+    this.blow = swing; this.coming = null; this.art = null;
     this.start = { p: this.pose.p.clone(), q: this.pose.q.clone() };
   }
   // is the blade cutting now (k: 0-1 of the blow): through the cut itself - not while it is drawn back to the cut's start
   // nor once it has run out - or on a thrust's way out (thrustPose). What leaves an afterimage (bladefx.js)
-  cutting(swing, k) {
+  cutting(swing, k, now = 0) {
+    if (this.art) { const t = now - this.art.from; return this.art.moves.some(m => t >= m.hit && t < m.end); }
     if (!this.blade || !swing || swing !== this.blow) return false;
     return swing.style === 'thrust' ? k >= 0.1 && k < 0.38 : k >= WIND && k < FINISH;
   }
@@ -148,8 +197,11 @@ export class DeskSwing {
   update(weapon, dt, now, swing, k, charge, body) {
     if (!this.blade) return;
     const pose = this.pose, rest = _rest;
+    if (this.art && now >= this.art.till) this.art = null;
     rest.p.copy(DESK_REST.p).applyQuaternion(body); rest.q.copy(body).multiply(DESK_REST.q);
-    if (swing && swing === this.blow) {
+    if (this.art) {
+      artPose(this.art.moves, now - this.art.from, this.art.start, pose);
+    } else if (swing && swing === this.blow) {
       const out = { p: pose.p, q: pose.q };
       if (swing.style === 'thrust') thrustPose(k, this.start, out, rest); else cutPose(CUTS[swing.style], k, this.start, out);
     } else {

@@ -213,7 +213,9 @@ export class ScreenFx {
       if (battle.done) this.battleTones.delete(battle);
       else tone = channel.tone;
     }
-    return tone;
+    // (a cheat spell's own colours over it - cheat-magic.js)
+    const c = this.cheatTone, k = v => Math.max(-255, Math.min(255, v));
+    return c ? { ...tone, r: k(tone.r + c.r), g: k(tone.g + c.g), b: k(tone.b + c.b), gray: k(tone.gray + c.gray) } : tone;
   }
   // whole-view flashes hurt the eyes most in a headset: a bright one follows the brightness setting squared; a dark
   // one (a black flash - the moment of darkness as 그랑・기뇰's acts come on) is no glare and keeps its strength
@@ -388,7 +390,8 @@ export class ScreenFx {
     const frames = Math.max(1, anim.frame_max || 1);
     const total = Math.max(1, Math.round(frames * rate));
     const mode = G.settings.skillAnims || 'all';
-    const show = G.three && opts.visual !== false && (mode === 'all' || (mode === 'skills' && !opts.attack));
+    // (bare: the skill has a look of its own - combat/great-spells.js: of this drawing only the sounds, no pictures and no flashes)
+    const show = G.three && opts.visual !== false && !opts.bare && (mode === 'all' || (mode === 'skills' && !opts.attack));
     const vis = [];
     // close to the face a drawing is made smaller and dimmer, so it never fills the view
     if (show) vis.push(new AnimVisual(anim, pos, { scale: onPlayer ? 0.45 : fit * near, dim: onPlayer ? 0.6 : 1 }));
@@ -400,7 +403,7 @@ export class ScreenFx {
           if (Math.round(tm.frame * rate) === frame) {
             if (tm.se?.name && !opts.mute) G.audio?.playSe(tm.se, sePos);          // (mute: its pictures only)
             if (tm.flash_scope === 1 && !onPlayer && show) G.combat?.flashAt?.(pos, tm.flash_color);
-            if (tm.flash_scope === 2 && !(NO_SCREEN_FLASH.has(anim.id) && builtinRules())) fx.startFlash(tm.flash_color, tm.flash_duration * rate);
+            if (tm.flash_scope === 2 && !opts.bare && !(NO_SCREEN_FLASH.has(anim.id) && builtinRules())) fx.startFlash(tm.flash_color, tm.flash_duration * rate);
             if (tm.flash_scope === 3) opts.onHide?.(tm.flash_duration * rate);
           }
         }

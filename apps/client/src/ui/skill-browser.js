@@ -254,7 +254,7 @@ export class SkillBrowser {
   }
   searchFocused() { return !!this.searchInput && document.activeElement === this.searchInput; }
   flushSearchInput() {
-    G.input?.keys?.clear(); G.input?.keysPrev?.clear(); G.input?.releaseMouse?.(); this.blockedFrame = G.frame;
+    G.input?.keys?.clear(); G.input?.keysPrev?.clear(); G.input?.tapped?.clear(); G.input?.releaseMouse?.(); this.blockedFrame = G.frame;
   }
   focusSearch() {
     if (!this.active || G.vr) return;

@@ -51,6 +51,7 @@ export class PlayerChar extends GameCharacter {
   increaseSteps() { G.state.party.steps++; }
   checkEventTriggerTouchFront() {}
   forceMoveRoute(route, sceneMoveSpeed = null) {
+    if (G.swim?.swimming) G.swim.back();          // (a scene moves the player: from the shore, as it was made for)
     const fall = fallRouteOf(route, this.through);
     if (fall?.dir === 1 && !this.chuteHere()) G.player?.startScriptedFall();
     else if (fall && fall.dir !== 1) G.player?.startCarry?.(this, fall);
@@ -231,6 +232,11 @@ export class GameMap {
     if (set) return set.passable(x, y, d);
     const g = this.grid;
     const r = g.region(x, y);
+    // (standing where a wall or a thing has been broken away, one gets out again, whoever moves one)
+    if (ch.isPlayer && ch.x === x && ch.y === y) {
+      const to = [this.wrapX(x + (d === 4 ? -1 : d === 6 ? 1 : 0)), this.wrapY(y + (d === 8 ? -1 : d === 2 ? 1 : 0))];
+      if (G.breach?.cell(x, y) || G.cleared?.cell(x, y)) return !!(G.breach?.edge(x, y, ...to) ?? G.cleared?.edge(x, y, ...to));
+    }
     if (ch.isPlayer) {
       if (PLAYER_BLOCK_REGIONS.includes(r)) return false;
       if (SWITCH_PASS[r] && G.state.sw(SWITCH_PASS[r])) return true;
@@ -241,7 +247,7 @@ export class GameMap {
   walkable(x, y) {
     const set = G.terrain?.setAt(x, y);          // (a stage set lying there: its floor)
     if (set) return set.walkable(x, y);
-    return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y) || !!G.breach?.cell(x, y)) && !G.arena?.shuts?.(x, y);
+    return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y) || !!G.breach?.cell(x, y) || !!G.cleared?.cell(x, y)) && !G.arena?.shuts?.(x, y);
   }
   // used by the free-moving player collision: can the player cross from (x,y) in direction d?
   playerEdgePassable(x, y, d) {
@@ -261,6 +267,8 @@ export class GameMap {
     if (G.arena?.shuts?.(x2, y2)) return false;         // (beyond the ways a boss fight opened: a solid block - arena.js)
     // (the dark opened round a boss fight, a way it opened: open both ways between it and the floor)
     if ((G.arena?.opens(x2, y2) || G.arena?.opens(x, y)) && this.walkable(x, y) && this.walkable(x2, y2)) return true;
+    const bare = G.cleared?.edge(x, y, x2, y2) ?? null;      // (where something stood that is gone - breakables.js)
+    if (bare !== null) return bare;
     const r1 = g.region(x, y), r2 = g.region(x2, y2);
     if (PLAYER_BLOCK_REGIONS.includes(r2)) return false;
     if (SWITCH_PASS[r2] && G.state.sw(SWITCH_PASS[r2])) return true;

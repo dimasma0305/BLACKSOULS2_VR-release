@@ -5,8 +5,9 @@
 import * as THREE from 'three';
 import { noiseTexture } from './livingsky.js';
 import { BREACH, BREACH_PARS, BREACH_CUT } from './tunnels.js';
-import { CRATERS, CRATER_PARS, CRATER_CUT } from './craters.js';
+import { DUG, DUG_CUT, DUG_PARS } from './land.js';
 import { BITES, BITE_PARS, BITE_CUT } from './bites.js';
+import { STAINS, STAIN_PARS, STAIN_CUT, STAIN_GLOW } from './stains.js';
 
 export const RICH = {
   rich: { value: 0 },
@@ -14,6 +15,7 @@ export const RICH = {
   richSunAt: { value: new THREE.Vector3(0.4, 0.75, 0.5) },
   richSun: { value: new THREE.Color(0xfff0cc) },
   richSky: { value: new THREE.Color(0x3b7cc6) },
+  richLow: { value: new THREE.Color(0xcde2ee) },      // the sky low down
   richOpen: { value: 0 },            // 1: under the open sky (water shows it), 0 indoors
   get richNoise() { return this._noise ||= { value: noiseTexture() }; },
 };
@@ -25,7 +27,7 @@ uniform vec3 richSunAt, richSun, richSky;
 uniform sampler2D richNoise;
 `;
 // (vBsView: where it stands, seen from the eye - worldfx.js gives it to every material of the map)
-const RELIEF = `
+export const RELIEF = `
 vec3 richGlint = vec3(0.0);
 #if defined( USE_MAP ) && defined( BS_WORLD_FX )
 if (rich > 0.0) {
@@ -68,10 +70,10 @@ export function richSurface(mat, { water = false } = {}) {
   mat.onBeforeCompile = (shader, renderer) => {
     own?.(shader, renderer);
     for (const n of names) shader.uniforms[n] = RICH[n];
-    Object.assign(shader.uniforms, BREACH, CRATERS, BITES);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${PARS}${BREACH_PARS}${CRATER_PARS}${BITE_PARS}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n${BREACH_CUT}${CRATER_CUT}${BITE_CUT}${RELIEF}`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += richGlint;');
+    Object.assign(shader.uniforms, BREACH, DUG, BITES, STAINS);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${PARS}${BREACH_PARS}${DUG_PARS}${BITE_PARS}${STAIN_PARS}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${BREACH_CUT}${DUG_CUT}${BITE_CUT}${RELIEF}${STAIN_CUT}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += richGlint;\n' + STAIN_GLOW);
   };
   mat.customProgramCacheKey = () => `rich|${key}`;
   return mat;

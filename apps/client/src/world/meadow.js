@@ -3,13 +3,14 @@
 // walks through and from a spell going off, and lie burnt or frosted where magic marked the ground (combat/ground-magic.js).
 // Drawing only. Kept in patches that are left out when far, and part of the map's group: a looping map's copies have it too.
 import * as THREE from 'three';
-import { CRATERS, CRATER_PARS, PIT } from './craters.js';
+import { DUG, DUG_PARS } from './land.js';
+import { MARKS, MOST as MOST_MARKS } from './scars.js';
 import { worldFx } from './worldfx.js';
 import { TS, isVisible } from './tiles.js';
 
 const T = 1.5;                                        // metres a tile (mapmesh.js)
 
-export const MEADOW = { perTile: 32, patch: 8, far: 27, maxTufts: 120000, flowers: 0.03, pushers: 6 };
+export const MEADOW = { perTile: 32, patch: 8, far: 27, maxTufts: 120000, thin: 0.55, flowers: 0.03, pushers: 6 };
 const FLOWERS = [0xf4f1e4, 0xf2d35c, 0xe58aa6, 0x9fb2f0, 0xd8584e];
 
 // a steady number 0-1 for a place: the same grass each time a map is entered
@@ -93,26 +94,35 @@ function meadowMaterial(field, size) {
   const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   const own = { meadowField: { value: field }, meadowSize: { value: size } };
   mat.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, SHARED, own, CRATERS);
+    Object.assign(shader.uniforms, SHARED, own, DUG, MARKS);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
       attribute vec2 shade;
       attribute vec4 tuft;
       attribute vec4 look;
+      attribute float rank;
       uniform float meadowTime, meadowFar;
       uniform vec3 meadowEye;
       uniform vec4 meadowPush[${MEADOW.pushers}];
       uniform sampler2D meadowField;
       uniform vec2 meadowSize;
-      varying vec3 vMeadow;${CRATER_PARS}`)
+      varying vec3 vMeadow;
+      uniform vec4 scarMark[${MOST_MARKS}];
+      uniform vec3 scarLine[${MOST_MARKS}];
+      uniform int scarCount;${DUG_PARS}`)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <begin_vertex>', `
       vec3 base = tuft.xyz;
       vec3 stands = (modelMatrix * vec4(base, 1.0)).xyz;
       vec4 mark = texture2D(meadowField, base.xz / meadowSize);
       float burnt = step(0.2, mark.r) * step(mark.r, 0.6), frost = step(0.6, mark.r);
-      float tall = look.w * (1.0 - smoothstep(0.7, 1.0, distance(stands.xz, meadowEye.xz) / meadowFar)) * (1.0 - 0.78 * burnt);
-      // (none where the ground was blown open - craters.js)
-      for (int i = 0; i < ${PIT.max}; i++) if (i < craterCount && abs(stands.y - crater[i].y) < 0.14 && craterEdge(stands, i) < 1.12) tall = 0.0;
+      float tall = look.w * (1.0 - smoothstep(0.7, 1.0, distance(stands.xz, meadowEye.xz) / (meadowFar * (1.0 - ${MEADOW.thin.toFixed(2)} * rank)))) * (1.0 - 0.78 * burnt);
+      // (none where the ground was dug - land.js)
+      if (dugOn > 0) { vec4 dug = dugThere(stands.xz); if (abs(stands.y - dug.g) < 0.14) tall *= 1.0 - smoothstep(0.15, 0.85, dug.b); }
+      for (int i = 0; i < ${MOST_MARKS}; i++) if (i < scarCount && abs(stands.y - scarMark[i].y) < 0.14) {
+        // (a cut: the blades fall along it)
+        if (scarLine[i].z > 0.5) { vec2 off = stands.xz - scarMark[i].xz; float along = (off.x * scarLine[i].x + off.y * scarLine[i].y) / scarMark[i].w, side = -off.x * scarLine[i].y + off.y * scarLine[i].x - 0.10 * scarMark[i].w * along * along, wide = (0.09 + 0.13 * scarLine[i].z) * sqrt(max(0.0, 1.0 - along * along)) + 0.001; tall *= abs(along) < 1.0 ? smoothstep(wide * 0.75, wide * 1.15, abs(side)) : 1.0; }
+        else tall *= smoothstep(0.82, 1.18, distance(stands.xz, scarMark[i].xz) / scarMark[i].w + 0.16 * sin(stands.x * 9.0 + stands.z * 13.0));
+      }
       float ca = cos(tuft.w), sa = sin(tuft.w);
       vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * vec3(step(0.001, tall), tall, 1.0);
       float bend = position.y * position.y * 11.0 * tall;
@@ -139,6 +149,9 @@ function meadowMaterial(field, size) {
   return worldFx(mat, 'map');
 }
 
+// how many of a patch's tufts, in their order, may be seen from d m
+export const drawn = (count, d) => Math.max(0, Math.min(count, Math.ceil(count * (1 - d / MEADOW.far) / MEADOW.thin)));
+
 export class Meadow {
   constructor(tufts, { w, h }) {
     this.w = w; this.h = h;
@@ -149,7 +162,7 @@ export class Meadow {
     this.field = new THREE.DataTexture(this.marks, w, h);
     this.field.needsUpdate = true;
     this.material = meadowMaterial(this.field, new THREE.Vector2(w * T, h * T));
-    this.shapes = [];
+    this.shapes = []; this.patches = [];
     const patches = new Map(), S = MEADOW.patch;
     for (const t of tufts) {
       const k = `${Math.floor(t.x / S)},${Math.floor(t.y / S)},${t.flower ? 1 : 0}`;
@@ -157,6 +170,9 @@ export class Meadow {
     }
     const color = new THREE.Color();
     for (const [k, list] of patches) {
+      // (in no order: the last of them are left out far off, see `rank`)
+      for (const t of list) t.lot = dice(Math.round(t.x * 97), Math.round(t.y * 97), 5);
+      list.sort((a, b) => a.lot - b.lot);
       const flower = k.endsWith(',1'), shape = flower ? flowerShape() : tuftShape();
       const g = new THREE.InstancedBufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(shape.pos, 3));
@@ -171,17 +187,27 @@ export class Meadow {
       });
       g.setAttribute('tuft', new THREE.InstancedBufferAttribute(at, 4));
       g.setAttribute('look', new THREE.InstancedBufferAttribute(look, 4));
+      g.setAttribute('rank', new THREE.InstancedBufferAttribute(Float32Array.from(list, (_, i) => i / list.length), 1));
       g.instanceCount = list.length;
       const mid = box.getCenter(new THREE.Vector3());
       g.boundingSphere = new THREE.Sphere(mid.clone(), box.getSize(new THREE.Vector3()).length() / 2 + 0.6);
+      this.patches.push({ list, look: g.attributes.look, whole: look.slice(), singed: false, mid, r: g.boundingSphere.radius });
       const mesh = new THREE.Mesh(g, this.material);
       mesh.receiveShadow = true;
+      // (a tuft is gone at `far` less its rank's share: those that cannot be seen from here are not drawn at all)
+      const r = g.boundingSphere.radius;
+      mesh.onBeforeRender = () => {
+        const eye = SHARED.meadowEye.value, e = mesh.matrixWorld.elements, d = Math.hypot(mid.x + e[12] - eye.x, mid.z + e[14] - eye.z) - r;
+        g.instanceCount = drawn(list.length, d);
+      };
+      mesh.onAfterRender = () => { g.instanceCount = list.length; };
       // (LOD: near, the patch; far, nothing. It is copied with the map and looks after itself)
       const lod = new THREE.LOD();
       lod.position.copy(mid); mesh.position.copy(mid).negate();
       lod.addLevel(mesh, 0);
       lod.addLevel(new THREE.Object3D(), MEADOW.far + S * T);
       this.group.add(lod);
+      lod.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
       this.shapes.push(g);
     }
   }
@@ -192,6 +218,22 @@ export class Meadow {
     for (const c of field?.scorched.values() || []) put(c.x, c.y, 100);
     for (const c of field?.cells.values() || []) if (c.kind === 'fire') put(c.x, c.y, 100); else if (c.kind === 'ice') put(c.x, c.y, 255);
     this.field.needsUpdate = true;
+  }
+  // the blades along what lightning burnt. burns: [{ x, z, r, at }] - m, at(x, z): how much there, 0-1
+  singe(burns) {
+    for (const p of this.patches) {
+      const by = burns.filter(b => Math.hypot(b.x - p.mid.x, b.z - p.mid.z) < b.r + p.r);
+      if (!by.length && !p.singed) continue;
+      p.singed = by.length > 0; p.look.array.set(p.whole);
+      p.list.forEach((t, i) => {
+        let k = 0;
+        for (const b of by) if (Math.hypot(t.x * T - b.x, t.y * T - b.z) < b.r) k = Math.max(k, b.at(t.x * T, t.y * T));
+        if (k < 0.1) return;
+        const a = p.look.array, o = i * 4, dark = Math.min(1, k * 2.2);
+        a[o] += (0.022 - a[o]) * dark; a[o + 1] += (0.016 - a[o + 1]) * dark; a[o + 2] += (0.012 - a[o + 2]) * dark; a[o + 3] *= 1 - 0.85 * Math.min(1, k * 1.5);
+      });
+      p.look.needsUpdate = true;
+    }
   }
   dispose() {
     this.group.removeFromParent();
@@ -207,17 +249,19 @@ export class Meadow {
 }
 
 // the drawing of the ground at a cell (its two lower layers), kept by what lies there
-export function groundPixels(grid, drawer, make = () => document.createElement('canvas')) {
+// border: what of the ground beside it goes over a cell's own (borders.js)
+export function groundPixels(grid, drawer, border = null, make = () => document.createElement('canvas')) {
   const c = make();
   c.width = c.height = TS;
   const ctx = c.getContext('2d', { willReadFrequently: true }), seen = new Map();
   return (x, y) => {
     // (anything drawn over the ground there - a bush, a rug - and it is not grass one sees)
     if (isVisible(grid.tile(x, y, 2)) && !(grid.flag(grid.tile(x, y, 2)) & 0x10)) return null;
-    const a = grid.tile(x, y, 0), b = grid.tile(x, y, 1), k = a * 8192 + b;
+    const a = grid.tile(x, y, 0), b = grid.tile(x, y, 1), edge = border?.of(x, y), k = edge ? `${a},${b}|${edge.key}` : a * 8192 + b;
     if (seen.has(k)) return seen.get(k);
     ctx.clearRect(0, 0, TS, TS);
     drawer.draw(ctx, a, 0, 0); drawer.draw(ctx, b, 0, 0);
+    if (edge) ctx.drawImage(edge.canvas, 0, 0);
     let px = null;
     try { px = ctx.getImageData(0, 0, TS, TS).data; } catch { /* unreadable: no grass there */ }
     seen.set(k, px);

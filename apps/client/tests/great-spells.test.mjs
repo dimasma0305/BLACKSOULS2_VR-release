@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { G } from '../src/core/globals.js';
 import { HALL, world } from './helpers/spell-world.mjs';
-import { CAST, FORMS, GIFT, GROW, blowsOf, cutHeight, emblemOf, formOf, holePull, holeSize, sizeOf, tornadoStep } from '../src/world/great-forms.js';
+import { CAST, FORMS, GIFT, GROW, blowsOf, emblemOf, formOf, holePull, holeSize, sizeOf, tornadoStep } from '../src/world/great-forms.js';
 const { GreatView, LOOKS } = await import('../src/world/great-view.js');
 const { GreatSpells } = await import('../src/combat/great-spells.js');
 const { entryData } = await import('../src/ui/quickslots.js');
@@ -17,7 +17,10 @@ test('a skill shows as what its own data says it is, never by its name', () => {
   is({ scope: 2 }, 'dark', 'hole'); is({}, 'dark', 'implode'); is({ scope: 6 }, 'dark', 'rain');
   is({ scope: 2 }, 'fire', 'inferno'); is({}, 'fire', 'pillar'); is({}, 'wind', 'tornado'); is({}, 'ice', 'glacier'); is({}, 'thunder', 'thunder');
   is({ scope: 2, repeats: 4 }, 'soul', 'beam'); is({}, 'soul', 'nova'); is({ scope: 6, mp_cost: 80 }, 'soul', 'stars');
-  is({ damage: { type: 5 } }, 'dark', 'drain'); is({ scope: 2, hit_type: 1 }, 'arcane', 'sweep'); is({ hit_type: 1 }, 'arcane', null);
+  is({ damage: { type: 5 } }, 'dark', 'drain'); is({ scope: 2, hit_type: 1 }, 'arcane', 'sweep');
+  // (no magic: as the weapon in the hand goes, or by its strokes)
+  is({ hit_type: 1 }, 'arcane', 'cleave'); is({ hit_type: 1, mp_cost: 5 }, 'arcane', 'slash'); is({ hit_type: 1, repeats: 3 }, 'arcane', 'combo');
+  is({ hit_type: 1, mp_cost: 5 }, 'arcane', 'claw', { weapon: 2 }); is({ hit_type: 1 }, 'arcane', 'thrust', { weapon: 3 }); is({ hit_type: 0 }, 'arcane', 'bash', { weapon: 9 }); is({ hit_type: 1, repeats: 3 }, 'arcane', 'combo', { weapon: 8 });
   is({ damage: { type: 0 } }, 'arcane', 'cloud', { brings: 'poison' }); is({ damage: { type: 0 } }, 'arcane', 'slumber', { brings: 'sleep' });
   is({ damage: { type: 0 }, effects: [fx(32, 6)] }, 'arcane', 'dial'); is({ damage: { type: 0 }, effects: [fx(32, 2)] }, 'arcane', 'curse');
   // those that help
@@ -37,12 +40,10 @@ test('every form has its numbers, its look and - going instead of the shot - its
   for (const k of Object.getOwnPropertyNames(GreatSpells.prototype)) assert.ok(!own.includes(k), k);
 });
 
-test('a hole opens and shuts, a held spell grows, a cut leans', () => {
+test('a hole opens and shuts, a held spell grows, a storm keeps off walls', () => {
   near(holeSize(0), 0); near(holeSize(CAST.hole.life), 0); near(holeSize(1.5), 1);
   assert.equal(holePull(CAST.hole.reach + 1, 1.5), 0); assert.ok(holePull(1, 1.5) > holePull(4, 1.5));
   near(sizeOf(0), 1); near(sizeOf(GROW.full * 2), GROW.most);
-  const way = { x: 0, z: 0, dx: 1, dz: 0, side: 1 };
-  assert.ok(cutHeight(way, 3, 0.5) > cutHeight(way, 3, -0.5));
   const s = { x: 0, z: 0, a: 0, t: 0, side: 1 };
   for (let i = 0; i < 200; i++) { s.t += 0.05; tornadoStep(s, 0.05, { open: (a, b) => b.x < 3 }); }
   assert.ok(s.x < 3);
@@ -167,7 +168,9 @@ test('each look is made, moves and is let go; no light is declared twice', t => 
     const m = o.material; if (!m?.uniforms) return;
     assert.ok(o.renderOrder < 900, 'never over the status window');
     for (const src of [m.vertexShader, m.fragmentShader]) for (const k of Object.keys(m.uniforms)) {
-      const all = src.match(new RegExp(`\\b(?:float|vec2|vec3|vec4)\\s+(?:[A-Za-z0-9_]+(?:\\s*=[^,;(){}]*)?,\\s*)*${k}\\b\\s*(?=[;,=])`, 'g')) || [];
+      // (how deep the ground was dug is asked where a mark is laid down, not where it is painted)
+      if (k.startsWith('dug') && src === m.fragmentShader) { assert.ok(!src.includes(k)); continue; }
+      const all = src.match(new RegExp(`\\b(?:float|int|sampler2D|vec2|vec3|vec4)\\s+(?:[A-Za-z0-9_]+(?:\\s*=[^,;(){}]*)?,\\s*)*${k}\\b\\s*(?=[;,=])`, 'g')) || [];
       assert.equal(all.length, 1, `${k} declared ${all.length} times: ${all.join(' | ')}`);
     }
   });

@@ -164,22 +164,38 @@ const invalidTargets = [
   ['dead enemy', e => { e.addTarget().b.hp = 0; }],
 ];
 for (const vr of [false, true]) for (const [reason, arrange] of invalidTargets) {
-  test(`${vr ? 'VR' : 'desktop'} immediate menu skill with ${reason} keeps resources, cooldowns and menu unchanged`, t => {
+  test(`${vr ? 'VR' : 'desktop'} immediate menu skill with ${reason} goes where one looks: paid once, and nobody is hurt`, t => {
     const e = environment(t, skill(101, { scope: 1, hit_type: 1, note: '<消費HP 30>\n<クールタイム:2>',
       damage: { type: 1, formula: '100', element_id: 0, variance: 0, critical: false }, effects: [{ code: 44, data_id: 1 }] }));
-    G.vr = vr; arrange(e);
+    G.vr = vr; arrange(e); const hp = e.combat.enemies.map(o => o.b.hp);
     $data.commonEvents[1] = { id: 1, trigger: 0, list: [command(122, [88, 88, 1, 0, 1]), command(0)] };
-    e.combat.disarmed = true;
-    const previousArm = e.combat.skillArm = { skill: skill(102) };
     const slots = structuredClone(e.state.quickSlots);
     e.selectUse();
-    assert.equal(e.ui.menuOpen, true); assert.deepEqual([e.actor.hp, e.actor.mp, e.actor.tp], [400, 100, 50]);
-    assert.equal(e.combat.skillCD[101], undefined); assert.equal(e.combat.disarmed, true);
-    assert.equal(e.combat.skillArm, previousArm); assert.equal(e.combat.ready, undefined);
-    assert.equal(e.combat.projectiles.length, 0); assert.deepEqual(e.map.reservedCommon, []); assert.equal(e.combat.sideInterps.length, 0);
-    assert.ok(e.toasts.some(message => /no target/i.test(message))); assert.deepEqual(e.state.quickSlots, slots);
+    assert.equal(e.ui.menuOpen, false); assert.deepEqual([e.actor.hp, e.actor.mp, e.actor.tp], [370, 80, 43]);
+    assert.ok(e.combat.skillCD[101] > G.time); assert.equal(e.combat.sideInterps.length + e.map.reservedCommon.length, 1);
+    e.advance(2);
+    assert.deepEqual(e.combat.enemies.map(o => o.b.hp), hp); assert.deepEqual([e.actor.mp, e.actor.tp], [80, 43]);
+    assert.equal(e.combat.bonusStatus?.() ?? null, null, 'no extra action is earned on nobody'); assert.deepEqual(e.state.quickSlots, slots);
+    assert.ok(!e.toasts.some(message => /no target/i.test(message)));
   });
 }
+test('a queued extra action is not spent on nobody', t => {
+  const e = environment(t, skill(101, { scope: 1, hit_type: 1, damage: { type: 1, formula: '100', element_id: 0, variance: 0, critical: false } }));
+  assert.equal(e.combat.performUsable(e.obj, 'skill', 'menu', { direct: true, preferBonus: true }), false);
+  assert.deepEqual([e.actor.mp, e.actor.tp], [100, 50]); assert.ok(e.toasts.some(message => /no target/i.test(message)));
+});
+test('an art on the weapon goes off into the open only with nobody near', t => {
+  const e = environment(t, skill(101, { scope: 1, hit_type: 1, damage: { type: 1, formula: '100', element_id: 0, variance: 0, critical: false } }));
+  const foe = e.addTarget(3, 7); e.combat.skillArm = { skill: e.obj };
+  assert.equal(e.combat.openArt(), false); assert.ok(e.combat.skillArm, 'a miss in a fight keeps it'); assert.equal(e.actor.mp, 100);
+  foe.fy = 60;
+  assert.equal(e.combat.openArt(), true); assert.equal(e.combat.skillArm, null); assert.deepEqual([e.actor.mp, e.actor.tp], [80, 43]);
+  assert.equal(foe.b.hp, 1000); assert.equal(e.combat.openArt(), false); assert.equal(e.actor.mp, 80);
+});
+test('a spell with nobody about flies where one looks', t => {
+  const e = environment(t, skill(101, { scope: 1, hit_type: 2, damage: { type: 1, formula: '100', element_id: 0, variance: 0, critical: false } }));
+  e.selectUse(); assert.equal(e.combat.projectiles.length, 1); assert.equal(e.combat.projectiles[0].target ?? null, null); assert.equal(e.actor.mp, 80);
+});
 
 test('all-enemy immediate casts preserve targets, repeats and one cost/common event for the complete action', t => {
   const e = environment(t, skill(101, { scope: 2, hit_type: 1, repeats: 3, note: '<クールタイム:2>',

@@ -7,6 +7,7 @@ import { G } from '../core/globals.js';
 import { tr } from './i18n.js';
 import { $data } from '../data/data.js';
 import { FONT, drawIcon, stripEscapes } from './ui.js';
+import { cheatSkill } from '../world/cheat-forms.js';
 import { macroIcon, macroName, macroOf } from '../game/macros.js';
 
 export const QUICK_SLOTS = 8;
@@ -30,6 +31,7 @@ export function quickSlots() {
 export function entryData(e) {
   if (!e) return null;
   if (e.kind === 'macro') return macroOf(e.id);                // (its steps - macros.js)
+  if (e.kind === 'cheat') return cheatSkill(e.id) || null;     // (none of the game's - cheat-forms.js)
   return (e.kind === 'skill' ? $data.skills[e.id] : $data.items[e.id]) || null;
 }
 export function quickSlotOf(entry) {
@@ -45,6 +47,7 @@ export function entryStatus(e) {
   const d = entryData(e);
   if (!d) return null;
   if (e.kind === 'macro') return { name: macroName(d), icon: macroIcon(d), sub: tr('{n}단계', { n: d.steps.length }), ok: d.steps.length > 0 };
+  if (e.kind === 'cheat') return { name: tr(d.name), icon: d.icon_index, sub: '', ok: !!G.combat?.cheat?.on };
   const actor = G.state?.party.leader();
   if (e.kind === 'item') {
     const n = G.state.party.itemCount('item', d.id);
