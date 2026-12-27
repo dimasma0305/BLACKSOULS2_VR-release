@@ -8,7 +8,7 @@ import { deathShape } from './enemy-death.js';
 import { BalloonIcon, BALLOON_TIME, BALLOON_SIZE } from '../ui/balloons.js';
 import { AllySystem } from '../entities/allies.js';
 import { G } from '../core/globals.js';
-import { enemySource, impact, intensity } from './impact.js';
+import { DestructionStats, destructionOf, enemySource, impact, intensity, skillBurst } from '../game/destruction-library.js';
 import { tr } from '../ui/i18n.js';
 import { $data } from '../data/data.js';
 import { T } from '../world/mapmesh.js';
@@ -863,7 +863,9 @@ export class CombatSystem {
     this.groundMagic = new GroundMagic(this);   // (setting) fire, ice, water and lightning on the ground - ground-magic.js
     this.spellArt = new SpellArt(this.root);    // each skill's own lights and circle - spellart.js
     // what lies loose, wherever it came from, is one heap: the bodies of all of it (world/physics.js)
-    this.solids = new Solids({ floorAt: (x, z) => G.floorAt(x / 1.5 - 0.5, z / 1.5 - 0.5), topAt: (x, y) => (G.sandbox?.works?.has(x, y) ? -Infinity : G.solidTopAt(x, y) * 1.5) });
+    this.solids = new Solids({ threaded:true, floorAt: (x, z) => G.floorAt(x / 1.5 - 0.5, z / 1.5 - 0.5), topAt: (x, y) => (G.sandbox?.works?.has(x, y) ? -Infinity : G.solidTopAt(x, y) * 1.5) });
+    this.destruction = new DestructionStats();
+    this.destructionEye = new THREE.Vector3();
     G.breach = this.breach = new Breach(this);  // (setting) walls give way to strong blows and magic - breach.js
     G.cleared = this.breakables = new Breakables(this);     // (setting) the map's crates, chairs, pots and such break - breakables.js
     this.fracture = new TimeFracture(this);
@@ -903,7 +905,7 @@ export class CombatSystem {
     const previous = this.bonusClock ?? G.time, elapsed = Math.max(0, G.time - previous);
     this.bonusClock = G.time;
     if (elapsed <= 0) return;
-    if (paused || this.fracture?.active) this.pauseWorldClocks(previous, elapsed);
+    if (paused || this.fracture?.active || this.cheat?.still) this.pauseWorldClocks(previous, elapsed);
     if (!paused) return;
     if (this.playerActivePaused !== false && this.playerActiveUntil > previous) this.playerActiveUntil += elapsed;
     if (this.playerRecoveryPaused !== false && this.playerRecoveryUntil > previous) this.playerRecoveryUntil += elapsed;
@@ -1118,6 +1120,7 @@ export class CombatSystem {
   // ---- lifecycle -------------------------------------------------------------
   // (keepState: a save is being loaded - the fights going away belong to the game left behind, not to it)
   reset({ keepState = false, carry = false } = {}) {
+    this.destruction?.reset();
     this.confusionAction = this.confusionSwing = null;
     this.poiseWear = 0; this.poiseAt = this.staggerUntil = this.staggerGuardUntil = this.pvpFightUntil = -99;
     this.winded = false; this.attackAskedAt = this.swingingUntil = -99;
@@ -1189,6 +1192,7 @@ export class CombatSystem {
     this.breakables?.clear();
     this.spellArt?.clear();
     this.breach?.clear();
+    this.solids?.clear?.();
     this.allies?.reset();
     clearEdgeCache();
   }
@@ -1219,7 +1223,7 @@ export class CombatSystem {
     if (this.solidsOn !== G.view?.mesh) { this.solidsOn = G.view?.mesh; this.solids.dig(0, 0, Infinity); }
     if (!this.solids.all.size) return;
     const pc = G.map.playerChar, high = G.player?.jumpY || 0;
-    this.solids.walk(pc && !this.playerDead ? { x: (pc.fx + 0.5) * 1.5, y: G.floorAt(pc.fx, pc.fy) + high, z: (pc.fy + 0.5) * 1.5 } : null);
+    this.solids.walk(pc && !this.playerDead ? { x: (pc.fx + 0.5) * 1.5, y: (G.player?.floorY ?? G.floorAt(pc.fx, pc.fy)) + high, z: (pc.fy + 0.5) * 1.5 } : null);
     this.solids.update(Math.min(dt, 0.05));
   }
   onMapLoaded() {
@@ -3784,7 +3788,7 @@ export class CombatSystem {
     this.burstFx(this.skillColor(obj), obj.animation_id, at, radius, obj);
     if (obj.__class !== 'RPG::Item') { this.showArt(obj, at, radius); this.great?.lands(obj, at, radius); }
     this.groundMagic?.burst(obj, at, radius);
-    if ([1, 2, 5, 6].includes(obj.damage?.type)) { this.breakables?.blast(at, radius, 3, undefined, obj.hit_type); this.breach?.blast(at, radius, 3, obj); }
+    skillBurst(this, obj, at, radius);
     const n = usableRepeats(obj);
     for (const e of this.allTargets()) {
       const wp = e.worldPos(tmpB);
@@ -3799,13 +3803,14 @@ export class CombatSystem {
   // well); a blue glow, the reach marked on the floor a moment, the others in co-op shown the same. One that flew out of
   // its life in the air does nothing
   staffBurst(p) {
+    if (!p.burstAt && !p.landed) return;
     const r = p.staff;
+    const actor = G.state.party.leader();
+    const skill = p.usable || p.skill || (actor && this.skillByState(actor, this.playerAttackSkill(actor)));
     let at = p.burstAt;
     if (!at) {
-      if (!p.landed) return;
       at = p.mesh.position.clone();
       at.y = G.floorAt(at.x / T - 0.5, at.z / T - 0.5);
-      const actor = G.state.party.leader(), skill = actor && this.skillByState(actor, this.playerAttackSkill(actor));
       if (skill) {
         const blow = {};                               // (one attack for the groggy gauge)
         for (const e of this.allTargets()) if (e.worldPos(tmpB).distanceTo(at) <= r + e.hr * T) this.applyUsableToEnemy(e, skill, at, { mult: p.power, knock: 0.1, blow });
@@ -3813,8 +3818,7 @@ export class CombatSystem {
       }
     }
     this.burstFx(p.color, 0, at, r);
-    this.breakables?.blast(at, r, 2);
-    this.breach?.blast(at, r, 2);
+    if (skill) skillBurst(this, skill, at, r, 2);
     this.areaMark(at, r, G.time + 0.6, null, true);
     G.coop?.shareBurst?.(at, r, p.color, 0);
   }
@@ -3941,7 +3945,7 @@ export class CombatSystem {
       if (landed !== -1) this.groundMagic?.landed(e, obj, options.by || null);
       if (landed !== -1 && obj.hit_type === 1 && !options.by && !obj.cheat) this.artLands(e, obj);
       if (landed !== -1 && !options.by && !options.seen && obj.id > 7) this.great?.lands(obj, e.worldPos(new THREE.Vector3()), 0.9 * T, e);
-      if (landed !== -1 && obj.hit_type === 2 && !obj.cheat && [1, 5].includes(obj.damage?.type)) this.breakables?.blast(e.worldPos(new THREE.Vector3()), 0.9 * T, 2);
+      if (landed !== -1 && obj.hit_type === 2 && !obj.cheat && [1, 5].includes(obj.damage?.type)) this.breakables?.blast(e.worldPos(new THREE.Vector3()), 0.9 * T, 2, options.by || undefined, destructionOf(obj).type);
       return landed;
     } finally {
       if (counter) this.answerEnemyCounter(e, counter, options.by || null);
@@ -3963,7 +3967,7 @@ export class CombatSystem {
       const sym = [...this.symbols.values()].find(s => s.enemy === e);
       if (sym) this.engage(sym.ev, true);
     }
-    const type = obj.damage?.type || 0;
+    const type = obj.damage?.type || 0, hpBefore = e.b.hp;
     let dmg = 0;
     if ([1, 2, 5, 6].includes(type)) {
       crit = this.rollCritical(actor, e.b, obj, { bonus: critBonus, forced: crit === true });
@@ -4017,6 +4021,9 @@ export class CombatSystem {
         e.b.mp = Math.max(0, Math.min(e.b.mmp, e.b.mp + v));
       }
     }
+    // Count actual HP lost once per hit, including negative recovery effects.
+    // A max-HP debuff below can also change HP without inflicting a wound.
+    const lost = hpBefore - e.b.hp;
     // buffs / debuffs (a curse on its weapon, its legs shot): a cold glow as it goes down, a warm one up
     const before = e.b.buffs.reduce((a, v) => a + v, 0);
     if (this.applyBuffEffects(e.b, obj, ENEMY_TURN, 1, actor)) {
@@ -4027,7 +4034,8 @@ export class CombatSystem {
     if (userGain.hpGain > 0) {
       if (by) this.allies.healActor(by, userGain.hpGain); else this.popupAtPlayer(`+${userGain.hpGain}`, '#60ff80');
     }
-    this.checkEnemyDeath(e, dmg > 0 ? cuts : null);
+    if (lost > 0) this.breakables?.bleedEnemy?.(e, lost, sourcePos, cuts);
+    this.checkEnemyDeath(e, dmg > 0 ? cuts : null, sourcePos);
     return dmg;
   }
   // script 220: an item / skill that lands whatever the target evades - <絶対命中> on it, or its user's features
@@ -4167,11 +4175,11 @@ export class CombatSystem {
   }
   // VX Ace: at 0 HP an enemy gets the death state unless it resists it (불사신 and other gimmicks); then
   // it stays standing at 0 HP until the gimmick takes the resistance away
-  checkEnemyDeath(e, cuts = null) {
+  checkEnemyDeath(e, cuts = null, from = null) {
     if (e.puppet) return;                          // (it falls when the host's falls - coop.js)
     if (!e.alive || e.b.hp > 0) return;
     if (!e.b.stateResist(1) && e.battle && this.autoReviveEnemy(e)) return;
-    if (!e.b.stateResist(1)) { this.killEnemy(e, cuts); return; }
+    if (!e.b.stateResist(1)) { this.killEnemy(e, cuts, from); return; }
     if (!e.deathlessAt || G.time - e.deathlessAt > 2) {
       e.deathlessAt = G.time;
       // (it does not go down yet: the shimmer the player's own deathless state makes - no words over it)
@@ -4413,7 +4421,7 @@ export class CombatSystem {
     let v = evalFormula(skill.damage.formula, attacker.solo ? attacker.solo() : attacker, target);
     // Preserve native stat formulas. In Chaos, give fixed-damage player
     // skills a progression curve too, without scaling items or enemy moves.
-    if (this.breach?.chaos?.on && scaleNativeDamage(skill) && attacker === G.state.party.leader()) v *= impact(skill.hit_type, attacker);
+    if (this.breach?.chaos?.on && scaleNativeDamage(skill) && attacker === G.state.party.leader()) v *= impact(destructionOf(skill).type, attacker);
     // element
     const el = skill.damage.element_id;
     if (el > 0) v *= target.elementRate(el);
@@ -4816,7 +4824,7 @@ export class CombatSystem {
       if (e.actionStates) delete e.actionStates[id];
     }
   }
-  killEnemy(e, cuts = null) {
+  killEnemy(e, cuts = null, from = null) {
     this.clearTroopBreaks(e.battle, e);
     if (e.state === 'dying' || e.state === 'dead') return;
     this.dropMarker(e);
@@ -4826,7 +4834,7 @@ export class CombatSystem {
     // as VX Ace's die: its other states go (a fallen 거울의 그림자 is no longer broken - 반상의 고왕's count of its
     // broken shadows counted it again every turn, and the king fell after three of six)
     e.b.die(); this.pruneStateTimers(e);
-    e.shattered = !!this.breakables?.shatterEnemy?.(e, cuts);
+    e.shattered = !!this.breakables?.shatterEnemy?.(e, cuts, from);
     if (e.shattered && e.mat) e.mat.opacity = 0;
     const big = e.b.solo().mhp >= 3000;
     G.audio?.playSystemSe(big ? 12 : 11);
@@ -5183,6 +5191,7 @@ export class CombatSystem {
     const p = { mesh, vel: dir.clone().normalize().multiplyScalar(speed), owner, enemy, skill, power, life, homing, speed, target, usable, certain, aoe, dest, breakSkill, breakArm, cap,
       gravity, track, landAt, align, tumble, fine, aimAt, steer, accel, maxSpeed, pierce, ghost, one, volley, anim, color, staff, menuWeaponContext, normalAttackOnly, forcedAttack, style: mesh.userData?.style || null, tint };
     this.projectiles.push(p);
+    if (this.cheat?.on) this.cheat.sceneMotion?.launch(p);
     if (owner === 'player') this.shareShot(p, from);
     if (aoe > 0 && dest && (owner === 'player' || owner === 'peer')) this.areaMark(dest, aoe, G.time + life, p);
   }
@@ -5411,7 +5420,7 @@ export class CombatSystem {
     if (!this.fracture?.active && this.fadingMarkers.length) this.fadingMarkers = this.fadingMarkers.filter(m => !m.fadeOut(dt));
     if (!paused && !this.playerDead) {
       this.updatePlayerAttack(dt);
-      if (!this.fracture?.active) this.updateSymbols(dt);
+      if (!this.fracture?.active && !this.cheat?.still) this.updateSymbols(dt);
     } else { this.weaponLag.settle(); this.slashing = false; this.attackAskedAt = -99; }       // (held still meanwhile: straight in the hand, swung from there again)
     // (PC: whatever took the hands this frame - a blow, a cast, a drink - has the guard down before any blow lands)
     if (this.guardUp && this.handsBusy()) this.updateGuard();
@@ -5425,8 +5434,9 @@ export class CombatSystem {
     // (a co-op guest: the host's world it stands in does not wait while this player is in its menu)
     const held = paused && !(G.coop?.phantom && !G.map.transferring);
     this.effectsStart = performance.now();
+    this.destruction?.begin(G.player.headWorld(this.destructionEye));
     this.cheat?.update(dt, paused);
-    if (this.fracture?.active) return;
+    if (this.fracture?.active) { this.destruction?.end(); return; }
     // (time stopped by it, or all but: the world waits, not the player)
     const flow = this.cheat?.flow ?? 1, sdt = dt * flow, stop = held || flow <= 0;
     this.updateEnemies(sdt, stop);
@@ -5439,6 +5449,7 @@ export class CombatSystem {
     this.breakables?.update(sdt, stop);
     this.breach?.update(sdt, stop);
     this.great?.update(sdt, stop);
+    this.destruction?.end();
     if (!held) this.spellArt?.update(dt);
     this.updatePopups(dt);
     // battle end checks
@@ -5610,7 +5621,7 @@ export class CombatSystem {
       // knockback: a hit never sends an enemy through a wall (chasing through walls is a separate
       // setting); one that is inside a wall already (chasing through it) is not pushed at all
       if (e.stationary || this.inDuel(e)) { e.knock.x = 0; e.knock.y = 0; }      // (in the duel she stands her ground - inDuel)
-      if (Math.abs(e.knock.x) + Math.abs(e.knock.y) > 0.001) {
+      if (!this.cheat?.still && Math.abs(e.knock.x) + Math.abs(e.knock.y) > 0.001) {
         const nx = e.fx + e.knock.x, ny = e.fy + e.knock.y;
         const inWall = !G.map.walkable(G.map.wrapX(Math.round(e.fx)), G.map.wrapY(Math.round(e.fy)));     // (a cell a boss arena opened is no wall)
         if (!inWall && lineOfSight(e.fx, e.fy, nx, ny)) [e.fx, e.fy] = resolveCircle(nx, ny, Math.min(e.r, 0.45));
@@ -5659,6 +5670,8 @@ export class CombatSystem {
     }
     // (a mount drawn in its rider's picture: one body with it - bossmoves.js)
     this.updateMounts(all, head, paused);
+    // Keep the sampled poses intact until the player releases Time.
+    if (this.cheat?.still) return;
     // keep enemies apart (a charging or leaping boss goes over and through)
     const loose = x => (x.state === 'act' && x.act?.kind === 'dash') || (x.lift || 0) > 0.3 || x.stationary || x.puppet;
     for (let i = 0; i < all.length; i++) {
@@ -6883,8 +6896,7 @@ export class CombatSystem {
       this.spawnGlow(at.clone().setY(p.y + 0.2), { color: this.skillColor(s), size: p.r * 2.2, life: 0.3, grow: 1.2 });
       this.groundMagic?.enemyArea(e, s, { x: p.x, z: p.z, w: 2 * p.r });
       const caster = enemySource(e);
-      this.breakables?.blast(p, p.r, 3, caster, s.hit_type);
-      this.breach?.blast(p, p.r, 2, s, caster);
+      skillBurst(this, s, p, p.r, 3, 2, caster);
       const head = G.player.headWorld(new THREE.Vector3());
       if (plan.cap.left > 0 && Math.hypot(head.x - p.x, head.z - p.z) <= p.r + 0.38) { plan.cap.left--; this.enemyStrikePlayer(e, s, { blockable: false, certain: !!plan.certain, parry: this.parryable(plan) }); }
       this.strikeAlliesNear(e, s, p.x, p.z, p.r, 1);
@@ -7140,7 +7152,7 @@ export class CombatSystem {
         else G.audio?.playSe(G.seAt('Explosion1', 60, 120), at);
         this.spawnGlow(at.clone().setY(h.y + 0.25), { color: this.skillColor(h.s), size: PURSUIT.r * 2.2, life: 0.3, grow: 1.2 });
         this.groundMagic?.enemyArea(h.e, h.s, { x: h.x, z: h.z, w: PURSUIT.r * 2 });
-        this.breakables?.blast(h, PURSUIT.r, 3, enemySource(h.e), h.s.hit_type);
+        this.breakables?.blast(h, PURSUIT.r, 3, enemySource(h.e), destructionOf(h.s).type);
         if (h.cap.left > 0 && !this.playerDead && Math.hypot(head.x - h.x, head.z - h.z) <= PURSUIT.r + 0.38) { h.cap.left--; this.enemyStrikePlayer(h.e, h.s, { blockable: false, parry: true }); }
         this.strikeAlliesNear(h.e, h.s, h.x, h.z, PURSUIT.r, 1);
         this.fadingMarkers.push(h.mk);
@@ -7601,11 +7613,12 @@ export class CombatSystem {
     if (own) this.great.seenAs(skill, { x: span.x, z: span.z }, Math.min(span.w / 2, 4 * T), ep && Math.hypot(span.x - ep.x, span.z - ep.z) > 0.2 ? { x: span.x - ep.x, z: span.z - ep.z } : null);
     this.groundMagic?.enemyArea(e, skill, span);
     if (span && !own && skill?.hit_type === 2) this.showArt(skill, { x: span.x, y: -1e3, z: span.z }, Math.min(span.w / 2, 4 * T));
-    if (!span || ![1, 2, 5, 6].includes(skill?.damage?.type)) return;
+    const rule = destructionOf(skill);
+    if (!span || !rule.damaging) return;
     const caster = enemySource(e);
-    const smash = skill.hit_type === 1 && caster?.atk >= 100 && this.isHeavySkill(skill);
-    if (skill.hit_type === 2 || smash) this.breach?.blast({ x: span.x, z: span.z }, Math.min(span.w / 2, 2 * T), 2, skill, caster);
-    this.breakables?.blast(span, Math.min(span.w / 2, 4 * T), 3, caster, skill.hit_type);
+    const smash = rule.type === 1 && caster?.atk >= 100 && this.isHeavySkill(skill);
+    if (rule.type === 2 || smash) this.breach?.blast({ x: span.x, z: span.z }, Math.min(span.w / 2, 2 * T), 2, skill, caster);
+    this.breakables?.blast(span, Math.min(span.w / 2, 4 * T), 3, caster, rule.type);
   }
   // An attack's animation over its area: one drawing, as wide as the area, played on a body standing in its middle and
   // grown from there - one standing in it is in it (screen.js area)
@@ -7842,12 +7855,15 @@ export class CombatSystem {
       // an enemy's shot that missed: its animation where it ended (a wall, the floor, out of range)
       // (and one turned back that met no enemy - a wall stopped it, it flew out of range)
       if (((p.owner === 'enemy' && !p.struck) || (p.owner === 'mirror' && !p.hit)) && p.skill?.animation_id > 0) this.foeAnim(p.skill, p.mesh.position.clone(), p.skill.animation_id, { world: true, size: 1.6 });
-      this.root.remove(p.mesh);
-      if (p.mesh.isSprite) { p.mesh.material.map?.dispose(); p.mesh.material.dispose(); }
-      else if (p.mesh.userData.thrown) p.mesh.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); });
-      else p.mesh.userData.dispose?.();
+      this.disposeProjectile(p);
       return false;
     });
+  }
+  disposeProjectile(p) {
+    this.root.remove(p.mesh);
+    if (p.mesh.isSprite) { p.mesh.material.map?.dispose(); p.mesh.material.dispose(); }
+    else if (p.mesh.userData.thrown) p.mesh.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); });
+    else p.mesh.userData.dispose?.();
   }
   allTargets() {
     return this.enemies.concat([...this.symbols.values()].map(s => s.enemy).filter(Boolean), [...this.puppets.values()])
@@ -8423,6 +8439,7 @@ export class CombatSystem {
         G.audio?.playSystemSe(skill.hit_type === 2 ? 19 : 18);
         continue;
       }
+      const hpBefore = e.b.hp;
       let hpDamage = 0;
       if ([1, 2, 5, 6].includes(type)) {
         const critical = this.rollCritical(user, e.b, skill);
@@ -8464,6 +8481,7 @@ export class CombatSystem {
         this.spawnGlow(new THREE.Vector3(p.x, p.y + e.h * 0.5, p.z), { color: 0xff7848, size: e.h * 0.9, life: 0.5, grow: 1.3 });
       }
       if (revival && e.b.hp > 0 && !e.b.isState(1)) { this.pruneStateTimers(e); this.reviveEnemy(e); }
+      if (opposed && hpBefore > e.b.hp) this.breakables?.bleedEnemy?.(e, hpBefore - e.b.hp);
       this.checkEnemyDeath(e);
     }
   }
@@ -8762,7 +8780,7 @@ export class CombatSystem {
       this.breach?.hit(end, end.clone().sub(from), cannon ? 2 : 3);
       if (cannon) {
         const blasts = hits.map(h => h.at).concat([end]);
-        for (const b of blasts) { this.breakables?.blast(b, 2.6, 3, undefined, skill.hit_type); this.breach?.blast(b, 2.6, 4, skill); }
+        for (const b of blasts) skillBurst(this, skill, b, 2.6, 3, 4);
         for (const e of this.allTargets()) if (blasts.some(b => e.worldPos(tmpA).distanceTo(b) < 2.6 + e.hr * T)) victims.add(e);
       }
       // the parry (these guns' perfect guard): shot as its blow is about to land on the player
@@ -8819,6 +8837,7 @@ export class CombatSystem {
     const stateId = bef?.data_id || 8;
     const chance = this.breakRoll(e, stateId, bef?.value1 ?? 1);
     const p = e.worldPos(new THREE.Vector3());
+    const hpBefore = e.b.hp;
     const dmg = this.computeDamage(actor, e.b, skill, (e.state === 'stagger' ? 1.5 : 1) * this.buffMult());
     if (dmg > 0 || skill.damage?.type === 1) {
       e.b.hp = Math.max(0, e.b.hp - dmg);
@@ -8828,7 +8847,8 @@ export class CombatSystem {
     }
     const away = Math.atan2(p.z - from.z, p.x - from.x);
     e.knock.x += Math.cos(away) * 0.15; e.knock.y += Math.sin(away) * 0.15;
-    this.checkEnemyDeath(e);
+    if (hpBefore > e.b.hp) this.breakables?.bleedEnemy?.(e, hpBefore - e.b.hp, from);
+    this.checkEnemyDeath(e, null, from);
     if (!e.alive) return;
     if (chance > 0 && Math.random() < chance) {
       this.breakEnemy(e, stateId);

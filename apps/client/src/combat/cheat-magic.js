@@ -8,15 +8,16 @@ import { G } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
 import { tr } from '../ui/i18n.js';
 import { CHEATS, blowOf, canPay, cheatOf, cheatSkill, enemyBlow, recoveryOf, registerEffects, spellType, spend, waveOf } from '../game/skill-library.js';
-import { between, blastArrival, doomAt, furrow, sheetOf, slash, smooth, winding } from '../world/cheat-forms.js';
+import { between, doomAt, furrow, sheetOf, slash, smooth, winding } from '../world/cheat-forms.js';
 import { clamp01, inPlane } from '../world/great-forms.js';
 import { CheatView, KINDS } from '../world/cheat-view.js';
 import { areaProfile } from '../world/area-profiles.js';
+import { RewindScene } from '../world/rewind-scene.js';
 import { RewindMotion } from '../world/rewind-motion.js';
 import { POND } from '../world/debris.js';
 import { scarOf } from '../world/scars.js';
 import { DEEDS as GREAT } from './great-spells.js';
-import { blastRadii, footprint } from './impact.js';
+import { blastArrival, blastPlan, blastRadii, destructionOf, footprint, LIMITS } from '../game/destruction-library.js';
 import { cheatPrice } from './cheat-cost.js';
 import { R, V, at3, every, fly, grown, meet, shoot, toHand } from './cheat-tools.js';
 import { POWERS, forget, lure, returns, stand, watch } from './power-magic.js';
@@ -33,7 +34,7 @@ export class CheatMagic {
   }
   rest() { this.live = []; this.soon = []; this.falls = []; this.time = 0; this.slowedBy = 0; this.act = null; this.cool = 0; this.asked = 0; this.flow = 1; this.still = null; this.brush = null; this.slow = 0; this.shade = null; this.tone = null; this.shots = 0; this.shotAt = -9;
     this.fallen = []; this.counted = new WeakSet(); this.knife = null; this.oath = null; this.mirage = null; this.split = null; this.trance = null; this.armed = [];
-    this.motion = new RewindMotion(); this.sampleIn = 0;
+    this.motion = new RewindMotion(); this.sceneMotion = new RewindScene(); this.sampleIn = this.samplePhase = this.sampleGroups = 0;
     this.castClock = 0; this.readyAt = new Map(); this.paid = null; }
   // the powers' part in what others do (power-magic.js): whom an enemy goes for, who else a blow can land on, whether one falls
   lure(e) { return lure(this, e); }
@@ -153,7 +154,7 @@ export class CheatMagic {
   fade(s, k = 0.35) { s.spent = true; s.life = Math.min(s.life, s.t + k); }
   over(s) { if (!s || s.gone) return; s.gone = true; this.loose(s); DEEDS[s.id]?.end?.(this, s); }
   add(form, c, at, more = {}) {
-    const s = { form, c, t: 0, k: 1, r: 0.1, x: at.x, y: at.y || 0, z: at.z, life: 1, ca: new THREE.Color(c.a), cb: new THREE.Color(c.b), arms: 5, turn: Math.random() < 0.5 ? -1 : 1, roll: 0, lead: 0, seed: Math.random() * 9, emblem: 0, obj: blowOf(c, c.share), ...more };
+    const s = { form, c, destruction: destructionOf(c), t: 0, k: 1, r: 0.1, x: at.x, y: at.y || 0, z: at.z, life: 1, ca: new THREE.Color(c.a), cb: new THREE.Color(c.b), arms: 5, turn: Math.random() < 0.5 ? -1 : 1, roll: 0, lead: 0, seed: Math.random() * 9, emblem: 0, obj: blowOf(c, c.share), ...more };
     if (this.live.length >= MOST) this.over(this.live.find(o => !o.id) || this.live[0]);
     this.live.push(s);
     return s;
@@ -247,7 +248,7 @@ export class CheatMagic {
   // fire: m of the cloud that climbs from it; tear: how it goes for what stands
   havoc(s, at, { dig = 3, stone = dig * 1.3, trees = dig * 2, kind = scarOf(s.c.style), burnt = kind === 'fire', deep = 0, fire = 0, quiet = false, cracks = 0, wave = null } = {}) {
     const m = this.combat, b = m.breach, w = this.works, y = this.floor(at.x, at.z), low = V(at.x, y, at.z);
-    const type = spellType(s.c), scale = footprint(type), front = wave && blastRadii(wave[0], scale);
+    const { type, scale, front } = blastPlan(s.c, wave);
     if (front) {
       // sweep, digging, strike, fell and Chaos each apply their own scale.
       // Pass base metres there and final metres to the renderer and debris.
@@ -334,7 +335,7 @@ export class CheatMagic {
   wreck(s, at, r, power, { dig = 0, stone = r * 0.6, kind = scarOf(s.c.style), high = 0.9 } = {}) {
     const m = this.combat, b = m.breach, w = this.works, y = this.floor(at.x, at.z), low = V(at.x, y, at.z), mid = V(at.x, Math.max(at.y ?? y, y + high), at.z);
     if (kind) b?.stain?.(mid, Math.min(4, r), kind);
-    const type = spellType(s.c);
+    const { type } = s.destruction || destructionOf(s.c);
     m.breakables?.blast(low, r, power, undefined, type);
     if (dig > 0) this.pit(low, dig, kind, { type });
     if (b?.on || b?.chaos?.on) {
@@ -349,7 +350,7 @@ export class CheatMagic {
   }
   // fire, ice or thunder over the ground, as wide as asked
   spread(s, at, r) {
-    r *= footprint(2);
+    r *= footprint(spellType(s.c));
     const g = this.combat.groundMagic, obj = blowOf(s.c, s.c.share);
     if (!g?.on || !s.c.element) return;
     g.burst(obj, at3(at), Math.min(r, 3.4));
@@ -389,7 +390,7 @@ export class CheatMagic {
     this.after(0, () => {
       const wood = this.near(p, 1.3);
       m.breach?.stain?.(at3(p, 1.4), 1.6 * k, 'thunder');
-      m.breakables?.blast(p, 1.1 * k, 5); if (dig) this.pit(p, dig * k, 'thunder'); m.groundMagic?.burst(blowOf(s.c, s.c.share), p, 1.6 * k); m.breach?.chunks?.blast(p, 1.5 * k, 3);
+      m.breakables?.blast(p, 1.1 * k, 5, undefined, spellType(s.c)); if (dig) this.pit(p, dig * k, 'thunder', { type: spellType(s.c) }); m.groundMagic?.burst(blowOf(s.c, s.c.share), p, 1.6 * k); m.breach?.chunks?.blast(p, 1.5 * k, 3);
       if (wood) this.kindle(s, p, 2.6);
       m.spawnGlow?.(at3(p, 0.5), { color: 0xcfe0ff, size: 3 * k, life: 0.22, grow: 1.6 });
     });
@@ -402,7 +403,7 @@ export class CheatMagic {
     for (const b of this.great.pieces()) b.kick?.(at.x, this.floor(at.x, at.z), at.z, R() * 9, R() * 9);
     for (let d = 2.5; d < r; d += 3) this.after(blastArrival(d, r, life) - (this.worldTime - shockBorn), () => G.scenery?.gust(at3(at), d + 2));
   }
-  blaze(s, at, k) { const g = this.add('blast', s.c, V(at.x, this.floor(at.x, at.z), at.z), { k: k * footprint(2), life: 1 + 0.25 * k }); return g; }
+  blaze(s, at, k) { const g = this.add('blast', s.c, V(at.x, this.floor(at.x, at.z), at.z), { k: k * footprint(spellType(s.c)), life: 1 + 0.25 * k }); return g; }
   flash(rgb, a, frames) { G.screen?.startFlash?.({ red: rgb[0], green: rgb[1], blue: rgb[2], alpha: a }, frames); }
 
   // ---- blades of any length ----------------------------------------------------------------------------------
@@ -461,10 +462,25 @@ export class CheatMagic {
   }
 
   // ---- time ----------------------------------------------------------------------------------------------------
-  capture(force = false) {
-    this.motion.capture(this.combat.breakables, force);
-    this.motion.capture(this.combat.breach, force);
-    this.motion.capture(this.works, force);
+  capture(force = false, first = 0, stride = 1) {
+    if (!first || force) this.sceneMotion.capture(this.combat, force);
+    this.motion.capture(this.combat.breakables, force, first, stride);
+    this.motion.capture(this.combat.breach, force, first, stride);
+    this.motion.capture(this.works, force, first, stride);
+  }
+  recordMotion(dt) {
+    // A synchronous freeze or release still captures every track. In motion,
+    // spread large chip pools across up to four frames per sample interval.
+    this.sceneMotion.time += dt;
+    this.sampleIn -= dt;
+    if (this.sampleIn <= 0 && !this.samplePhase) {
+      this.sampleIn = 1 / LIMITS.historyHz;
+      this.sampleGroups = Math.min(4, Math.max(1, Math.ceil(this.sampleIn / dt)));
+      this.samplePhase = 0;
+    }
+    if (!this.sampleGroups) return;
+    this.capture(false, this.samplePhase, this.sampleGroups);
+    if (++this.samplePhase >= this.sampleGroups) this.samplePhase = this.sampleGroups = 0;
   }
   halt() {
     const m = this.combat;
@@ -477,6 +493,7 @@ export class CheatMagic {
     o.back += speed * dt;
     const m = this.combat;
     if (!o.finished) {
+      this.sceneMotion.play(m, o.back);
       this.motion.play(m.breakables, o.b - o.back);
       this.motion.play(m.breach, o.q - o.back);
       this.motion.play(this.works, o.w - o.back);
@@ -491,7 +508,11 @@ export class CheatMagic {
   letGo() {
     this.finishStroke();
     const o = this.still;
-    if (o?.back) this.capture(true);
+    if (o?.back) {
+      this.combat.solids?.branch?.();
+      this.sceneMotion.resume(o.back);
+      this.capture(true);
+    }
     this.still = null;
     if (o) for (const s of this.live) if (s.id === 'time') { s.speed = 1; this.fade(s, 0.6); }
   }
@@ -501,7 +522,7 @@ export class CheatMagic {
     if (playback) {
       if (!o.next) this.falls.length = this.soon.length = 0;
       o.next = back;
-      o.finished = back > Math.max(o.b, o.q, o.w);
+      o.finished = back > Math.max(o.b, o.q, o.w, this.sceneMotion.time);
     }
     if (m.breakables?.on) m.breakables.restore(o.b - back);
     if (q?.on || q?.chaos?.on) {
@@ -525,7 +546,7 @@ export class CheatMagic {
   sweep() {
     const m = this.combat, floor = (x, z) => this.floor(x, z);
     m.breakables?.settle?.(); m.breach?.chunks?.clear();
-    for (const b of [m.breakables?.debris, m.breach?.debris, this.works?.debris].filter(Boolean)) { b.pull(V(), 1e5, 0, 0, { eat: 1e5 }); b.update?.(0, floor, floor); }
+    for (const b of [m.breakables?.debris, m.breach?.debris, this.works?.debris].filter(Boolean)) { b.visual?.clear(); b.pull(V(), 1e5, 0, 0, { eat: 1e5 }); b.update?.(0, floor, floor); }
   }
   // all that was broken, burnt or dug here whole again
   whole() {
@@ -608,9 +629,7 @@ export class CheatMagic {
       if (this.still) {
         this.tint(-34, -26, 0, 150);
         if (!frozen && m.breach?.repair) m.breach.works.go(3);
-      } else if (!frozen && (this.sampleIn -= dt * this.flow) <= 0) {
-        this.capture(); this.sampleIn = 1 / 16;
-      }
+      } else if (!frozen && dt * this.flow > 0) this.recordMotion(dt * this.flow);
       if (this.brush) this.tint(-58, -48, -30, 90);
       if (!this.still && !frozen) {
         this.time += dt; this.slowedBy += dt * (1 - this.flow); this.prepare();
@@ -730,7 +749,7 @@ export const DEEDS = registerEffects({
         const w = i / Math.max(1, n) * s.wide * 0.85, p = V(s.x - s.dz * w, 0, s.z + s.dx * w); p.y = me.floor(p.x, p.z);
         if (!G.map.validW(Math.round(p.x / T - 0.5), Math.round(p.z / T - 0.5))) continue;
         G.scenery?.gust(p, 3.4);
-        if (i % 2 === 0) { m.breakables?.blast(p, 1.6, 1.4 + 3 * s.k * left); m.breach?.chunks?.blast(p, 1.4, 1.5); }
+        if (i % 2 === 0) { m.breakables?.blast(p, 1.6, 1.4 + 3 * s.k * left, undefined, spellType(s.c)); m.breach?.chunks?.blast(p, 1.4, 1.5); }
         me.works?.pluck(p, 1.7, Math.round(1 + 6 * s.k * left), { swirl: 0, up: 3, inward: -1 });
       }
       // (flames run before it)
@@ -815,9 +834,9 @@ export const DEEDS = registerEffects({
       me.draw(mid, reach + 5, 30 + 16 * k, dt, { swirl: 9, hold: 0.4, tear: Math.min(13, reach * 0.8), eat: 0.4 + 0.5 * k });
       if (every(s, 'rip', 0.08)) m.breach?.clods?.(low, wide * 1.3, Math.round(3 + 4 * k), null);
       if (every(s, 'pick', 0.12)) me.works?.pluck(low, reach, Math.round(12 + 22 * k), { swirl: 4, up: 9, inward: 7 });
-      if (every(s, 'trees', 0.25)) { const o = m.breakables?.within?.(low, reach * footprint(2)).find(q => q.d > 11); if (o) m.breakables.strike(o.prop, 6, low); }
+      if (every(s, 'trees', 0.25)) { const o = m.breakables?.within?.(low, reach * footprint(spellType(s.c))).find(q => q.d > 11); if (o) m.breakables.strike(o.prop, 6, low, null, spellType(s.c)); }
       if (every(s, 'bite', 0.7)) {
-        g.douse(low, reach * 0.8); m.breakables?.sweep?.(low, wide * 0.7); me.works?.sink(low, wide * 0.8); me.pit(low, wide, 'dark', { quiet: true }); m.breach?.stain?.(at3(low, 2), Math.min(9, reach * 0.7), 'dark');
+        g.douse(low, reach * 0.8); m.breakables?.sweep?.(low, wide * 0.7, false, spellType(s.c)); me.works?.sink(low, wide * 0.8, false, spellType(s.c)); me.pit(low, wide, 'dark', { quiet: true, type: spellType(s.c) }); m.breach?.stain?.(at3(low, 2), Math.min(9, reach * 0.7), 'dark');
         if (!me.works && m.breach?.on) for (const [x, z] of SIDES) m.breach.level(at3(low, 1), [low.y + 1], { x, z }, 3, Math.min(9, reach * 0.6));
         g.shake(s, 0.15 + 0.12 * k, 30); if (every(s, 'hum', 1.2)) g.sound('Darkness6', 70, 50, s);
       }
@@ -847,7 +866,7 @@ export const DEEDS = registerEffects({
       for (let n = 0; f && n < 24 && near() && Math.hypot(s.x - h.x, s.z - h.z) > 5; n++) { s.x -= a.fx * 0.8; s.z -= a.fz * 0.8; }
       s.y = me.floor(s.x, s.z);
       for (const other of me.live) if (other.id === 'tornado' && other !== s) me.fade(other, 0.6);
-      Object.assign(s, { obj: o, k: c.k * Math.sqrt(footprint(2)), life: c.life, goes: true, free: false, a: Math.atan2(a.fz, a.fx), side: s.turn, held: new Map(), let: new Map(), done: new Map(), scope: 2, each: Infinity, left: Infinity, target: null, foes: null, cheat: true });
+      Object.assign(s, { obj: o, k: c.k * Math.sqrt(footprint(spellType(s.c))), life: c.life, goes: true, free: false, a: Math.atan2(a.fz, a.fx), side: s.turn, held: new Map(), let: new Map(), done: new Map(), scope: 2, each: Infinity, left: Infinity, target: null, foes: null, cheat: true });
       me.bolt(s, s, { k: 1.4, dig: 1 }); me.great.sound('Wind5', 95, 75, s);
     },
     // (it goes as the game's own storms do - great-spells.js -, led by the eye)
@@ -948,8 +967,8 @@ export const DEEDS = registerEffects({
         // (the land under it comes away in slabs, wider and wider)
         const q = 4 + (c.dig * 0.95 - 4) * k;
         if (s.t > 0.5 && every(s, 'rend', 0.3)) m.breach?.wrench?.(at3(s), q, 1 + Math.round(1.6 * k), { size: 1 + 0.35 * k, up: 8, inward: 1.5 });
-        if (s.t > 1.8 && every(s, 'deep', 1.1)) me.pit(s, q * 0.72, null, { quiet: true });
-        if (every(s, 'dig', 0.8) && s.t > 0.5) { m.breakables?.sweep?.(at3(s), q * 0.8); me.works?.sink(at3(s), q * 0.8); g.shake(s, 0.2 + 0.3 * k, 40); }
+        if (s.t > 1.8 && every(s, 'deep', 1.1)) me.pit(s, q * 0.72, null, { quiet: true, type: spellType(s.c) });
+        if (every(s, 'dig', 0.8) && s.t > 0.5) { m.breakables?.sweep?.(at3(s), q * 0.8, false, spellType(s.c)); me.works?.sink(at3(s), q * 0.8, false, spellType(s.c)); g.shake(s, 0.2 + 0.3 * k, 40); }
         if (every(s, 'hum', 0.9)) g.sound('Earth2', 70 + 20 * k, 50 + 15 * k, s);
         return;
       }
@@ -1001,7 +1020,7 @@ export const DEEDS = registerEffects({
     begin(me, s, a) {
       for (const o of me.live) if (o !== s && o.id) me.fade(o, 0.4);
       const h = me.head();
-      Object.assign(s, { life: s.c.life, reach: s.c.reach * footprint(2), goes: true, eye: h, to: V(a.fx * 0.62, 0.78, a.fz * 0.62).normalize(), sky: 0, hole: 0, pull: 0, big: true });
+      Object.assign(s, { life: s.c.life, reach: s.c.reach * footprint(spellType(s.c)), goes: true, eye: h, to: V(a.fx * 0.62, 0.78, a.fz * 0.62).normalize(), sky: 0, hole: 0, pull: 0, big: true });
       me.put(s, V(h.x, me.floor(h.x, h.z), h.z)); me.great.sound('Darkness3', 100, 40, s); me.great.sound('Bell3', 100, 30, s); me.flash([120, 0, 0], 120, 30);
       G.ui?.toast?.(tr('종말'), 0, '#ff5a40', 2.4);
     },
@@ -1015,19 +1034,19 @@ export const DEEDS = registerEffects({
         me.draw(V(s.x + s.to.x * 7, top.y, s.z + s.to.z * 7), 60, 60 * d.pull + 14, dt, { swirl: 2, eat: 4, tear: 2 + 10 * d.pull });
         if (every(s, 'rip', 0.05)) m.breach?.clods?.(at3(s), r, Math.round(2 + 7 * d.pull), null);
         if (every(s, 'pick', 0.1)) me.works?.pluck(p, 6, Math.round(10 + 40 * d.pull), { swirl: 1, up: 12, inward: 1 });
-        if (every(s, 'tops', 0.24)) { const t = me.works?.peak(p.x, p.z, 5); if (t) me.works.strike(t, 0.9 + 1.6 * d.pull, V(s.to.x, 0, s.to.z)); }
+        if (every(s, 'tops', 0.24)) { const t = me.works?.peak(p.x, p.z, 5); if (t) me.works.strike(t, 0.9 + 1.6 * d.pull, V(s.to.x, 0, s.to.z), undefined, spellType(s.c)); }
         // (whole pieces of the land, round about oneself, and what stands on them)
         if (s.t > 3 && every(s, 'dig', 0.62)) {
           const n = s.dugs = (s.dugs || 0) + 1, on = n * 2.4 + s.seed, far = 7 + ((n * 7.3) % (s.reach - 7)), o = V(s.x + Math.cos(on) * far, 0, s.z + Math.sin(on) * far), wide = 3.5 + 5 * d.pull * (0.6 + 0.4 * Math.random());
-          if (G.map.validW(Math.round(o.x / T - 0.5), Math.round(o.z / T - 0.5))) { o.y = me.floor(o.x, o.z); m.breakables?.sweep?.(o, wide); me.works?.sink(o, wide); m.breach?.chaos?.blast(o, wide, 7); me.pit(o, wide, 'dark', { quiet: true }); }
+          if (G.map.validW(Math.round(o.x / T - 0.5), Math.round(o.z / T - 0.5))) { o.y = me.floor(o.x, o.z); m.breakables?.sweep?.(o, wide, false, spellType(s.c)); me.works?.sink(o, wide, false, spellType(s.c)); m.breach?.chaos?.blast(o, wide, 7, spellType(s.c)); me.pit(o, wide, 'dark', { quiet: true, type: spellType(s.c) }); }
           g.shake(s, 0.3 + 0.6 * d.pull);
         }
         // (and every house in its turn, the nearest first: by the roots, and up as it is)
         if (me.works && s.t > 4 && every(s, 'house', 0.55)) {
           const o = me.works.field.houses(s.x, s.z).find(q => Math.hypot(q.x - s.x, q.z - s.z) < s.reach && !(s.houses ||= new Set()).has(q.id));
-          if (o) { s.houses.add(o.id); me.works.sink(V(o.x, 0, o.z), o.r); g.sound('Earth9', 85, 60, s); }
+          if (o) { s.houses.add(o.id); me.works.sink(V(o.x, 0, o.z), o.r, false, spellType(s.c)); g.sound('Earth9', 85, 60, s); }
         }
-        if (every(s, 'trees', 0.12)) m.breakables?.blast(p, 2.2, 1 + 4 * d.pull);
+        if (every(s, 'trees', 0.12)) m.breakables?.blast(p, 2.2, 1 + 4 * d.pull, undefined, spellType(s.c));
         if (every(s, 'hum', 1.1)) { g.sound('Earth4', 90, 50 + 10 * d.pull, s); g.sound('Wind2', 80, 60, s); }
         for (const { e } of g.foes(s, s.reach)) { if (!s.took?.has(e) && s.t > 3.4 && me.seize(s, e)) e.lift = (e.lift || 0) + (0.4 + 6 * d.pull) * d.pull * dt; }
         if (s.t > 7.4 && !s.took) { s.took = new Set(); for (const { e } of g.foes(s, s.reach)) { s.took.add(e); me.hurt(s, e, s.c.share, s); } }
@@ -1095,11 +1114,11 @@ export const DEEDS = registerEffects({
         s.beat = 0;
         // a storey to a blow: the highest of what stands there goes flat
         const w = me.works;
-        if (w) for (let i = 0; i < 5; i++) { const a = i * 1.256, d = i ? r * 0.55 : 0, top = w.peak(s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, r * 0.6); if (top) me.after(0.03 * i, () => w.strike({ x: top.x, y: top.y - 0.8, z: top.z }, 2.2 + 1.2 * k, null)); }
+        if (w) for (let i = 0; i < 5; i++) { const a = i * 1.256, d = i ? r * 0.55 : 0, top = w.peak(s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, r * 0.6); if (top) me.after(0.03 * i, () => w.strike({ x: top.x, y: top.y - 0.8, z: top.z }, 2.2 + 1.2 * k, null, undefined, spellType(s.c))); }
         const wave = waveOf(c, k);
-        m.breakables?.blast(at, r, 6); if (n > 1 || !w) me.havoc(s, at, { wave, stone: n > 2 ? r : 0, kind: 'earth', deep: 0.9 + 0.75 * n, cracks: n > 2 && n % 2 ? 3 : 0, burnt: false }); me.great.douse(at, r + 0.5);
+        m.breakables?.blast(at, r, 6, undefined, spellType(s.c)); if (n > 1 || !w) me.havoc(s, at, { wave, stone: n > 2 ? r : 0, kind: 'earth', deep: 0.9 + 0.75 * n, cracks: n > 2 && n % 2 ? 3 : 0, burnt: false }); me.great.douse(at, r + 0.5);
         me.hurtAll(s, at, r, c.share); for (const b of me.great.pieces()) b.pull(at3(at, -6), r + 7, 400, 0.02);
-        if (w && n <= 1) me.shock(s, at, blastRadii(wave[0]).outer, wave[1], wave[2]);
+        if (w && n <= 1) me.shock(s, at, blastPlan(s.c, wave).front.outer, wave[1], wave[2]);
         me.great.dust(at, 5, 2.4); me.great.sound('Earth9', 95, 55 + 5 * n, at); me.great.sound('Blow8', 90, 50, at); me.great.shake(at, 0.8, 60); m.breach?.chunks?.blast(at, r, 4);
       }
       if (!s.held && s.blows) { me.fade(s, 0.7); me.land(4); }
@@ -1172,7 +1191,7 @@ export const DEEDS = registerEffects({
           if (!e && !what) continue;
           if (e) me.hurt(s, e, c.share, q.p);
           m.spawnGlow?.(q.p.clone(), { color: 0xd8c8ff, size: 0.55, life: 0.18, grow: 2 });
-          if (what && what !== 'out') { p0.copy(q.p); if (what === 'stone') me.works.strike({ ...p0 }, 0.36, { ...q.v }); else { m.breakables?.blast(p0, 0.45, 1.2); if (what === 'floor' && i % 4 === 0) m.breach?.mark?.({ x: p0.x, z: p0.z }, 0.35, 'holy'); else if (what === 'wall') m.breach?.stain?.(p0, 0.6, 'holy'); } }
+          if (what && what !== 'out') { p0.copy(q.p); if (what === 'stone') me.works.strike({ ...p0 }, 0.36, { ...q.v }, undefined, spellType(s.c)); else { m.breakables?.blast(p0, 0.45, 1.2, undefined, spellType(s.c)); if (what === 'floor' && i % 4 === 0) m.breach?.mark?.({ x: p0.x, z: p0.z }, 0.35, 'holy'); else if (what === 'wall') m.breach?.stain?.(p0, 0.6, 'holy'); } }
           if (i % 3 === 0) me.great.sound('Flash1', 40, 140, q.p);
           return false;
         }
@@ -1220,7 +1239,7 @@ export const DEEDS = registerEffects({
       if (s.down < 1) return;
       pl.air = null; const p = me.head(), at = V(p.x, me.floor(p.x, p.z), p.z), g = s.go, r = 4 + 9 * g;
       // (whatever stood over it is burst outward, storey by storey)
-      if (me.works) for (let i = 0; i < 7; i++) me.after(0.03 * i, () => me.works?.strike(V(at.x, at.y + 1.5 + 2.6 * i, at.z), 2.6 + 3 * g, null));
+      if (me.works) for (let i = 0; i < 7; i++) me.after(0.03 * i, () => me.works?.strike(V(at.x, at.y + 1.5 + 2.6 * i, at.z), 2.6 + 3 * g, null, undefined, spellType(s.c)));
       me.flash([150, 190, 255], 120 + 70 * g, 16); me.havoc(s, at, { wave: waveOf(c, g), cracks: Math.round(4 + 4 * g) }); me.after(0.3, () => { me.spread(s, at, r); me.kindle(s, at, r + 1); }); me.blaze(s, at, 1.2 + 2 * g);
       for (let i = 0; i < 4; i++) me.after(0.05 + 0.07 * i, () => { const a = i * 1.571 + s.seed; me.bolt(s, V(at.x + Math.cos(a) * r * 0.8, at.y, at.z + Math.sin(a) * r * 0.8), { k: 0.8, dig: 0 }); });
       me.hurtAll(s, at, r + 1, c.share * (0.35 + 0.65 * g), { fling: 0.45, toss: 1.6 }); me.throwOut(at, 12, 14); me.great.sound('Explosion2', 100, 60, at); me.great.sound('Earth9', 95, 60, at); me.great.shake(at, 1.1, 30); me.fade(s, 0.25);
@@ -1279,7 +1298,7 @@ export const DEEDS = registerEffects({
       Object.assign(s, { goes: true, free: false, list, high: c.high, life: list.length ? c.life : 0.01 }); me.put(s, V(at.x, me.floor(at.x, at.z), at.z));
       me.great.sound('Earth3', 95, 80, s); me.great.sound('Earth4', 80, 90, s); me.great.shake(s, 0.4);
       for (const p of list) me.after(p.t, () => {
-        me.combat.breach?.clods?.(p, 0.8, 5, null); me.great.dust(p, 1, 0.9); me.combat.breakables?.blast(V(p.x, p.y, p.z), 0.6, 4); me.works?.strike({ x: p.x, y: p.y + 0.6, z: p.z }, 0.6, null);
+        me.combat.breach?.clods?.(p, 0.8, 5, null); me.great.dust(p, 1, 0.9); me.combat.breakables?.blast(V(p.x, p.y, p.z), 0.6, 4, undefined, spellType(s.c)); me.works?.strike({ x: p.x, y: p.y + 0.6, z: p.z }, 0.6, null, undefined, spellType(s.c));
         for (const { e, d: q } of me.great.foes(p, 0.7)) { me.great.toss(e, 1.3); me.great.fling(e, p, q, 0.2); if (!s.hit?.has(e)) { (s.hit ||= new Set()).add(e); me.hurt(s, e, c.share, p); } }
       });
     },

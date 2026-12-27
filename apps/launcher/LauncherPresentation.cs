@@ -57,7 +57,7 @@ namespace BlacksoulsCommunity
             this.form = form; this.update = update; version = identity.Version;
             autoVr = Field<CheckBox>("autoVrBox");
             steamRuntime = Field<CheckBox>("steamRtBox");
-            launch = Field<Button>("launchBtn");
+            launch = DesktopWindow.Route(form, Field<Button>("launchBtn"), false);
             languages = Field<ComboBox>("langBox");
             gameLabel = Field<Label>("gameLabel");
             languageLabel = Field<Label>("langLabel");
@@ -287,7 +287,7 @@ namespace BlacksoulsCommunity
             // The engine's own switch for the game-specific fixes, and its rule editor (saves/user_rules.json).
             var mapRules = Field<CheckBox>("mapRulesBox"); StyleCheck(mapRules); mapRules.Margin = new Padding(0, 4, 0, 10);
             panel.Controls.Add(mapRules, 0, 7); panel.SetColumnSpan(mapRules, 3);
-            var editor = Field<Button>("editorBtn"); StyleButton(editor); editor.Name = "openRuleEditor"; editor.Height = 40;
+            var editor = DesktopWindow.Route(form, Field<Button>("editorBtn"), true); StyleButton(editor); editor.Name = "openRuleEditor"; editor.Height = 40;
             panel.Controls.Add(editor, 0, 8); panel.SetColumnSpan(editor, 3);
             var xr = Field<Label>("xrLabel"); StyleLabel(xr, false); xr.MaximumSize = Size.Empty; xr.Margin = new Padding(0, 5, 0, 0);
             panel.Controls.Add(xr, 0, 9); panel.SetColumnSpan(xr, 3);
@@ -343,6 +343,16 @@ namespace BlacksoulsCommunity
                 "通常のゲームウィンドウでプレイします。ヘッドセットは不要です。両モードでセーブを使えます。",
                 "일반 게임 창에서 플레이합니다. VR 헤드셋은 선택 사항입니다. 저장 데이터는 두 모드에서 사용할 수 있습니다.",
                 "在普通游戏窗口中游玩，无需VR头显。两种模式可共用存档。");
+            if (!autoVr.Checked && DesktopWindow.Installed)
+            {
+                Field<ComboBox>("browserBox").Items[0] = "Electrobun";
+                modeHelp.Text = Text("Electrobun opens a built-in game window. Choose Chrome or Edge in Advanced options to use a browser.",
+                    "Electrobun は内蔵ウィンドウで開きます。ブラウザーは詳細設定で Chrome または Edge を選択してください。",
+                    "Electrobun은 내장 게임 창을 엽니다. 브라우저를 사용하려면 고급 옵션에서 Chrome 또는 Edge를 선택하세요.",
+                    "Electrobun 使用内置游戏窗口。要使用浏览器，请在高级选项中选择 Chrome 或 Edge。");
+            }
+            else if (DesktopWindow.Installed)
+                Field<ComboBox>("browserBox").Items[0] = Text("Auto", "自動", "자동", "自动");
             statusHeading.Text = Text("Status", "状態", "상태", "状态");
             Field<TextBox>("logBox").AccessibleName = Text("Launcher details", "ランチャーの詳細", "런처 상세 정보", "启动器详细信息");
             foreach (ThemedScrollBar bar in FindScrollBars(form)) bar.AccessibleName = Text("Scroll", "スクロール", "스크롤", "滚动");

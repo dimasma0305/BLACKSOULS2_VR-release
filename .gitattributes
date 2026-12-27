@@ -2,3 +2,4 @@
 *.exe -text
 *.glb -text
 *.zip -text
+*.wasm -text

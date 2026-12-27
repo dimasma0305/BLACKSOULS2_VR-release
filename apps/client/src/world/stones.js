@@ -1,12 +1,16 @@
 // Buildings of loose stones, for the sandbox: the rules alone. Every wall fills whole tiles with stones half a metre wide,
 // three to a tile each way. A blast takes out those round it; what nothing holds up any more comes down. While a tile has
 // stones at the height of a body nobody passes it. Drawn and joined to the game by combat/stoneworks.js.
+import { unsupported } from '../game/destruction-library.js';
 import { STONE, halved, midOf, pieces, settled } from './severing.js';
 export { STONE };
 export const PER = 3;                                  // stones to a tile
 export const STONE_KINDS = ['stone', 'wood', 'roof', 'white', 'black'];
 export const HOLDS = [3, 6, 5, 4, 4];                  // how many stones out from one that stands a kind can hang; some one or two more
 const grip = s => HOLDS[s.mat] + ((Math.imul(s.i * 7 + s.j * 31 + s.k * 101, 2654435761) >>> 28) % 3);
+// Same mass ratios as detached slabs in Rapier. Normalize to stone so
+// homogeneous masonry keeps its historical overload threshold.
+export const STONE_DENSITY = [2.4, 0.7, 1.6, 2.6, 2.6];
 const SOFT = [1, 1.3, 1.25, 0.95, 0.95];               // how much wider a blast tears each
 export const burnsUp = s => s.mat === 1 || s.mat === 2;
 const GONE = -1, FREE = 1e9;
@@ -116,6 +120,21 @@ export const BUILDING_KINDS = Object.keys(BUILDINGS);
 // (above first: straight up costs nothing)
 const SIDES6 = [[0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, -1]];
 const BESIDE = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+// Build only the immutable adjacency. A later hit must always resolve against
+// current support, including changes made while the worker was running.
+export function supportNet(rows) {
+  const beside = new Int32Array(rows.length * 6).fill(-1), hold = new Uint8Array(rows.length);
+  const index = new Map(rows.map((s, n) => [key(s.i, s.j, s.k), n]));
+  rows.forEach((s, n) => {
+    hold[n] = grip(s);
+    for (let q = 0; q < 6; q++) {
+      const [i, j, k] = SIDES6[q];
+      beside[n * 6 + q] = index.get(key(s.i + i, s.j + j, s.k + k)) ?? -1;
+    }
+  });
+  return { beside, grip: hold };
+}
+
 export class Stones {
   constructor() { this.all = new Map(); this.cells = new Map(); this.layers = []; this.kinds = []; this.own = []; this.plots = []; this.time = 0; this.revision = 0; this.chunks = new Map(); this.stale = new Set(); }
   // floor: the height of the ground there, m
@@ -169,9 +188,9 @@ export class Stones {
   // the top (m) of the stones a point at height y is in, or of the next below it; -Infinity: none
   under(x, z, y) {
     const c = this.cells.get(cellKey(Math.floor(x / STONE / PER), Math.floor(z / STONE / PER)));
-    if (!c) return -Infinity;
+    if (!c?.left) return -Infinity;
     const i = Math.floor(x / STONE), j = Math.floor(z / STONE);
-    let k = Math.min(60, Math.floor((y - c.floor) / STONE));
+    let k = Math.min(c.top - 1, 60, Math.floor((y - c.floor) / STONE));
     while (k >= 0 && !this.now(i, j, k)) k--;
     if (k < 0) return -Infinity;
     while (this.now(i, j, k + 1)) k++;
@@ -181,7 +200,13 @@ export class Stones {
     return top;
   }
   // to be drawn anew: the part a stone is in, and those its corners reach
-  soil(s) { for (const a of [-2, 2]) for (const b of [-2, 2]) for (const c of [-2, 2]) this.stale.add(chunkOf(Math.max(0, s.i + a), Math.max(0, s.j + b), Math.max(0, s.k + c))); }
+  soil(s) {
+    // Most stones touch one chunk. Mark each affected chunk just once.
+    const a = Math.max(0, Math.floor((s.i-2)/CHUNK)), b = Math.floor((s.i+2)/CHUNK);
+    const c = Math.max(0, Math.floor((s.j-2)/CHUNK)), d = Math.floor((s.j+2)/CHUNK);
+    const e = Math.max(0, Math.floor((s.k-2)/TALL)), f = Math.floor((s.k+2)/TALL);
+    for (let i=a;i<=b;i++) for (let j=c;j<=d;j++) for (let k=e;k<=f;k++) this.stale.add(i+j*512+k*262144);
+  }
   // stones that came out leave cracks in those about them
   bruise(list) {
     for (const s of list) {
@@ -260,9 +285,11 @@ export class Stones {
     const cut = [], which = new Set();
     let last = null, p = plane;
     const inside = s => within((s.i + 0.5) * STONE, s.floor + (s.k + 0.5) * STONE, (s.j + 0.5) * STONE), whole = great ? this.through(plane, inside) : null;
+    const half = STONE/2 * (Math.abs(plane[0]) + Math.abs(plane[1]) + Math.abs(plane[2]));
     for (const s of this.all.values()) {
       if (s.gone !== null || !whole?.has(s) && !inside(s)) continue;
       if (s.floor !== last) p = settled(plane, last = s.floor);
+      if (Math.abs((s.i+.5)*STONE*p[0] + (s.floor+(s.k+.5)*STONE)*p[1] + (s.j+.5)*STONE*p[2] - p[3]) >= half) continue;
       if ((s.parts?.length ?? 1) >= MOST_PARTS) continue;
       const parts = halved(s, p);
       if (parts) { this.keep(s); s.parts = parts; cut.push(s); which.add(s.b); }
@@ -290,13 +317,15 @@ export class Stones {
     if (which.size) { const fell = this.settle(which, true); if (fell.length) loose.push(...pieces(fell)); for (const o of loose) for (const s of o.stones) this.soil(s); }
     // (both sides still there: the slit is wide enough to be seen)
     const [nx, ny, nz, d] = p, slit = 0.028;
+    let opened = false;
     for (const s of cut) {
       this.soil(s);
       if (s.gone !== null || !(s.parts?.length > 1)) continue;
+      opened = true;
       s.parts = s.parts.map(part => part.map(q => { const k = q[0] * nx + q[1] * ny + q[2] * nz; return Math.abs(Math.abs(k) - 1) < 1e-6 && Math.abs(q[3] - k * d) < 1e-6 ? [q[0], q[1], q[2], q[3] - slit] : q; }));
     }
     // (what hung by a hair hangs by nothing now)
-    if (which.size) { const fell = this.settle(which, true); if (fell.length) { for (const s of fell) this.soil(s); loose.push(...pieces(fell)); } }
+    if (opened) { const fell = this.settle(which, true); if (fell.length) { for (const s of fell) this.soil(s); loose.push(...pieces(fell)); } }
     if (cut.length) this.revision++;
     return { cut, loose };
   }
@@ -311,6 +340,7 @@ export class Stones {
       if (s.floor !== last) d = settled(plane, last = s.floor)[3];
       if (Math.abs((s.i + 0.5) * STONE * nx + (s.floor + (s.k + 0.5) * STONE) * ny + (s.j + 0.5) * STONE * nz - d) < wide) { met.add(s); if (inside(s)) hit.add(s); }
     }
+    if (met.size === hit.size) return met;
     for (const one of hit) {
       hit.delete(one);
       const list = [one], seen = new Set(list), crossed = []; let n = 0;
@@ -342,6 +372,19 @@ export class Stones {
     }
     if (n) { this.weighed(); this.heal(); this.revision++; }
     return n;
+  }
+  // Only foundations need soil. Arches and roofs rely on connected masonry.
+  undermine(land, cells) {
+    const out = [];
+    for (const [x, y] of cells) {
+      const tile = land.tile(x, y);
+      if (!tile || tile.none) continue;
+      for (const s of this.cells.get(cellKey(x, y))?.stones || []) {
+        if (s.gone !== null || s.k !== 0) continue;
+        if (unsupported(land, tile, (s.i + 0.5) * STONE, (s.j + 0.5) * STONE, s.floor)) out.push(s);
+      }
+    }
+    return this.take(out);
   }
   // the ground goes from under them: within r m of a place the lowest course is crushed, all that stood on it comes down, and so does
   // what leant on that. Returns { out, fell }
@@ -391,9 +434,10 @@ export class Stones {
       again = new Set();
       for (const b of now) {
         const own = this.own[b], { beside, grip: far1, far } = this.net(b), layer = this.layers[b], many = new Int32Array(layer.length);
+        const weight = clean ? null : new Float64Array(layer.length);
         // far: how many stones out from one that stands on the ground; GONE where there is none, FREE while nobody holds it
         let row = [], next = [];
-        for (let n = 0; n < own.length; n++) { const s = own[n]; if (s.gone !== null) { far[n] = GONE; continue; } many[s.k]++; if (s.k === 0) { far[n] = 0; row.push(n); } else far[n] = FREE; }
+        for (let n = 0; n < own.length; n++) { const s = own[n]; if (s.gone !== null) { far[n] = GONE; continue; } many[s.k]++; if (weight) weight[s.k] += STONE_DENSITY[s.mat] / STONE_DENSITY[0]; if (s.k === 0) { far[n] = 0; row.push(n); } else far[n] = FREE; }
         // from the ground: straight up costs nothing, sideways or down one stone each
         for (let out = 0; row.length; out++) {
           for (let i = 0; i < row.length; i++) {
@@ -408,7 +452,13 @@ export class Stones {
           row = next; next = [];
         }
         let weak = Infinity;
-        for (let k = 0; k < layer.length && weak === Infinity && !clean; k++) if (many[k] < (layer[k] || 0) * CRUSH) weak = k;
+        // The lowest failed row wins. Clean cuts use connectivity alone.
+        for (let k = layer.length - 1, load = 0; k >= 0 && !clean; k--) {
+          const capacity = layer[k] || 0;
+          const stress = Math.min(0.08, Math.max(0, load / (capacity || 1) - 3) * 0.01);
+          if (many[k] < capacity * (CRUSH + stress)) weak = k;
+          load += weight[k];
+        }
         for (let n = 0; n < own.length; n++) if (far[n] !== GONE && (far[n] === FREE || own[n].k > weak)) drop(own[n]);
         for (const c of this.plots[b]) {
           this.count(c);
@@ -427,6 +477,16 @@ export class Stones {
     return fell;
   }
   // a building as rows of numbers, which is many times faster to walk through than its stones are
+  prepareSupport(jobs) {
+    const b = this.own.length - 1, own = this.own[b];
+    if (typeof Worker === 'undefined' || own.length < 128 || this.nets?.[b]) return;
+    const job = jobs.request({ network: own.map(({ i, j, k, mat }) => ({ i, j, k, mat })) });
+    if (job) job.then = value => {
+      if (!value || this.own[b] !== own || this.nets?.[b] || own.length !== value.grip.length) return;
+      own.forEach((s, n) => { s.n = n; });
+      (this.nets ||= [])[b] = { ...value, own, many: own.length, far: new Int32Array(own.length) };
+    };
+  }
   net(b) {
     const own = this.own[b], had = (this.nets ||= [])[b];
     if (had?.own === own && had.many === own.length) return had;

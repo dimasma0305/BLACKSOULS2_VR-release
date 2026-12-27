@@ -3,13 +3,311 @@
 
 # Developer notes: BLACK SOULS II VR
 
+## Closed lakes after terrain destruction
+
+The former rule kept the original surface even as hollow lakebeds and connected craters grew. Each additional cubic meter of excavation below that plane effectively supplied another cubic meter of water. The error was shared by WebGPU and WebGL 2.
+
+[Lake volume](../apps/client/src/world/lake-volume.js) counts equal-area columns at the centers of 0.375 m squares. It groups same-height water tiles by shared edges, including wrapped edges on looping maps. A non-looping edge with water beyond it is an open supply. The terrain worker still identifies candidate basins using the original shoreline and story restrictions. Each committed terrain change, underwater excavation or repair rebuilds the connected groups and solves for a common level using only the original supply. Lower the plane by excess volume divided by wetted area, exclude exposed columns and repeat. This estimates a settled level from the current terrain. It does not simulate the entire drainage process from one isolated depression to another over time.
+
+[Water](../apps/client/src/world/water.js) updates stationary surfaces, bed shading, reflections, floating art, player contacts and the live patch. The original map elevations remain available for passage and shore detection. The moving grid applies signed changes in resting depth, then limits excess crests after readback or local simulation. Splash, absorption, fire, ice and the moving grid boundary can temporarily change the live measurement. Repairs and rewind recompute the resting level from the restored bed.
+
+Run `node --test apps/client/tests/lake-volume.test.mjs` and add `-Water -Deep` to the isolated sandbox runner below. [Measured runs](benchmarks/lake-volume.json) sampled the original lake plus connected tiles before and after three overlapping shoreline Explosion impacts and after rewind. The Windows WebView2 baseline went from 334.61 to 9,580.92 m³ at the original −0.09 m surface. The new WebGPU and forced WebGL 2 clients both retained 334.61 m³ of settled water, lowered the surface to −6.84 m, and restored −0.09 m after rewind. The moving grid is sampled separately and covers only part of the world. The survey is for water quantities, not frame timing.
+
+## Desktop WebGPU renderer
+
+[Electrobun](../apps/desktop/main.ts) adds `renderer=webgpu` to the playable PC URL. Set `SOULS_RENDERER=webgl` before starting the launcher to force the compatibility path. The external browser path stays on Three.js WebGL 2 so WebXR can take over at any time. The map editor and separate native prototype keep their own renderers. Both the host and client must be rebuilt after changing URL selection.
+
+[GameRenderer](../apps/client/src/core/gpu-renderer.js) traverses the existing Three.js scene, updates LOD, lights and cameras, then submits shadows, mirrors, opaque geometry, indirect chips, translucent geometry, UI and screen effects through WebGPU. The main view uses four samples. The [indirect layer](../apps/client/src/world/indirect.js) culls on the same device and submits one indirect draw per active pool into the same pass as the scene. No second presentation canvas, depth packing, WebGL import or readback is needed. The browser and OS still present the final canvas. Mirrors and the screen noise effect still use render targets.
+
+The [material adapter](../apps/client/src/core/gpu-material.js) implements the material types, lighting and shader insertion points used by this game. It is a game-specific subset, with approximations for specular lighting and shadow filtering. New shader hooks need tests in both backends. [The compiler](../apps/client/src/core/gpu-compiler.js) lowers the shared GLSL through Naga to WGSL and pairs samplers with textures. [Programs](../apps/client/src/core/gpu-programs.js) caches pipelines and packs transforms and live material uniforms into aligned records. One pass uploads those records together. Animated textures, cut geometry, render targets and mip generation live in [GPU resources](../apps/client/src/core/gpu-resources.js). Game state remains independent of the renderer.
+
+To rebuild the checked-in translator, install the wasm32-unknown-unknown Rust target and run `python apps/client/shaders/build.py` before `npm run build`. This also regenerates the bundled dependency notices from Cargo.lock. Run `node --test apps/client/tests/gpu-renderer.test.mjs` for actual shader translation and record layout tests. The WebGL route does not load the translator. Missing GPU support or initialization failure selects WebGL at startup. A runtime failure switches drawing to a WebGL canvas behind the existing input surface, keeping the scene and session alive. Recheck any new material that triggers this switch.
+
+### WebGPU measurements
+
+The [raw paired runs](benchmarks/renderer-pairs.json) used the Windows Electrobun 2.0.8 host and WebView2 159 on a Ryzen AI 9 HX 370 laptop at 1264 × 761. WebGL identified the Radeon 890M via ANGLE D3D11. WebGPU reported RDNA 3. The RTX 4060 Laptop was also present. These paired runs cover Windows desktop play only.
+
+Freeze the old dist directory before editing. Locally, the baseline entry is `dist/RendererBench/before/assets/index-vWtNr8z0.js`, and the new entry is `dist/RendererBench/after/assets/index-BCp_3DsR.js`. Run `powershell.exe -NoProfile -File apps/client/bench/sandbox.ps1 -Game "<original directory>" -Client dist/RendererBench/before -Second dist/RendererBench/after` and save stdout to a file. Reverse the directory order on alternate runs. Use `-Deep` on pairs three and four. Run `python apps/client/bench/renderer.py <six output files in order> --save docs/benchmarks/renderer-pairs.json`. The optional `-Preview` captures a diagnostic frame instead of timing. Each pair shares one WebView and uses isolated saves. Check the recorded backend and indirect draw counter. The same empty-method Electrobun rejection appeared on both pages in all six pairs.
+
+The camera faced the tower on sandbox map 9990. After 240 warm-up frames and 240 stationary frames, the harness set ATK and MAT to 999,999 and used Free Magic to call the gameplay Explosion impact at frames 0, 24 and 48 by the water. Each 180-frame blast phase removed all 10,686 stones. The shorter hold went back 0.557 s in 45 updates. The extended hold went back 8.910 s in 180 updates and restored 10,686 stones and zero craters in every run. Each release was followed for 30 frames.
+
+FPS pools requestAnimationFrame intervals while the game renders. It measures host frame cadence, not GPU timestamps or guaranteed display presentation. Other columns show median run percentiles and the largest observed interval in ms. Arrows go from WebGL 2 plus the indirect canvas composite to the direct WebGPU renderer.
+
+| Phase | Pairs | FPS | p50 | p95 | p99 | Worst |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 6 | 187.8 → 192.4 | 4.20 → 4.20 | 8.40 → 8.40 | 8.45 → 8.55 | 154.3 → 99.9 |
+| Overlapping impacts | 6 | 27.1 → 33.6 | 33.40 → 27.10 | 68.80 → 66.70 | 98.15 → 89.65 | 112.7 → 125.0 |
+| Short rewind | 4 | 52.0 → 68.0 | 18.75 → 14.65 | 27.05 → 22.85 | 27.15 → 27.20 | 37.4 → 41.5 |
+| Short release | 4 | 42.7 → 59.2 | 20.90 → 16.75 | 31.35 → 25.05 | 41.70 → 33.40 | 54.1 → 37.7 |
+| Extended rewind | 2 | 76.4 → 87.9 | 12.50 → 10.45 | 22.90 → 20.80 | 35.40 → 39.70 | 50.0 → 58.5 |
+| Extended release | 2 | 103.5 → 145.4 | 10.35 → 8.20 | 14.80 → 10.50 | 18.85 → 10.50 | 25.1 → 12.6 |
+
+WebGPU won all six blast phases. Median paired FPS gain was 16.7%. One unusually fast run (+87.2%) raised the pooled result to +23.9%. These are live, frame-indexed inputs. Time-based effects and solver scheduling meant 24–31 craters remained before rewind. Median main-thread render call time summed over the blast phase fell from 1,420.3 to 1,039.8 ms. Median title time increased from 1,341 to 1,403 ms and the map load marker from 2,174 to 2,428 ms. The translator adds 1.11 MB uncompressed. Native browser and OS compositing remains outside this measurement.
+
+The separate 960 × 540 [before](benchmarks/renderer-fixed-before.json) and [after](benchmarks/renderer-fixed-after.json) fixtures use `node apps/client/bench/webview.mjs dist/RendererBench/fixture-before` and `fixture-after` in ABBA order. The old fixture was copied from WorkerBench/fixture-after with WebGL antialiasing enabled to match the playable configuration. Each process warmed up once and measured four 180-frame trials with fixed 1/60 s steps. Each trial requested 4,800 fragments, retained 5,278 standing stones and 192 physical pieces, and gave the same terrain and water probes. The count of completed asynchronous water jobs varied. Indirect draw calls per trial fell from 336 to 168. The center pixel was red with a chip, green behind a wall and black after rewind in both versions. Frame cadence rose from 219.7 to 230.6 FPS, p95 fell from 8.3 to 4.3 ms, p99 from 14.55 to 10.4 ms and worst from 20.8 to 16.8 ms. This small scene checks rendering and simulation together. It excludes the full game and its menus.
+
+For a separate [Linux fallback smoke test](benchmarks/renderer-linux-fallback.json), the newly packaged CEF 156 host under Kali WSLg opened the 960 × 540 fixture using WebGL 2. GPU compute was unavailable. All four trials passed the terrain, water, collapse and fragment checks. This bypassed the Wine game service and used synthetic data. The Windows compatibility override also completed the sandbox blast and short rewind with ordinary instancing. Physical headset sessions, full quest playthroughs, native Linux WebGPU and Steam Deck hardware remain untested.
+
+## Worker physics, indirect debris and rewind
+
+The playable runtime uses [physics.js](../apps/client/src/world/physics.js) as a bridge to [rigid-worker.js](../apps/client/src/world/rigid-worker.js). The worker owns the moving world including body and collider creation, fixed walls and floor patches, walker contacts, buoyancy damping, collision queries, sleep, support checks, thawing and simulation steps. Both execution paths run [the same solver](../apps/client/src/world/rigid-world.js). The game samples local terrain and water, makes exact synchronous convex-volume queries for Cleave and resolves gameplay. The loading rehearsal and fallback can still use Rapier locally.
+
+Only one packet can be in flight. A transferable Float64 buffer holds 20 numbers per body with stable IDs. Topology changes travel as ordered commands. Late frames accumulate up to 150 ms of time with at most 50 ms submitted per packet. A returned pose applies at a forward tick with any intervening impulse or displacement. Deleted IDs are ignored. A rewind branch resets interpolation endpoints, stale hits and the accumulator. A failed worker or three-second timeout rebuilds on the local solver from visible poses and current walls. Exercise this protocol using `node --test apps/client/tests/rigid-worker.test.mjs`.
+
+The pre-migration build used two indirect draws per pool and a WebGL composite. The measurements in this older section refer to that implementation. See the desktop WebGPU renderer above for the current path.
+
+Chip replay writes the new matrix during the history walk and cancels pending GPU simulation results. It skips forward pool updates. Rust/WASM combines water history interpolation and shoreline painting into one synchronous pass. It uses the existing scratch buffers only while borrowed. JS handles unavailable SIMD and nonstandard grids. Exact sampled water, foam, ice, currents and the painted texture are compared in the tests. For the next hold, check that the old branch cannot overwrite a kick or put a cut slab back.
+
+### Matched desktop measurements
+
+Same Windows hardware, canvas, stats, impact positions and frame counts as the earlier sandbox run below. Fresh baseline snapshots live in dist/WorkerBench/client-before and fixture-before. The candidate is in dist/WorkerBench/warm. Use `powershell.exe -NoProfile -File apps/client/bench/sandbox.ps1 -Game "path to original game" -Client dist/WorkerBench/client-before -Second dist/WorkerBench/warm` and alternate order. The two pages share a window, local port and isolated profile. Each reloads the game and its own hashed assets. The extra resume phase measures 30 frames after release. Wall-clock variation remains large and affects how many craters have finished by frame 180.
+
+Four paired runs in AB, BA, AB, BA order. [Before](benchmarks/worker-before.json) and [after](benchmarks/worker-after.json) contain the live results. The table pools FPS and reports the median of per-run frame percentiles in milliseconds, followed by the worst single interval.
+
+| Live phase | FPS before → after | p50 | p95 | p99 | Worst |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 209.9 → 188.7 | 4.2 → 4.3 | 4.3 → 6.4 | 6.4 → 6.5 | 16.5 → 16.5 |
+| Overlapping shoreline blasts | 29.1 → 28.5 | 35.4 → 35.5 | 54.3 → 73.1 | 93.8 → 100.1 | 120.8 → 137.6 |
+| Rewinding 0.557 s | 51.2 → 58.4 | 20.9 → 16.7 | 29.2 → 25.0 | 29.3 → 29.3 | 37.6 → 37.4 |
+| Resuming play | 39.3 → 45.3 | 29.2 → 25.0 | 41.7 → 33.4 | 50.1 → 43.8 | 62.6 → 45.9 |
+
+Median time in the main-thread physics call across 180 destruction frames dropped from 840.9 to 164.6 ms. This excludes background solver time. Renderer submission increased from 1,213 to 1,448 ms. Blast FPS improved in two pairs and regressed in two. During 45 reverse frames, median time in rewindFrame fell from 330.2 to 219.5 ms and its longest call fell from 18.7 to 16 ms. Median release cost dropped from 6.5 to 4.9 ms. The user-visible worst short rewind frame barely changed. All runs cleared 10,686 stones and kept water live. The built client grew from 11,650,685 to 16,386,035 bytes, mainly from bundling Rapier for a separate worker.
+
+The earlier five-pair pilot used separate processes before warming the image transfer. [Pilot baseline](benchmarks/worker-pilot-A.json) and [pilot candidate](benchmarks/worker-pilot-B.json) averaged 31.3 → 24.9 blast FPS and 62.0 → 51.8 rewind FPS. Even the stationary control ranged from 139 to 240 FPS. A renderer call reached 58.8 ms on the candidate. The final paired test addressed the first-use transfer and alternated page order in one process per pair. Those two changes prevent attributing the difference between experiments to either one alone.
+
+### Extended rewind and fixed-work test
+
+Add `-Deep` to the paired command to hold the stroke for 180 updates at 1/30 s per input. Two pairs, AB and BA, crossed all three explosions. Every run restored all 10,686 stones and left zero craters after release. [Extended baseline](benchmarks/worker-long-before.json) and [extended candidate](benchmarks/worker-long-after.json) both held 239.9 FPS at idle. These runs have a different performance range from the four short pairs. The extended test includes frames after the destruction has been undone.
+
+| Extended run | FPS before → after | p50 | p95 | p99 | Worst |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Destruction | 40.9 → 46.2 | 21.0 → 20.7 | 43.9 → 41.7 | 54.1 → 52.1 | 75.0 → 58.3 |
+| Reverse 8.91 s | 129.3 → 151.8 | 6.3 → 4.3 | 14.7 → 12.7 | 25.0 → 22.8 | 33.3 → 29.3 |
+| Resume after restoration | 197.2 → 184.5 | 4.2 → 4.2 | 10.5 → 8.4 | 12.5 → 12.6 | 12.5 → 12.6 |
+
+Run `node apps/client/bench/webview.mjs dist/WorkerBench/fixture-before` and repeat with fixture-after. Two processes per version, four measured trials apiece, in ABBA order. The [fixed baseline](benchmarks/worker-fixed-before.json) and [fixed candidate](benchmarks/worker-fixed-after.json) matched standing stones, fragment tiers, tile count, sample depth and water height. This is the 960 × 540 synthetic scene described below. It uses an unblocked frame loop. Worker packets can combine forward ticks and a result can be in flight at the transition to rewind. It checks rendering and scheduling, not deterministic rigid-body trajectories.
+
+* Fixture FPS was 229.2 → 234.8, p95 was 4.3 → 4.3 ms, p99 was 10.4 → 8.4 ms and worst was 16.8 → 16.7 ms.
+* Median main-thread work over 180 frames was 369.5 → 260.4 ms. Physics, chips and recording fell from 124.6 to 42.5 ms. Replay fell from 41.1 to 26.8 ms. Render submission rose from 49.5 to 78.0 ms. These measures exclude worker and GPU execution time.
+* All eight candidate trials recorded 336 indirect submissions each and 98–107 completed worker packets. The diagnostic starts took 870 and 846 ms before, then 1,048 and 811 ms after. Process-tree private memory after the trials was about 722 → 767 MiB.
+* The sandbox benchmark runs without a headset and invokes the production destruction path directly with Free Magic. It is not a playthrough or a spell cost test. The same empty-method host rejection persisted on both versions.
+
+## Earlier Electrobun desktop performance and distribution
+
+Windows PC mode and the rule editor use system WebView2. Linux x64 uses bundled Chromium through CEF. Both display the same localhost client. Game data, saves, map rules and ports stay on the service side. VR continues to use an external browser. The native experiment has its own entry point and build.
+
+### Building and checking the packages
+
+* On Windows, run `npm run build`, `powershell.exe -NoProfile -File tooling/release/build_launcher.ps1`, `npm --prefix apps/desktop ci` and `npm --prefix apps/desktop run build`. Run `python tooling/release/package_release.py --desktop` to create the portable WebView2 ZIP with an explicit runtime file list. Use `--verify path/to/archive.zip` to check its manifest. The default browser-only ZIP remains available. Keep the generated SoulsServer.exe for Linux staging only.
+* On Linux x64 with Bash, curl and zstd (or Python 3.14), provide the same client dist and copy the Windows-built SoulsServer.exe to apps/launcher/dist. Install the desktop dependencies on Linux using `npm --prefix apps/desktop ci`, then run `npm --prefix apps/desktop run build:linux` and `npm --prefix apps/desktop run package:linux`. The tarball under apps/desktop/artifacts contains the runtime, licenses, play.sh, the service and the client. Keep symlinks and executable bits. The Linux configuration removes GPU-disabling switches. With those switches enabled our WSLg probe failed to create WebGL 2.
+* See [Linux and Steam Deck preview](../apps/desktop/linux/README.md). The data service uses the same pinned engine under Wine with .NET support. An existing localhost service can be supplied by setting SOULS_PORT. Game, editor and manifest returned HTTP 200 on Windows with an isolated saves directory. Removing the readiness flag stopped the service cleanly. The CEF test below used the local fixture server. Wine, SteamOS, controller mapping, headset play and full quests remain unverified.
+
+### What changed in the simulation
+
+Rebuild the checked-in module from apps/client/src/world with `rustc -C target-feature=+simd128 --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=3 -C panic=abort -C strip=symbols surface.rs -o surface.wasm`. The module batches 128² CPU water steps with SIMD and limits slopes on large crater grids. Unsupported grids, startup and module failures use JS. WebGPU waves rotate asynchronous readbacks and fall back when the prediction misses its deadline. Reuse local scar textures, avoid redundant shoreline samples and invalidate only affected floor colliders. Overlapping impacts remain ordered.
+
+Support, terrain, basin and mesh jobs use map-owned queues with a second worker for independent heavy requests on machines reporting four or more logical threads. Cache immutable masonry layouts per worker. Share those arrays only in isolated contexts. The measured fixtures used ordinary buffers with transferable batches. The client retains authority over damage, cuts, Rapier, contact and rewind. Material weight affects overloaded supports. See [game mechanics](game-mechanics.md) for thresholds. Sleeping pieces skip duplicate samples. Small chip rotations now use signed 16-bit components, saving 12.5% per sample.
+
+This earlier version used WebGL 2 instancing and per-eye shader rejection for distant visual chips. Interactive pieces retained simulation and collision. At this point WebGPU handled optional compute and Rapier stepped on the gameplay thread. See the worker and indirect rendering section above for the current paths.
+
+### Windows before and after
+
+Ryzen AI 9 HX 370 laptop with Radeon 890M and RTX 4060 Laptop adapters. Active adapter unconfirmed. Electrobun 2.0.8, Edge 159, WebGL 2 and an available WebGPU adapter. Same Windows host and camera per pair. The starting build already had GPU effects, Rapier and worker fallbacks. Results measure the incremental changes.
+
+[Before](benchmarks/webview-before.json) and [after](benchmarks/webview-after.json) include five live runs per version in AB, BA, AB, BA, AB order. FPS pools frames divided by elapsed time. Percentiles are medians of each run's percentile in ms. Worst is the longest single frame. These are requestAnimationFrame intervals under rendering load. They do not measure hardware presentation or GPU execution time.
+
+| Sandbox phase at 1264 × 761 | FPS before → after | p50 | p95 | p99 | Worst |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standing still | 195.3 → 205.0 | 4.2 → 4.2 | 8.4 → 4.3 | 8.5 → 8.4 | 12.7 → 12.3 |
+| Shoreline destruction | 27.3 → 30.3 | 37.5 → 29.2 | 70.9 → 58.3 | 108.5 → 87.7 | 212.6 → 121.3 |
+| Time Fracture | 58.5 → 58.0 | 16.8 → 16.6 | 25.0 → 20.9 | 25.1 → 25.0 | 33.3 → 41.7 |
+
+Run `powershell.exe -NoProfile -File apps/client/bench/sandbox.ps1 -Game "path to original game" -Client dist/WebViewBench/client-before` and repeat with client-after. Freeze a new baseline by copying apps/client/dist before editing. The runner instruments a temporary copy with isolated settings and saves. It selects PC mode and enters map 9990. After 240 warmup and 240 still frames, it invokes Explosion's destruction path on frames 0, 24 and 48 of 180 at x = 33, 37, 41 and z = 47. ATK and MAT are 999999 with Free Magic. This bypasses aiming, casting, damage and MP checks. All 10,686 stones fell, water remained active and rewind covered 0.557 s in 45 frames. Completed crater counts varied with elapsed time. Blast FPS ranged from 21.5–40.0 before and 23.8–40.4 after. Four pairs improved. One regressed from 40.0 to 24.2. Median page-to-title was 1208 → 1214 ms and page-to-sandbox 2053 → 2032 ms. All runs recorded the same empty-method Electrobun rejection, also observed without gameplay. The probe completed despite it.
+
+### Fixed-work comparison
+
+Run `node apps/client/bench/webview.mjs` to build and print a frozen fixture directory. Pass that directory as the sole argument to replay it. Local snapshots are under dist/WebViewBench/fixture-before and fixture-after. Trials use 960 × 540, one warmup then four repetitions per process, three Windows processes per build. Each trial draws 60 quiet frames, 120 forward ticks at 1/60 s and 60 reverse ticks. A level 99 stat fixture with 999999 ATK and MAT creates three overlapping craters, a 7.21 m spire cut, 192 Rapier boxes, 4,800 fragments and a 128² water field with pressure, freezing and cracking. Both versions ended with 5,278 standing stones, 2,005 altered tiles, −6.456 m sampled terrain, 4,303 visual chips, 306 full chips, 191 simple chips and the same sampled water height of 0.876 m.
+
+| Fixed workload | Before | After |
+| --- | ---: | ---: |
+| Rendered fixture FPS | 213.8 | 224.7 |
+| p50 / p95 / p99 / worst frame in ms | 4.2 / 8.2 / 14.6 / 25.1 | 4.2 / 4.3 / 12.5 / 25.0 |
+| Work across 180 frames in ms | 468.2 | 401.9 |
+| Three terrain changes in ms | 15.45 | 15.15 |
+| Cut and collapse setup in ms | 14.1 | 8.75 |
+| Water and history capture in ms | 167.2 | 126.3 |
+| Rapier, debris and motion capture in ms | 126.0 | 127.9 |
+| Rewind playback in ms | 44.7 | 45.2 |
+| Renderer submission in ms | 60.9 | 60.0 |
+| Mesh jobs ready before fallback | 0 / 24 | 20 / 24 |
+| First complete mesh frame | 18 | 14.5 |
+| Process start to fixture ready in ms | 805 | 827 |
+| Process tree private memory after trials in MiB | 721.2 | 717.3 |
+
+Work timings are median main-thread elapsed totals excluding frame waits. They exclude background worker and GPU time. Memory is a snapshot, excluding dedicated graphics memory. The built client grew from 11,618,032 to 11,650,685 bytes. The lighter fixture isolates scheduling differences and cannot predict gameplay FPS.
+
+Under WSLg on Kali Linux x64, run `python3 apps/client/bench/linux.py extracted-host fixture-directory`. The packaged Chromium 156 window ran [before](benchmarks/linux-before.json) and [after](benchmarks/linux-after.json) once each with four measured trials, using the CPU fallback for WebGPU compute. Both held 59.9 FPS, with 16.7 / 16.8 / 16.8 / 16.8 ms intervals. Median work per trial fell from 485.9 to 438.8 ms. This checks the Linux rendering path with synthetic data. It does not establish Deck performance.
+
+## Native GPU migration experiment
+
+The [native test](../apps/desktop/native/main.ts) runs on Windows x64 in its own [GpuWindow](https://docs.electrobun.dev/electrobun/apis/webgpu/) with a Dawn render device. It does not open a webview, read a game folder, launch the game server or use player saves. The comparison mode opens a separate WebView2 window using the same WebGPU workload. Keep the playable desktop and WebXR launch paths until the native host passes feature and frame-time checks.
+
+Install the repository dependencies and run `npm --prefix apps/desktop ci`. Use `npm --prefix apps/desktop run check:native` for both passes. To build just the test, run `npm --prefix apps/desktop run build:native`. The diagnostic executable under `apps/desktop/build/dev-win-x64/SoulsGPU-dev/bin` runs the native test once and closes. The comparison script reads both result markers, checks geometry counts and leaves logs under SoulsGPU-dev. The regular desktop build uses its own entry point and identifier.
+
+The test generates sandbox 9990, cuts the spire at 7.21 m, blasts its base, samples the crater and restores the masonry. These are direct calls to game subsystems. No spell is cast or charged. Both hosts reuse the production stone geometry, atlas and WGSL solvers. The native pass supplies a borrowed device and supports synchronous pipeline creation. A compute failure must leave that device available to the renderer.
+
+| Stage | Standing stones | Triangles per draw of the scene |
+| --- | ---: | ---: |
+| Initial | 10,686 | 89,487 |
+| Cut | 5,278 | 77,701 |
+| Blast | 5,003 | 77,087 |
+| Restored | 10,686 | 89,487 |
+
+The restored vertex data matched the original. Both hosts agreed with the CPU water solver to within 0.000001 m over 16 steps with a pressure pulse, freeze and crack. The ground uses simplified colors and tessellation. The test draws 15 frames per stage at 960 × 540 with a deliberate delay between draws. It measures neither game FPS nor pixel parity. Detached bodies, spells, enemies, menus, saves, audio and headsets are outside this scene.
+
+Three runs per host on the same Windows PC, alternating which host ran first each pair. The table reports the median of the three run values in milliseconds. Rubble uses 1,024 free-falling pieces, five warmups and 30 timed round trips including upload, dispatch, readback and validation. Mesh timings include CPU preparation for this diagnostic scene. They exclude drawing.
+
+| Operation | WebView2 | Native |
+| --- | ---: | ---: |
+| Rubble median | 3.10 | 6.04 |
+| Rubble p95 | 4.40 | 6.73 |
+| Initial geometry | 66.10 | 87.61 |
+| Cut geometry | 37.70 | 37.60 |
+| Blast geometry | 40.20 | 54.13 |
+| Restore and compare | 33.70 | 31.31 |
+
+Electrobun 2.0.8's local `webgpuAdapter.ts` schedules the initial map poll and subsequent polls with a 5 ms timer. This may explain some of the difference. The real client consumes results asynchronously and falls back when late. The comparison uses WebGPU on both sides to isolate the host change. The playable renderer uses WebGL.
+
+### Full migration requirements
+
+- Inventory and port the materials across the 24 client files using custom WebGL shaders or compilation hooks. Compare the same camera, lighting, water, cut planes and damage marks in each renderer. Preserve game logic and the existing skill library.
+- Replace browser services behind host interfaces. There are 51 files requesting 2D canvas contexts, plus DOM menus and input, Web Audio, movies, worker loading, local HTTP assets and saves, storage and co-op voice. Test focus loss, alt-tab, resize and reset with both PC control schemes.
+- Keep WebXR available until native headset sessions, binocular rendering, tracked input, haptics, spectator mode and loss of tracking pass on an actual headset. Run full story, save/load and co-op checks. Compare frame-time tails in real gameplay under the same load before changing defaults.
+
+## Optional Windows desktop window
+
+The local Windows x64 build can host PC play and the rule editor in [Electrobun BrowserWindow](https://docs.electrobun.dev/electrobun/apis/browser-window/). It uses the system WebView2 runtime. There is no separate Chrome or Edge game window. The game still runs in a webview, with Three.js WebGL rendering and optional WebGPU compute. Moving to [GpuWindow](https://docs.electrobun.dev/electrobun/apis/webgpu/) would require porting the renderer and shaders, DOM interfaces, audio, input and headset integration. The window change makes no frame-time guarantee.
+
+1. From the repo root on Windows, build the launcher using `./tooling/release/build_launcher.ps1`. Build the supplemental window with `npm --prefix apps/desktop ci` and `npm --prefix apps/desktop run build`. The first build fetches the pinned Electrobun toolchain. Unpacking uses Windows system tar with zstd support.
+2. For a local PC build, place the unpacked `apps/desktop/build/SoulsDesktop` directory next to the rebuilt `BlacksoulsVR.exe`, alongside the existing engine and app. Keep its bin, Resources and license together. The stable installer wrapper in the platform output is a different artifact. Ordinary release packaging stays browser-compatible and does not add this optional runtime.
+3. Select Play on PC and Electrobun in Advanced options. This is the existing automatic preference. Explicit Chrome and Edge choices still work. Play in VR, automatic VR, SteamVR shortcuts and builds without the companion retain the engine launch path. Keep the launcher open during play. Use Play in VR if the desktop window shows VR NOT SUPPORTED.
+4. The launcher reuses the engine's game check, configuration and localhost server. Only a numeric port, a known language and a game or editor selection choose the page. The sandboxed window restricts navigation to that local origin. Browser storage is separate, while saves and server settings stay with the existing launcher.
+
+Local verification used a temporary copy with isolated saves. The PC button reached the title and entered sandbox 9990 with 10,686 standing stones. WebGL 2 initialized, WebGPU returned an adapter and the terrain worker returned a support result. The rule editor loaded the map list. The embedded runtime reported one rejected host call on load, also reproduced on an empty HTML page. No game feature was observed failing from it. Check mouse capture, audio playback, controller input and headset behavior manually before general distribution.
+
+## Destruction library and performance
+
+The [destruction library](../apps/client/src/game/destruction-library.js) sits beside [skill registration](../apps/client/src/game/skill-library.js). The former `combat/impact.js` entry point re-exports the same scaling functions for older callers. Use the following steps for a new action.
+
+1. Register a book spell in `CHEATS` with an effect in `DEEDS`. Use `blade` for ATK weighting, `sever` for an authored plane cut and `wave` for an expanding front. Register support with zero share. Keep native definitions in the database. Read `destructionOf(skill)` at the point of use. Pass the actual actor for enemy impacts.
+2. For a normal area hit, call `skillBurst(combat, skill, at, radius, props, ground, caster)` once. Coordinates and radii are world metres. The two power arguments default to 3 and the prop power respectively. A specialized form may have different prop, ground and wall shapes. Forward the same rule's type through each receiver and avoid adding a second generic hit to that form.
+3. For an expanding spell, pass `waveOf(c, fraction)` to `havoc`. It obtains `blastPlan` and uses `blastProgress` and its inverse `blastArrival` to match the animation. Pass final metres to visual effects and unscaled metres to receivers that apply `footprint`. Keep cut planes and combat callbacks on the simulation clock. Never roll damage or advance an event inside a renderer or worker.
+4. Add tests in [destruction-library.test.mjs](../apps/client/tests/destruction-library.test.mjs) and the effect's suite. Test the direct, delayed, interrupted and rewound cases. Update the book count and MP table when adding a spell.
+
+### Work per impact
+
+- `world/fracture-worker.js` prepares one variant at a time for repeated props. It receives a copy of the source buffers and transfers only finished parts. The main thread keeps up to three variants per shared model and fracture family. Unsupported layouts and worker failures use the idle generator. An early hit cuts synchronously. Map changes cancel pending work. Repeated ordinary enemy deaths reuse a template keyed by source shape and exact signed dimensions. A drawn cut always runs against the actual mesh.
+- `SURFACES` separates fracture behavior from toughness. Timber splinters along boards. Pottery and glass produce thin shards. Metal bends on the torn fragments and gives off sparks. Earth rebounds less. Stone carries more inertia than wood. Flesh keeps the low rebound and grip used for body fragments. An explicit material tag takes precedence over model skin and inferred colour. Inference can misclassify untagged art, so never derive quest access from it.
+- `world/visual-debris.js` packs up to 4,096 chips into one instanced draw per active pool. The shader uses launch data and a reversible clock. It estimates the first bounce at the predicted landing point using the terrain and active wave textures where available. It falls back to the sampled floor and skips position readback and later wall contacts. Ordinary rubble still supports the WebGPU solver and CPU fallback. Each chunk collection retains at most 24 retiring meshes in addition to its active limit. Held pieces skip retirement.
+- Large edits with at least 192 terrain tiles keep the GPU height grid after commit. A tile at the same floor can reuse its geometry and normals are sampled in the shader. Small areas, banks, maps too large for the full height texture and devices without vertex texture sampling retain CPU geometry. The walking surface, protected cells, rewind history and per-impact bookkeeping still use the CPU height field.
+- Inspect `G.combat.destruction.report()` in a developer session. Median and p95 cover the latest 240 combat update samples from spell processing through great spells, including enemy updates. Counts of full, simplified and visual launches and fracture cache hits accumulate since reset. The pressure signal smooths samples above 6 ms on desktop or 4 ms in VR. Above 0.55 it can route tiny middle-distance chips to the shader. These samples exclude rendering and cannot predict headset frame rate.
+
+### Workers, water and rewind
+
+- `world/earth-jobs.js` scopes jobs to one map. Send packed copies of terrain, support networks, bank seeds or detached stone layouts. The worker computes terrain and loose patches, flood connectivity, support links, masonry geometry and terrain history. Only the consuming generator may publish a result. Keep protection checks, combat and actual support removal on the main thread. A missed deadline, worker error or unsupported browser uses the local computation. An urgent commit can finish locally.
+- Breach keeps up to 20 terrain snapshots with a combined limit of 24,000 tiles. Match the exact edit sequence before reuse. A full undo clears it. Discard obsolete jobs and water predictions on reset. The visual clock runs backwards for small chips. No worker may advance a quest or replay a hit.
+- `world/wave-gpu.js` predicts one unforced step. CPU and GPU read all neighbor currents from the previous step. A disturbance or missed prediction runs locally. In a 70-step headless Chrome check including pressure, freezing and thawing, 64 predictions were consumed and the largest height difference from the CPU was below 0.000001 m. Two worker checks agreed with local heights and flood connectivity for 646 and 770 wet cells.
+- `DestructionStats` enters the busy state above 0.62 pressure and leaves at or below 0.32. The shared work allowance targets 7 ms on desktop and 5 ms in VR, subject to per-job minimums. Distant terrain collision patches can start with eight subdivisions per side instead of sixteen. Approaching restores the fine patch. Keep these costs separate from physical or magical strength.
+- The installed database check covered 999 native entries (630 default, 274 physical, 95 magical) and all 49 book profiles. It compared rule dispatch and ordinary burst eligibility. A profile check does not exercise every authored animation, target, story event or input path. Check staff bursts and ground contacts with unequal ATK and MAT to catch lost type information.
+
+### Three overlapping Explosion impacts
+
+Isolated headless Chrome sandbox 9990, level 99, 100,000 ATK and MAT, fixed viewpoint, Rapier, WebGPU available and water flow active. Call `havoc` directly before the loop and at steps 24 and 48. Measure 270 forward steps at simulated 60 Hz followed by 165 rapid rewind calls including the idle tail. The first cast is timed separately. Values below are ranges across two earlier runs and three updated runs, in milliseconds. The harness excludes rendering, AI, inputs, player updates, spell dispatch and some secondary effects. These are simulation timings and cannot establish headset FPS.
+
+| Measurement | Earlier | Updated |
+| --- | ---: | ---: |
+| First cast | 47.0–57.4 | 43.7–48.1 |
+| Forward mean | 17.4–18.1 | 13.8–14.1 |
+| Forward p95 | 33.0–34.6 | 26.7–29.4 |
+| Slowest forward step | 72.6–81.4 | 71.5–73.0 |
+| Rewind p95 | 6.9–8.5 | 5.7–6.0 |
+| Slowest rewind call | 17.2–18.7 | 20.4–23.5 |
+
+All 10,686 stones fell by step 37 and returned on rewind. Queues drained and poses stayed finite. A separate run with earth jobs and wave prediction disabled also restored all stones, with 32.4 ms forward p95. Slow rewind calls worsened in this sample. Terrain updates still peaked at 46.5 ms and water flow at 29.1 ms in the updated runs. Profile those individually before raising detail. Earlier dry benchmarks below used different workloads.
+
+### Support after excavation
+
+The sandbox used to exclude a whole tile from a crater whenever any stone remained in its column. This left eight pads at the chess layout even in overlapping 28- and 15-meter blasts. Breach now records candidates as it plans a crater, trench or lifted slab and checks the committed Land once. The preview can displace the ground without changing object history. The shared support rule lives in destruction-library.js. Stones.take resolves connected masonry. Breakables uses existing prop removal and rewind paths without excavating a second root hole.
+
+A blast on previously dug ground reuses the blade flood fill. It checks for a newly severed perimeter, records the patch at the time of the blast and yields during large searches. Four loose patch meshes and six whole uprooted props per edit limit extra physics work. Quiet hits skip the loose patch meshes. Further terrain changes still apply. Terrain wake bounds include the offset of each cut and the radius of resting chunks.
+
+### Water across overlapping craters
+
+The moving surface uses 128 nodes at 0.375 m spacing. Its 47.625 m span can be smaller than a crater. The static surface is hidden inside that patch. Formerly, a connected basin could start empty inside the patch and full outside it. The static pool also used separate bounds for each direct hit on the shore.
+
+Water.dig now uses floodBasin to visit excavated tiles through submerged common edges at the same shore elevation. Water.lying and the static mesh use the same flooded tiles. Fully submerged interiors more than 3 m deep at the tile center use one quad. Near the waterline the pool uses the terrain's resolution. This is tile connectivity and can merge narrow cuts inside a single tile.
+
+Waves.read adds the newly connected depth while preserving displacement relative to rest. Moving the grid carries rest with the water. The wet outer row meets the static surface at its resting level. Small channels can still start dry. Repeated edits refresh the active bed even if they leave the flooded area unchanged.
+
+In a desktop terrain test on sandbox map 9990, a 28 m shock centered at (33, 39) connected 703 dry-land tiles to the lake. A second 15 m shock at (56, 38) extended this to 801 tiles. Both static and moving samples along the flooded parts of the test line agreed at −0.09 m after 24 simulation steps at 60 Hz. The test isolated terrain edits from spell forces, flying debris and enemy combat.
+
+### Sand and shoreline excavation
+
+Breach.soilOf takes a material sample per tile type and stores a compact mask only on edits that touch sand. The impact grid, final surface and rewind share the mask through dipOf. Keep the local protection mask after the material response. A same-level deep lake cell beyond the bank clips a great crater locally. Other heights, unrecognized water, stairs and drops retain their existing checks.
+
+Water.previewBanks updates existing bed and surface attributes from the pending Land. It restores them on cancellation. Both ground renderers omit those wet tiles so a second sheet of sandy ground cannot cover the lakebed. Water.dig owns pool creation on commit. A flooded floor can receive another soil edit while the original lake keeps its own damage path.
+
+In an isolated desktop check on map 9990 at world coordinates (20.25, 35.25), a radius 8 m ordinary great blast originally contracted to 3.95 m. It retained 8 m after the change. The depth at the aim point went from 0.48 m to 2.07 m at contact and from 0.85 m to 1.86 m on the detailed height grid. The same setup exercised a 28 m shock, a second hit through the pool, and full restoration. These are terrain probes using scale 1, with spell delivery and cosmetic effects excluded.
+
+### Extreme-stat terrain and physics
+
+- Prepare the first wide bowl during loading with `warmImpact()`. Only synchronous contact interpolation borrows the scratch height field. Each edit owns a separate buffer for its changed tiles. Never lend scratch memory to an in-progress generator or a saved surface. The shock planner records protected cells and banks in one pass. It still consults the map for every intersecting cell.
+- A wide impact gets the live surface first. If hits keep arriving, `advanceGround` alternates that priority with a short slice of queued work. Terrain and masonry drawing each target at most 4 ms per update, superseding the earlier 9 and 14 ms limits. These are cooperative budgets. A generator step, contact update or physics solve can take longer. Ground meshes yield every four plates and large masonry batches yield before building their buffers.
+- `Solids` tracks frozen bodies separately for support checks and wakes. Keep this set in sync when freezing, thawing, removing or clearing bodies. Distant ejected plates use at most `LIMITS.plateBodies` new boxes per collection per update. Overflow uses ordinary floor and wall motion until it gets a body or settles. Slabs, enemy pieces and nearby plates retain their original collider path. The fixed simulation step is unchanged.
+- `CheatMagic.recordMotion` staggers chip history across up to four updates for pools of 256 or more. A forced capture still visits all pieces. This spreads routine work but can cost more total recording time. One run still spent 10.7 ms in a single capture.
+
+#### Repeated Explosion check
+
+Three paired headless Chrome runs per version, alternating order, used sandbox 9990, level 99, ATK and MAT 100,000, Rapier and WebGPU rubble. The first direct Explosion was launched before the loop, then repeated at steps 24 and 48. Each run measured 270 destruction updates at a simulated 60 Hz. These are medians of per-run CPU timings in milliseconds.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| First update | 38.5 | 19.3 |
+| 95th percentile update | 19.8 | 13.2 |
+| Slowest update | 38.5 | 28.9 |
+| Peak terrain update | 27.2 | 13.3 |
+| Peak physics update | 10.3 | 5.6 |
+
+Each run had a live crater on the first update, no standing sandbox stones or nonfinite chip poses at the end, and idle terrain, masonry drawing and Chaos queues. The one-time loading rehearsal took a median 12.5 ms outside the measured loop. Rendering, input, enemy AI, the first cast dispatch and real headset timing were excluded. Peaks can occur on different updates. The second hit remains the slowest in the new runs.
+
+### Measurements and limits
+
+Run `node apps/client/bench/destruction.mjs` from the repository root with Node 24. The fixture compares forced full detail and automatic detail in the same code. It reports medians of nine runs after three warmups. It launches 1,200 pieces on a flat floor, advances 90 steps at 60 Hz with rewind capture and plays back 45. No renderer, hardware physics, combat or map scripts run in this fixture.
+
+| Mixed blast with 20% large pieces | All simulated at full detail | Automatic |
+| --- | ---: | ---: |
+| Launch CPU time | 1.080 ms | 0.702 ms |
+| Simulation and capture per step | 0.302 ms | 0.092 ms |
+| Rewind per step | 0.137 ms | 0.050 ms |
+| Full / simplified / visual chips | 1,200 / 0 / 0 | 254 / 209 / 737 |
+
+In a separate headless Chrome check, 1,200 far chips used one draw and 4,800 triangles. The fracture worker returned nine parts for an indexed box. The installed database resolved 999 native records, including 614 with damaging types. All 49 book entries matched their registered effects. This check covered linkage and classification.
+
+A sandbox simulation on map 9990 used WebGPU and Rapier, level 99, 100,000 ATK and MAT and three direct Explosion impacts at ticks 0, 24 and 48. The comparison disabled both distance tiers and the committed GPU terrain grid in the control. Both configurations displayed the live crater on tick one and removed all standing stones. Over the last three runs per configuration the automatic path finished the terrain queue within 270 ticks in all three runs. The control finished twice. The range of p95 simulation times was 14.9–25.4 ms with automatic detail and 14.5–22.2 ms in the control. Scheduling and secondary debris varied between runs. Rendering was checked separately at the end. The fixture excludes input, audio and continuous scene rendering. This test does not establish a whole-game frame rate gain.
+
 ## Enemy artwork and death effects
 
 `ActionEnemy.build` always displays the original battler texture on a camera-facing plane. Keep it independent of the solid artwork setting. Roaming events with `fieldLook` use their flat sheet. The sculpt profiles below remain available for other artwork and previews.
 
-`combat/enemy-death.js` builds a normalized volume from the alpha mask while loading the cached battler texture. It uses at most 32 cells along the longest dimension of the skin. Only `Breakables.shatterEnemy` instantiates the volume for a confirmed death. Scale a copy to the current pose and give the fragments their own texture lifetime. A visible texture with no usable silhouette uses a shallow segmented box. Negative U selects opaque cut faces even where the source painting is transparent.
+`combat/enemy-death.js` builds a normalized volume from the alpha mask while loading the cached battler texture. It uses at most 32 cells along the longest dimension of the skin. Only `Breakables.shatterEnemy` instantiates the volume for a confirmed death. Scale a copy to the current pose and give the fragments their own texture lifetime. A visible texture with no usable silhouette uses a shallow segmented box. U of -1 selects opaque cut faces. Torn interiors encode the original U as `-2 - u` so the fragment shader can recover the silhouette and shade the exposed edge.
 
-Blood shares one instanced mesh per breakables system, capped at 192 drops. An ordinary kill emits 24 and Cleave emits 32 across the strokes. Advance these on the destruction clock, clear them on restoration and dispose them on transfer. Keep the existing death and revival checks in combat. Exercise `enemy-death-lifecycle.test.mjs`, `breakables.test.mjs` and `combat-hit-rolls.test.mjs` when changing the handoff.
+For direct hits, call `Breakables.bleedEnemy` with HP lost after mitigation and before the death check. Skip targets at zero HP so automatic revival and confirmed kills keep their own effects. Weapon, spell and companion strikes share `applyEnemyHit`. Gun Break and reflected attacks resolve separately. Periodic damage and scripted HP adjustments do not trigger hit sprays.
+
+Blood shares one instanced mesh per breakables system, capped at 192 drops. Nonlethal hits emit `3 + round(17 × sqrt(HP lost / max HP))` drops, up to 20. The square root keeps small hits visible. Use the impact height or the supplied cut planes, and keep the spray on the visible side of the drawing. An ordinary kill emits 24 and Cleave emits 32 across the strokes. Advance these on the destruction clock, clear them on restoration and dispose them on transfer. Keep the existing death and revival checks in combat. Exercise `enemy-death-lifecycle.test.mjs`, `breakables.test.mjs` and `combat-hit-rolls.test.mjs` when changing the handoff.
+
+Each tapered drop uses 32 triangles. Reuse particle slots and write their velocity basis directly to the shared instance buffer. Skip settled stains between spreading and shrinking. Sample floor height less often at altitude. The spray has its own random sequence to avoid consuming combat rolls.
+
+`world/fracture.js` computes fracture adjacency directly from indexed positions. The outer surface keeps the source UVs. Enemy fragments carry `own.flesh` through subsequent cuts and use reduced rebound in Rapier and the fallback solver. Ordinary props and building sections use fragment size to adjust launch or spin. Keep the number of pieces and physics bodies within the existing limits.
 
 ## Painted bodies
 
@@ -61,9 +359,21 @@ Large sandbox blasts skip support calculations for fully removed structures. Fur
 
 An isolated level 99 Explosion near the sandbox spire used 100,000 ATK and MAT in headless Chrome on an AMD RDNA 3 adapter. Three runs per path used 180 simulated 1/60-second updates each, with the other changes enabled in both paths. Median total CPU time on debris was 586.7 ms without GPU compute and 471.3 ms with it. Median total measured update time was 1,582.4 and 1,508.8 ms respectively. Median 95th-percentile update time was 26.5 and 24.7 ms. The median longest update remained 48.5 ms. All runs removed the same standing structures and drained the work queues. These measurements cover a scripted simulation with mesh updates and exclude frame presentation. Load varied across runs. Headset play, a full story run and other adapters remain untested.
 
+## Player contact with the world
+
+The former camera-only jump remains on restricted maps. In solo play, entities/footing.js samples the player's current world height before movement. Player.updateHeight keeps airborne feet at the same world height when support changes. Map events, AI and forced movement retain the grid. On story roofs a Reach search checks both directions of the existing breach route from the approach tile, processing 160 cells per step. A valid return to the approach tile remains available. Check the approach before saving or starting a forced route.
+
+In the sandbox use Stones.under for local body clearance, Stones.at for overhead clearance and the resting slab heights from Stoneworks.lay before nearby horizontal blockers are removed. Reuse the near-camera tests in Slabs.spare and Chunks.spare for impacts. Swim.sample reads live depth, ice and velocity at the player. Apply drift through player collision and suspend it during time stop. Older descriptions of purely visual water and jumps predate this change.
+
 ## Time spell playback
 
-The earlier path synchronously drained digging work, rebuilt surviving crater surfaces and scorch marks, removed every sandbox slab on the first step and swept loose debris after 1.5 seconds. The held spell now samples live objects in `world/rewind-motion.js` up to 16 times per simulation second. Each track grows from eight to 128 samples, with no repeated samples at rest. A weak map allows discarded objects to leave history. Position, rotation and velocity are interpolated during playback. `Solids.heed` resets both Rapier interpolation endpoints when simulation resumes. The instant Return effect retains its own restoration path.
+Held Time pairs [fragment history](../apps/client/src/world/rewind-motion.js) with [scene history](../apps/client/src/world/rewind-scene.js). Record positions of ordinary living enemies, falling logs and shots in flight on the first phase of each motion sample. Use up to 128 samples per object. Take a final sample at the stop. Resume discards future positions. Existing combat and event state remains authoritative. A shot removed before launch uses mesh disposal only. Do not call the normal impact path. Return still uses its own immediate restoration rules.
+
+[Water history](../apps/client/src/world/water-history.js) saves up to 64 solver samples at about 8 Hz while waves are active. Reuse typed arrays and share unchanged bed, depth at rest and blocking data. Interpolate within one patch only. A different origin or changed bed switches snapshots. Restore any pending ice and pressure impulses with the sampled state. On resume only dirty terrain needs another probe. The 128 × 128 patch uses about 20 MiB for five moving fields at capacity, plus up to 9 MiB if every snapshot needs a distinct bed. Splash drops follow their recorded launches with a cap of 1,800 launch records and 900 visible drops. The water shader and animated map tiles use reversible clocks.
+
+Test with `node --test apps/client/tests/rewind-water.test.mjs apps/client/tests/cheat-magic.test.mjs apps/client/tests/breakables.test.mjs apps/client/tests/breach.test.mjs`. Headless Chrome checks on Maps 104 and 207 used an isolated game state, a synthetic moving foe and an ice strike with lakebed damage. A partial rewind resumed the waves and a full rewind cleared the strike. Map 46 had no simulated water patch in that setup.
+
+The earlier path synchronously drained digging work, rebuilt surviving crater surfaces and scorch marks, removed every sandbox slab on the first step and swept loose debris after 1.5 seconds. The held spell now samples live objects in `world/rewind-motion.js` up to 16 times per simulation second, or eight for simplified chips. Distant visual chips use the reversible shader clock. Each track grows from eight to 128 samples, with no repeated samples at rest. A weak map allows discarded objects to leave history. Position, rotation and velocity are interpolated during playback. `Solids.heed` resets both Rapier interpolation endpoints when simulation resumes. The instant Return effect retains its own restoration path.
 
 `Breach.rewind` keeps a single pending terrain target. Unfinished forward digs are cancelled. The visible floor and collision commit together from a private tile cache. During Time Stop, the shared work queue gets a 3 ms budget per active frame. One generator step can run longer. `Stones.restore` recalculates cracks and support only for affected buildings. Keep occupied cells and event checks in the normal undo path.
 
@@ -79,7 +389,7 @@ Use the [shared rules](game-mechanics.md#shared-skill-rules) for every new nativ
 
 For a book spell, give its definition a unique stable ID, input mode, MP price, recovery, stat choice, per-hit share, element and translated text. Use `blade` for ATK, `payOnFull` for a charge that can fizzle, `all` for all remaining MP and `upkeep` for each extra second. `defineSpells` checks these entries and freezes them. Keep live timing on the cast. Register the matching effect in `combat/cheat-magic.js` or `combat/power-magic.js` and its appearance in the view. The registry rejects missing or unknown effects. Route enemy hits through `CheatMagic.hurt` and the regular combat pipeline.
 
-For expanding waves, define `wave` as base radius, lifetime and height, with optional `waveGain` in meters at full power. Pass a fraction to `waveOf` and give the result to `havoc`. The book uses the same profile at full power. Carry `spellType(c)` for cheat spells and `hit_type` for native skills into props, masonry and craters. Apply impact and radius limits once through `combat/impact.js`. Keep passage and event checks in the world systems. Check `skill-library.test.mjs` for three synthetic stat tiers, then test the cast, effect, localization and allowed modes.
+For expanding waves, define `wave` as base radius, lifetime and height, with optional `waveGain` in meters at full power. Pass a fraction to `waveOf` and give the result to `havoc`. The book uses the same profile at full power. Carry `spellType(c)` for cheat spells and `destructionOf(skill).type` for native skills into props, masonry and craters. Apply impact and radius limits once through `game/destruction-library.js`. Keep passage and event checks in the world systems. Check `skill-library.test.mjs` for three synthetic stat tiers, then test the cast, effect, localization and allowed modes.
 
 ### When a skill commits
 

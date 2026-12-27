@@ -1,0 +1,14 @@
+[package]
+name = "souls-shaders"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+naga = { version = "31.0.1", features = ["glsl-in", "wgsl-out"] }
+[profile.release]
+opt-level = "s"
+panic = "abort"
+strip = true
+lto = true

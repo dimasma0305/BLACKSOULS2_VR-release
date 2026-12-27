@@ -126,7 +126,28 @@ def collect(root=ROOT):
     return payload
 
 
-def build(version, output, root=ROOT):
+DESKTOP_RUNTIME = (
+    'LICENSE.electrobun', 'Resources/app.ico', 'Resources/app/bun/index.js',
+    'Resources/build.json', 'Resources/main.js', 'Resources/preload-full.js',
+    'Resources/preload-sandboxed.js', 'Resources/uninstall', 'Resources/version.json',
+    'bin/ElectrobunCore.dll', 'bin/bspatch.exe', 'bin/bun.exe', 'bin/launcher.exe',
+    'bin/libNativeWrapper.dll', 'bin/libasar.dll', 'bin/zig-zstd.exe',
+)
+
+
+def desktop_files(root=ROOT):
+    # Electrobun writes logs alongside the executable. Include only runtime files.
+    directory = root / 'apps/desktop/build/SoulsDesktop'
+    payload = {}
+    for name in DESKTOP_RUNTIME:
+        file = directory / name
+        if not file.is_file() or file.is_symlink() or not file.resolve().is_relative_to(root.resolve()):
+            raise ValueError(f'Missing or non-local desktop runtime file: {name}')
+        payload[PREFIX + 'SoulsDesktop/' + name] = file.read_bytes()
+    return payload
+
+
+def build(version, output, root=ROOT, *, desktop=False):
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', version):
         raise ValueError('Release version must be major.minor.patch with an optional prerelease')
     expected = json.loads((root / 'package.json').read_text(encoding='utf-8'))['version']
@@ -137,6 +158,8 @@ def build(version, output, root=ROOT):
     if client_version != version or server_version != version:
         raise ValueError('Root, client and server versions must agree for a monorepo release')
     payload = collect(root)
+    if desktop:
+        payload.update(desktop_files(root))
     payload[PREFIX + 'release.json'] = (json.dumps(release_identity(root), indent=2, sort_keys=True) + '\n').encode()
     try:
         commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
@@ -198,6 +221,7 @@ def main():
     parser.add_argument('--version')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--verify', type=Path)
+    parser.add_argument('--desktop', action='store_true', help='Include the Windows Electrobun WebView2 runtime')
     args = parser.parse_args()
     if args.verify:
         manifest = verify(args.verify)
@@ -216,7 +240,9 @@ def main():
         print(f'Verified {args.verify}: {manifest["version"]}, {len(manifest["files"])} files')
     else:
         version = args.version or json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
-        print(build(version, args.output or ROOT / 'dist' / f'BLACKSOULS_VR_{version}.zip'))
+        suffix = '_WebView2' if args.desktop else ''
+        print(build(version, args.output or ROOT / 'dist' / f'BLACKSOULS_VR_{version}{suffix}.zip',
+                    desktop=args.desktop))
 
 
 if __name__ == '__main__':

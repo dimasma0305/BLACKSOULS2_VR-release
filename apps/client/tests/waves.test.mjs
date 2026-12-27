@@ -102,3 +102,43 @@ test('shallow solo cuts deform the bed without lowering the waterline or cutting
   assert.equal(o.level, 1);
   assert.ok(o.y < 0.4 && o.y >= 0.8 - BED.deepest * 0.1);
 });
+
+test('a newly connected basin spans the wave boundary and preserves an existing blade trough', () => {
+  const w = new Waves({ n: 32 });
+  const basin = () => ({ bed: -5, level: -0.09, flood: true });
+  w.begin(0, 0, x => x < 0 ? { bed: -1, level: -0.09 } : { bed: 0 });
+  const cut = 16 * w.n + 13;
+  w.h[cut] -= 0.5;
+  w.read(basin);
+  assert.ok(Math.abs(w.h[cut] - 4.41) < 1e-5);
+  assert.ok(Math.abs(w.at(3, 0).level + 0.09) < 1e-5);
+  w.read(basin);
+  assert.ok(Math.abs(w.h[cut] - 4.41) < 1e-5, 'no repeated refill');
+  w.press({ x: 5, z: 0, r: 3, head: 20, for: 0.3 });
+  run(w, 0.35);
+  w.paint();
+  for (let i = 0; i < w.n; i++) {
+    for (const k of [i, i * w.n, i * w.n + w.n - 1, (w.n - 1) * w.n + i]) {
+      assert.ok(Math.abs(w.data[4 * k] + 0.09) < 1e-5, 'moving water meets the surrounding lake');
+    }
+  }
+  const before = w.at(2, 0).level;
+  w.begin(3, 0, basin);
+  assert.ok(Math.abs(w.at(2, 0).level - before) < 1e-5);
+});
+
+test('connected cuts carry water past the first crater, stopping at intact ground and protected tiles', async () => {
+  const { floodBasin } = await import('../src/world/water.js');
+  const bank = { level: -0.09, dug: true };
+  const water = { w: 8, h: 1, spots: new Map([[0, bank]]), byCell: new Map([[0, bank]]) };
+  const land = {
+    tile: x => ({ floor: 0, n: 8, none: x === 6 }),
+    h: (i, j) => i === 32 || j !== 4 ? 0 : -1,
+  };
+  const connected = () => [...floodBasin(water, land, [0]).keys()];
+  assert.deepEqual(connected(), [1, 2, 3]);
+  land.h = () => -1;
+  assert.deepEqual(connected(), [1, 2, 3, 4, 5]);
+  bank.dug = false;
+  assert.deepEqual(connected(), []);
+});

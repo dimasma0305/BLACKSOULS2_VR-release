@@ -1,0 +1,16 @@
+{
+  "name": "blacksouls-local-desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "package:linux": "bash linux/package.sh",
+    "build:linux": "electrobun build --env=stable --arch=x64",
+    "build:native": "powershell.exe -NoProfile -File native/build.ps1",
+    "check:native": "npm run build:native && powershell.exe -NoProfile -File native/check.ps1",
+    "build": "electrobun build --env=stable --arch=x64 && npm run unpack",
+    "unpack": "%SystemRoot%/System32/tar.exe -xf artifacts/stable-win-x64-SoulsDesktop.tar.zst -C build && node -e \"require('node:fs').copyFileSync('node_modules/electrobun/LICENSE', 'build/SoulsDesktop/LICENSE.electrobun')\""
+  },
+  "devDependencies": {
+    "electrobun": "2.0.8"
+  }
+}

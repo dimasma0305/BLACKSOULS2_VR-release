@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GREAT, PIT, dig, dip, dipOf, earthTiles, planCrater, planSlab, planTrench } from '../src/world/craters.js';
-import { DUG, FLAT, LAND, STEP, freed, landOf, showLand } from '../src/world/land.js';
-import { block, plates, sods } from '../src/world/chunks.js';
+import { DUG, FLAT, LAND, STEP, warmImpact, freed, landOf, showLand } from '../src/world/land.js';
+import { Chunks, block, plateBatch, plates, sods } from '../src/world/chunks.js';
 import { tears } from '../src/world/great-forms.js';
 import { whole } from '../src/core/bit-by-bit.js';
 import { Breach } from '../src/combat/breach.js';
@@ -13,6 +13,65 @@ import { PLAIN, lying, paint } from '../src/world/spell-paint.js';
 
 const T = 1.5, env = { floor: () => 0 }, picture = { u: x => x, v: z => z, blank: [0, 0] }, grassy = () => [80, 150, 50];
 const wet = (list, p) => dig(list, p);
+
+test('ground loss wakes resting slabs by their edges and drops what was resting on them', () => {
+  const chunks = new Chunks(new THREE.Group());
+  const slab = (x, y) => chunks.add({ geometry: new THREE.BoxGeometry(), half: [1, 0.2, 1] },
+    new THREE.Vector3(x, y, 0), { v: new THREE.Vector3(), w: new THREE.Vector3() });
+  const base = slab(2, 0.2), upper = slab(2.6, 0.6), far = slab(8, 0.2);
+  base.rest = upper.rest = far.rest = true;
+  upper.on = base;
+  chunks.wake(0, 0, 1);
+  chunks.update(0.05, () => -2, () => -Infinity);
+  assert.ok(base.p.y < 0.2 && upper.p.y < 0.6);
+  assert.equal(far.rest, true);
+  chunks.clear();
+});
+
+test('impact preparation and scratch reuse leave the active texture and earlier bowls alone', t => {
+  t.after(() => showLand(FLAT));
+  const c = { x: 30, z: 30, r: 12, depth: 5, floor: 0, keep: [[20, 23, true]] };
+  const first = FLAT.impact(c);
+  showLand(first, { w: 42, h: 42 });
+  const texture = DUG.dugMap.value, bytes = texture.image.data.slice();
+  const before = first.at(30, 30);
+  warmImpact();
+  assert.equal(DUG.dugMap.value, texture);
+  assert.deepEqual(texture.image.data, bytes);
+  const next = first.impact({ ...c, x: 31.5, r: 25 });
+  assert.ok(next.at(30, 30) < before);
+  assert.equal(first.at(30, 30), before);
+  assert.equal(next.at(30.75, 35.25), 0);
+  const replay = FLAT.impact({ ...c });
+  assert.deepEqual(replay.tiles, first.tiles);
+});
+
+test('a wide shock keeps its radius and records only protected tiles and banks', () => {
+  const env = {
+    great: true, shock: true,
+    floor: (x, z) => z === 30.75 && x >= 35 && x < 41 ? null : 0,
+    beside: x => ({ 23: 'none', 24: 'keep', 25: 'shore' })[x] ?? null,
+  };
+  const c = planCrater(30, 30, 100, env);
+  assert.equal(c.r, 28);
+  assert.deepEqual(c.keep, [[23, 20, true], [24, 20, false], [26, 20, true]]);
+  assert.equal(c.shore, true);
+  assert.equal(Math.abs(dipOf(c, 36.75, 30.75)), 0);
+});
+
+test('slicing up plate generation does not alter the ejected meshes', () => {
+  const args = [50, 50, 4, 14, picture, () => true, grassy, { seed: 3, most: 28 }];
+  const job = plateBatch(...args);
+  assert.equal(job.next().done, false);
+  const result = whole(job);
+  const reference = plates(...args);
+  assert.equal(result.length, reference.length);
+  result.forEach((f, i) => {
+    assert.deepEqual(f.centre, reference[i].centre);
+    assert.deepEqual(f.geometry.attributes.position.array, reference[i].geometry.attributes.position.array);
+    f.geometry.dispose(); reference[i].geometry.dispose();
+  });
+});
 
 test('a crater in the opening garden does not repeat beyond the playable map', t => {
   t.after(() => showLand(FLAT));

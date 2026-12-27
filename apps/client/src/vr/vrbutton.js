@@ -121,7 +121,7 @@ export function createVRButton(renderer, opts = {}) {
       canRecover: ['permission-stalled', 'ending-slow'].includes(stage) && recoveryAllowed(current), needsReload: ['attachment-stalled', 'recovery-stalled'].includes(stage)
         || stage === 'permission-stalled' && !opts.resetXr });
   };
-  if (!('xr' in navigator)) {
+  if (renderer.isWebGPURenderer || !('xr' in navigator)) {
     show(window.isSecureContext === false ? 'WEBXR NEEDS HTTPS' : 'WEBXR NOT AVAILABLE', false);
     return button;
   }

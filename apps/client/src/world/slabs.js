@@ -3,13 +3,12 @@
 // world/physics.js; here is what a piece is made of and how it comes apart. No drawing here.
 import * as THREE from 'three';
 import { cornerOf, halved, midOf, pieces, bulkOf, settled, shapes, shapeOf } from './severing.js';
-import { STONE } from './stones.js';
+import { STONE, STONE_DENSITY } from './stones.js';
 
 // m3 of the least that holds together, and of what is broken no further by a fall; how many at once, and from how many on they break
 // into fewer, and the small ones all the way; m/s that breaks one; s one stays smooth
 export const SLAB = { least: 0.16, small: 1.1, max: 64, crowd: 20, hard: 5, slick: 2.6 };
 const KICK = 0.42;                                     // s after the last cut
-const DENSE = [2.4, 0.7, 1.6, 2.6, 2.6];
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 
 export const clusters = stones => pieces(stones);
@@ -19,14 +18,24 @@ export class Slab {
   // stones: joined (as they were built, with what blades left of them); from: the one it broke off, whose way of moving it keeps
   constructor(stones, from = null) {
     this.stones = stones; this.set = new Map(stones.map(s => [s.i + s.j * 512 + s.k * 262144, s])); this.home = new THREE.Vector3(); this.bulk = 0;        // home: its middle as it was built
-    for (const s of stones) { const m = midOf(s); this.bulk += m[3]; this.home.x += m[0] * m[3]; this.home.y += m[1] * m[3]; this.home.z += m[2] * m[3]; }
+    for (const s of stones) {
+      if (!s.parts) {
+        const mass = STONE**3;
+        this.bulk += mass;
+        this.home.x += (s.i+.5)*STONE*mass; this.home.y += (s.floor+(s.k+.5)*STONE)*mass; this.home.z += (s.j+.5)*STONE*mass;
+        continue;
+      }
+      const m = midOf(s); this.bulk += m[3]; this.home.x += m[0] * m[3]; this.home.y += m[1] * m[3]; this.home.z += m[2] * m[3]; }
     this.home.divideScalar(this.bulk || 1);
     this.p = this.home.clone(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.w = new THREE.Vector3();
     this.age = 0; this.asleep = false; this.broke = -1; this.struck = from?.struck || 0; this.slick = 0; this.mesh = null; this.body = null;
     this.part = !!from; this.unmade = false;
     let far = 0;
-    for (const s of stones) { const c = cornerOf(s); far = Math.max(far, Math.hypot(c[0] + STONE / 2 - this.home.x, c[1] + STONE / 2 - this.home.y, c[2] + STONE / 2 - this.home.z)); }
-    this.reach = far + STONE * 0.8;
+    for (const s of stones) {
+      const x=(s.i+.5)*STONE-this.home.x, y=s.floor+(s.k+.5)*STONE-this.home.y, z=(s.j+.5)*STONE-this.home.z;
+      far = Math.max(far,x*x+y*y+z*z);
+    }
+    this.reach = Math.sqrt(far) + STONE * 0.8;
     if (from) {
       this.q.copy(from.q); this.age = this.broke = from.age;
       const r = v2.copy(this.home).sub(from.home).applyQuaternion(from.q);
@@ -50,7 +59,7 @@ export class Slab {
     }
     return list.length > 40 ? list.filter(o => !o.hull || o.hull.length > 72 || solids?.bulk(o.hull) > 0.02) : list;
   }
-  get dense() { return DENSE[this.stones[this.stones.length >> 1].mat]; }
+  get dense() { return STONE_DENSITY[this.stones[this.stones.length >> 1].mat]; }
 }
 
 // solids: world/physics.js. crumbled(stones, slab): these are loose pieces now; struck({ slab, at, speed }): it hit something;
@@ -243,9 +252,12 @@ export class Slabs {
     return n;
   }
   // none may close over someone's eyes: what comes so near to them, moving, falls apart
-  spare(eye, r = 0.9) {
+  spare(eye, r = 0.9, impact) {
     const p = new THREE.Vector3();
-    for (const s of [...this.all]) if (!s.asleep && !s.unmade && s.v.lengthSq() > 0.6 && s.p.distanceToSquared(eye) < (s.reach + r) ** 2 && s.stones.some(o => s.where(o, p).distanceToSquared(eye) < r * r)) this.crumble(s);
+    for (const s of [...this.all]) if (!s.asleep && !s.unmade && s.v.lengthSq() > 0.6 && s.p.distanceToSquared(eye) < (s.reach + r) ** 2 && s.stones.some(o => s.where(o, p).distanceToSquared(eye) < r * r)) {
+      impact?.(s, p, eye);
+      this.crumble(s);
+    }
   }
   clear() { for (const s of [...this.all]) this.drop(s); }
   get moving() { return this.all.some(s => !s.asleep); }

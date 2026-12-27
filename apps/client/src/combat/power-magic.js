@@ -10,7 +10,7 @@ import { between, sheetOf, smooth } from '../world/cheat-forms.js';
 import { clamp01 } from '../world/great-forms.js';
 import { lineOfSight, nextStep, resolveCircle } from '../world/collision.js';
 import { buildIconModel } from './weapons.js';
-import { footprint } from './impact.js';
+import { footprint } from '../game/destruction-library.js';
 import { R, V, at3, every, fly, grown, meet, toHand } from './cheat-tools.js';
 
 const UP = V(0, 1, 0);
@@ -30,15 +30,15 @@ export function devour(me, p, r) {
 }
 // a ball r m round in the middle of things, and all that was there is not there any more. way: unit vector it goes
 function erase(me, s, p, r, way) {
-  const m = me.combat, b = m.breach, w = me.works, base = r / footprint(2), y = me.floor(p.x, p.z), low = V(p.x, y, p.z), up = p.y - r - y;
+  const m = me.combat, b = m.breach, w = me.works, base = r / footprint(spellType(s.c)), y = me.floor(p.x, p.z), low = V(p.x, y, p.z), up = p.y - r - y;
   for (const { e } of me.great.foes(p, r + 0.3)) {
     const foot = e.worldPos(V()).y + (e.hover || 0);
     if (s.hit.has(e) || foot > p.y + r || foot + (e.h || 1.8) < p.y - r) continue;
     s.hit.add(e); me.hurt(s, e, s.c.share * (0.4 + 0.6 * s.go), p);
   }
-  if (up < 3.5) m.breakables?.sweep?.(low, base);
-  w?.bore?.([p.clone()], base * 1.2, null, true);
-  if (b?.chaos?.on) { if (up < 2.2) b.chaos.blast(low, base, 7); } else if (!w && b?.on && up < 2.2) b.level(at3(low, 1), [Math.max(p.y, low.y + 0.9)], { x: way.x, z: way.z }, 5, Math.min(6, r + 0.8));
+  if (up < 3.5) m.breakables?.sweep?.(low, base, false, spellType(s.c));
+  w?.bore?.([p.clone()], base * 1.2, null, true, spellType(s.c));
+  if (b?.chaos?.on) { if (up < 2.2) b.chaos.blast(low, base, 7, spellType(s.c)); } else if (!w && b?.on && up < 2.2) b.level(at3(low, 1), [Math.max(p.y, low.y + 0.9)], { x: way.x, z: way.z }, 5, Math.min(6, r + 0.8));
   // (the ground, as deep as the ball reaches into it)
   if (b?.on && up < -0.15 && !b.wet?.(low)) b.trenchesSoon([[low, { way: Math.atan2(way.z, way.x), half: r * 0.75, r: Math.min(1.9, r * 0.62), depth: Math.min(1.6, -up), run: 0, fling: 0, much: 0, split: true }]]);
   else if (up < 0.4 && G.scenery?.water && b?.wet?.(low)) b.parts(low, { way: Math.atan2(way.z, way.x), half: r, r: r * 0.6 });
@@ -279,7 +279,7 @@ export const POWERS = {
         s.join = clamp01((s.t - s.let) / 0.36); s.r = 0.09 + 0.13 * s.go + 0.3 * s.join ** 2; POWERS.void.hands(me, s); me.tint(-40, -46, 10, 70, 1);
         if (s.join < 1) return;
         const a = me.aim(c.range); s.v = a.p.clone().sub(at3(s)); if (s.v.lengthSq() < 9) s.v.copy(a.d); s.v.normalize().multiplyScalar(c.speed);
-        s.big = Math.min(4.6, between(c.size, s.go, 1) * footprint(2)); s.last = 0; s.flew = s.t; G.input.haptic?.('right', 1, 160);
+        s.big = Math.min(4.6, between(c.size, s.go, 1) * footprint(spellType(s.c))); s.last = 0; s.flew = s.t; G.input.haptic?.('right', 1, 160);
         me.flash([170, 90, 255], 120, 12); me.great.sound('Explosion2', 90, 55, s); me.great.sound('Darkness5', 95, 80, s); me.great.shake(s, 0.8, 60);
       }
       const l = s.v.length() * dt, n = Math.max(1, Math.ceil(l / 0.5)), p = V(s.x, s.y, s.z), way = s.v.clone().normalize();
@@ -458,7 +458,7 @@ export const POWERS = {
         const q = bodyHigh(e); if (e === h.e || Math.abs(q.y - p.y) > h.r + (e.h || 1.8) * 0.6 || s.t < (s.hot.get(e) || 0)) continue;
         s.hot.set(e, s.t + 0.55); me.hurt(s, e, +(c.share * hard).toFixed(3), p); me.great.fling(e, p, 1, 0.3); me.great.toss(e, 0.7); me.great.sound('Blow8', 85, 75, p); me.great.shake(p, 0.35);
       }
-      if (every(s, 'crash', 0.11)) { if (p.y - h.r < me.floor(p.x, p.z) + 1.6) m.breakables?.blast(V(p.x, me.floor(p.x, p.z), p.z), h.r + 0.25, 4); if (me.works && (h.own || h.air) && me.solid(p) === 'stone') me.works.strike({ ...p }, 0.7 + 0.4 * h.r, { ...v }); G.scenery?.gust(at3(p), h.r * 2 + 1); }
+      if (every(s, 'crash', 0.11)) { if (p.y - h.r < me.floor(p.x, p.z) + 1.6) m.breakables?.blast(V(p.x, me.floor(p.x, p.z), p.z), h.r + 0.25, 4, undefined, spellType(s.c)); if (me.works && (h.own || h.air) && me.solid(p) === 'stone') me.works.strike({ ...p }, 0.7 + 0.4 * h.r, { ...v }, undefined, spellType(s.c)); G.scenery?.gust(at3(p), h.r * 2 + 1); }
     },
     drop(me, s) { grip(s.hold, false); },
     lands(me, s, h, p) {
@@ -643,7 +643,7 @@ export const POWERS = {
       const p = me.head(), at = V(p.x, me.floor(p.x, p.z), p.z); pl.invuln = Math.max(pl.invuln || 0, 0.5); me.put(s, at); s.from = from; s.life = 0.6; s.way = V(0, -1, 0);
       me.add('streak', s.c, at, { from: at3(from, 1), to: at3(at, 1), wide: 0.14, life: 0.35, bend: V(R(), 0.6, R()) });
       me.flash([255, 240, 170], 110, 7); me.great.sound('Flash1', 90, 130, at); me.great.sound('Thunder4', 80, 150, at);
-      me.hurtAll(s, at, 2.4, s.c.share, { fling: 0.2, toss: 0.6 }); me.combat.breakables?.blast(at, 1.6, 3); me.combat.breach?.stain?.(at3(at, 1), 1.6, 'thunder'); me.shock(s, at, 4, 0.5, 1.2);
+      me.hurtAll(s, at, 2.4, s.c.share, { fling: 0.2, toss: 0.6 }); me.combat.breakables?.blast(at, 1.6, 3, undefined, spellType(s.c)); me.combat.breach?.stain?.(at3(at, 1), 1.6, 'thunder'); me.shock(s, at, 4, 0.5, 1.2);
       for (let i = 0; i < 3; i++) { const a = i * 2.094 + s.seed; me.after(0.04 * i, () => me.add('stroke', s.c, V(at.x + Math.cos(a) * 1.6, at.y, at.z + Math.sin(a) * 1.6), { high: 7, k: 0.5, life: 0.3 })); }
     },
     release(me, s) { s.goes = true; },

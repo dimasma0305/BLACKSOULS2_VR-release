@@ -8,6 +8,7 @@ import { blowOf, cheatOf } from '../src/world/cheat-forms.js';
 
 globalThis.addEventListener ||= () => {};
 const { CombatSystem } = await import('../src/combat/combat.js');
+const { Breakables } = await import('../src/combat/breakables.js');
 const trait = (code, data_id, value) => ({ code, data_id, value });
 class Stats extends BattlerBase {
   constructor(hit = 1) { super(); this.gear = { note: '', features: [trait(22, 0, hit)] }; this.hp = 1000; this.mp = 100; }
@@ -33,6 +34,101 @@ function environment(t) {
   });
   return { actor, target, skill, enemy, combat, notices, actions };
 }
+
+function bloodScene(t) {
+  const scene = environment(t), { enemy, combat } = scene;
+  t.mock.method(Math, 'random', () => 0.5);
+  combat.root = new THREE.Group();
+  combat.breach = { chaos: { on: true } };
+  const b = combat.breakables = new Breakables(combat);
+  const map = new THREE.Texture();
+  enemy.w = 1;
+  enemy.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, enemy.h), new THREE.MeshLambertMaterial({ map }));
+  t.after(() => { b.clear(); map.dispose(); enemy.mesh.geometry.dispose(); enemy.mesh.material.dispose(); });
+  return { ...scene, b };
+}
+
+test('hit blood scales with actual HP lost, stays on the drawing and leaves it intact', t => {
+  const { enemy, skill, combat, target, b } = bloodScene(t);
+  const from = new THREE.Vector3(0, 0.6, 0);
+  const hit = n => {
+    skill.damage.formula = String(n);
+    combat.playerHitEnemy(enemy, 1, false, from);
+    const drops = b.blood.drops;
+    assert.ok(drops.every(d => d.p.z > -1 && Math.abs(d.p.y - from.y) < 0.2));
+    const result = [drops.length, drops[0].r];
+    b.blood.clear();
+    return result;
+  };
+  const small = hit(10), medium = hit(100), heavy = hit(500);
+  assert.deepEqual([small[0], medium[0], heavy[0]], [5, 8, 15]);
+  assert.ok(small[1] < medium[1] && medium[1] < heavy[1]);
+  assert.equal(target.hp, 390);
+  assert.equal(enemy.mesh.material.opacity, 1);
+  assert.equal(b.chunks, null);
+  assert.equal(combat.root.children.length, 1);
+});
+
+test('misses, MP loss, healing, no damage and invisible targets produce no blood', t => {
+  const { enemy, skill, combat, target, b } = bloodScene(t);
+  const hit = () => combat.applyUsableToEnemy(enemy, skill, null, { canCounter: false });
+  skill.success_rate = 0; hit();
+  skill.success_rate = 100; skill.damage.type = 2; hit();
+  assert.equal(target.mp, 0);
+  skill.damage.type = 1; skill.damage.formula = '0'; hit();
+  skill.effects = [{ code: 11, value1: 0, value2: 10 }];
+  target.hp = 900; hit();
+  assert.equal(target.hp, 910);
+  enemy.mesh.material.visible = false;
+  skill.effects[0].value2 = -10; hit();
+  assert.equal(target.hp, 900);
+  assert.ok(!b.blood);
+  enemy.mesh.material.visible = true;
+  hit();
+  assert.equal(b.blood.mesh.count, 5);
+});
+
+test('Grit bleeds for HP actually lost, revival skips the spray and a lethal Cleave emits only its kill burst', t => {
+  const { enemy, skill, combat, target, b } = bloodScene(t);
+  delete combat.checkEnemyDeath;
+  target.solo = () => target;
+  target.hp = 101;
+  target.addState(2);
+  G.scripts.guts = { stateId: 2, limit: 5000, hp: 1 };
+  skill.damage.formula = '2000';
+  const cuts = [{ x: 0, y: 0.5, z: -1, n: [0, 1, 0] }];
+  const hit = () => combat.applyUsableToEnemy(enemy, skill, null, { canCounter: false, cuts });
+  hit();
+  assert.equal(target.hp, 1);
+  assert.equal(b.blood.mesh.count, 8);
+  assert.ok(b.blood.drops.every(d => Math.abs(d.p.y - 0.5) < 0.1));
+  b.blood.clear();
+  G.scripts.guts = null;
+  combat.autoReviveEnemy = () => { target.hp = 50; return true; };
+  hit();
+  assert.equal(b.blood.mesh.count, 0);
+  combat.autoReviveEnemy = () => false;
+  hit();
+  assert.equal(b.blood.mesh.count, 32);
+  assert.equal(b.chunks.all.length, 2);
+});
+
+test('Gun Break, reflected hits and deferred hits use the shared spray only when damage lands', t => {
+  const { enemy, skill, combat, target, b } = bloodScene(t);
+  combat.breakRoll = () => 0;
+  combat.gunBreakHit(enemy, skill, new THREE.Vector3());
+  assert.equal(b.blood.mesh.count, 8);
+  combat.applySkillOn(enemy, skill, target, { opposed: true });
+  assert.equal(b.blood.mesh.count, 16);
+  let pending;
+  combat.fracture = { active: true, defer(fn) { pending = fn; } };
+  combat.applyUsableToEnemy(enemy, skill, null, { canCounter: false });
+  assert.equal(b.blood.mesh.count, 16);
+  combat.fracture.active = false;
+  pending();
+  assert.equal(b.blood.mesh.count, 24);
+  assert.equal(target.hp, 700);
+});
 
 test('Chaos respects normal hits, scales fixed skills and passes Cleave planes only on confirmed death', t => {
   const { actor, target, skill, enemy, combat } = environment(t);

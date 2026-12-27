@@ -3,6 +3,9 @@
 // comes back; something that draws lifts it into a hill; a blade holds it apart; frost keeps it as it stood. The rules alone, no
 // picture: shallow water between nodes, each m² of it as deep as `h`, `q` what flows from a node to the next (m²/s).
 // Looks only: nothing here says where one can go.
+import { waveStep } from './surface-cpu.js';
+import { WaveGPU } from './wave-gpu.js';
+
 export const WAVES = {
   n: 128, cell: 0.375,                                // nodes each way, m between two: those the bed of a lake is made of
   step: 1 / 60, most: 3,                              // s; steps a frame at most
@@ -24,12 +27,13 @@ export class Waves {
   // about a place (m). probe(x, z): what is there - { bed, level: where its water stands, or null on dry land, dry: none has come
   // there yet } - or null where nothing gets through. What moves already goes on
   begin(x, z, probe) {
+    this.gpu?.invalidate();
     const { n, cell } = this, half = n >> 1, i0 = Math.round(x / cell) - half, j0 = Math.round(z / cell) - half;
     this.struck = this.time;
     if (this.on && Math.abs(i0 - this.x0) < half * 0.4 && Math.abs(j0 - this.z0) < half * 0.4) return false;
     if (this.on) {
       const di = i0 - this.x0, dj = j0 - this.z0;
-      for (const k of ['h', 'qx', 'qz', 'foam', 'ice']) {
+      for (const k of ['h', 'qx', 'qz', 'foam', 'ice', 'rest']) {
         const was = this[k].slice(), a = this[k].fill(k === 'h' ? NaN : 0);
         for (let j = Math.max(0, -dj); j < Math.min(n, n - dj); j++) for (let i = Math.max(0, -di); i < Math.min(n, n - di); i++) a[j * n + i] = was[(j + dj) * n + i + di];
       }
@@ -40,22 +44,49 @@ export class Waves {
   }
   // the bed as it is now; the water over it stays what it was. box: { x, z, r } - only there (m)
   read(probe, box = null) {
+    this.gpu?.invalidate();
+    this.revision = (this.revision || 0) + 1;
     const { n, cell, bed, h, rest, block } = this, at = (v, o, up) => clamp(up ? Math.ceil(v / cell) - o : Math.floor(v / cell) - o, 0, n - 1);
     const i0 = box ? at(box.x - box.r, this.x0) : 0, i1 = box ? at(box.x + box.r, this.x0, 1) : n - 1, j0 = box ? at(box.z - box.r, this.z0) : 0, j1 = box ? at(box.z + box.r, this.z0, 1) : n - 1;
     for (let j = j0; j <= j1; j++) for (let i = i0, k = j * n + i0; i <= i1; i++, k++) {
       const o = probe((this.x0 + i) * cell, (this.z0 + j) * cell);
       block[k] = o ? 0 : 1;
       if (!o) { h[k] = rest[k] = 0; bed[k] = 0; continue; }
-      bed[k] = o.bed; rest[k] = o.level === null || o.level === undefined ? 0 : Math.max(0, o.level - o.bed);
+      const previous = rest[k];
+      bed[k] = o.bed; rest[k] = o.level == null ? 0 : Math.max(0, o.level - o.bed);
+      // A connected crater gains only the newly opened volume. Preserve
+      // existing wave displacement, including troughs left by a blade.
       if (!(h[k] >= 0)) h[k] = o.dry ? 0 : rest[k];
+      else if (this.conserve && !o.dry) h[k] = Math.max(0,h[k]+rest[k]-previous);
+      else if (o.flood && rest[k] > previous) h[k] += rest[k] - previous;
+      if (rest[k] > 0 && (i === 0 || j === 0 || i === n - 1 || j === n - 1)) h[k] = rest[k];
+    }
+    if(this.conserve) this.limitVolume();
+  }
+  // An edit can expose an old trough. Clipping its negative depth, moving
+  // the grid and relaxing its boundary must not create an extra crest.
+  // Keep troughs, ice, and the seam with the static surface in place.
+  limitVolume() {
+    const {h,rest,ice,n}=this;
+    let over=0,spare=0;
+    for(let k=0;k<h.length;k++) {
+      const d=h[k]-rest[k];
+      over+=d;
+      if(d>0 && ice[k]<=.12) spare+=d;
+    }
+    if(over<.0001 || !spare) return;
+    const scale=Math.min(1,over/spare);
+    for(let k=0;k<n*n;k++) {
+      if(h[k]>rest[k] && ice[k]<=.12) h[k]-=(h[k]-rest[k])*scale;
     }
   }
-  stop() { this.on = false; this.pulls = []; }
+  stop() { this.gpu?.invalidate(); this.on = false; this.pulls = []; }
 
   // ---- what moves it -----------------------------------------------------------------------------------------
   // pressed down (head > 0, m of water) or lifted (head < 0) within r m; swirl: m/s² round it; eat: m/s that goes for good;
   // way, half: along a line that long instead (a blade); one: instead of the last such there
   press(o) {
+    this.gpu?.invalidate();
     this.struck = this.time;
     // (one that is asked anew every frame does not add to itself)
     if (o.one) this.pulls = this.pulls.filter(p => !p.one || Math.hypot(p.x - o.x, p.z - o.z) > o.r);
@@ -63,6 +94,7 @@ export class Waves {
   }
   // still from now on, r m round
   freeze(x, z, r) {
+    this.gpu?.invalidate();
     const { n, cell, ice, h } = this;
     this.struck = this.time;
     this.each(x, z, r * 1.25, (k, d, a) => { const w = r * (0.86 + 0.14 * Math.sin(a * 5 + x) + 0.1 * Math.sin(a * 11 + z)); if (d < w && h[k] > 0.02) { ice[k] = Math.max(ice[k], clamp((w - d) / (r * 0.35), 0, 1) ** 0.5); this.qx[k] = this.qz[k] = 0; } });
@@ -70,6 +102,7 @@ export class Waves {
   }
   // the ice there bursts. How much of it there was (m²)
   crack(x, z, r) {
+    this.gpu?.invalidate();
     let n = 0;
     this.each(x, z, r * 1.25, (k, d, a) => { if (this.ice[k] > 0.12 && d < r * (0.85 + 0.2 * Math.sin(a * 5 + z) + 0.15 * Math.sin(a * 9 + x))) { this.ice[k] = 0; n++; } });
     return n * this.cell ** 2;
@@ -103,14 +136,36 @@ export class Waves {
     if (!this.on) return false;
     this.left = Math.min(this.left + dt, WAVES.step * WAVES.most);
     let went = false;
-    while (this.on && this.left >= WAVES.step) { this.left -= WAVES.step; this.go(WAVES.step); went = true; }
-    if (went && this.on) this.paint();
+    while (this.on && this.left >= WAVES.step) {
+      this.left -= WAVES.step;
+      if (!this.gpu?.apply(this)) this.go(WAVES.step);
+      went = true;
+    }
+    if (went && this.on) {
+      if(this.conserve) this.limitVolume();
+      this.paint();
+      if (this.useGPU && !this.pulls.length && this.n === WAVES.n && this.cell === WAVES.cell) {
+        this.gpu ||= WaveGPU.create(WAVES);
+        this.gpu?.predict(this);
+      }
+    }
     return went;
   }
   go(dt) {
     const { n, cell, bed, h, qx, qz, rest, block, foam, ice, head, calm } = this, k = G * dt / cell;
     this.time += dt;
     this.forces(dt);
+    const quiet = this.time - this.struck, back = quiet > WAVES.wait ? WAVES.back * Math.min(8, 1 + (quiet - WAVES.wait) * 0.12) : 0, late = quiet > WAVES.long * 0.6 ? 2 : 0;
+    const offset = this.useWasm === false ? null : waveStep(this, dt, back, late);
+    if (offset !== null) {
+      if (!this.pulls.length && quiet > 1.5 && (offset < 0.014 || quiet > WAVES.long)) this.stop();
+      return this.foam;
+    }
+    // Match the parallel solver: sample viscosity from a single instant.
+    // In-place neighbour reads used to favour the direction of the scan.
+    const oldX = this.oldX ||= new Float32Array(n * n);
+    const oldZ = this.oldZ ||= new Float32Array(n * n);
+    oldX.set(qx); oldZ.set(qz);
     // what pushes from node to node
     for (let j = 0, i, o = 0; j < n; j++) for (i = 0; i < n; i++, o++) {
       const y = bed[o] + h[o], solid = block[o] || ice[o] > 0.12;
@@ -122,7 +177,10 @@ export class Waves {
         if (deep <= 0.002) { q[o] = 0; continue; }
         let v = q[o] - k * deep * (y2 + head[p] - y - head[o]);
         // (thick enough that it does not stand in needles)
-        if (i && j && i < n - 1 && j < n - 1) v += 0.07 * (q[o - 1] + q[o + 1] + q[o - n] + q[o + n] - 4 * q[o]);
+        if (i && j && i < n - 1 && j < n - 1) {
+          const prev = side ? oldZ : oldX;
+          v += 0.07 * (prev[o - 1] + prev[o + 1] + prev[o - n] + prev[o + n] - 4 * prev[o]);
+        }
         // (grass and earth hold it back more than a lake's bed)
         const land = rest[o] <= 0 && rest[p] <= 0;
         v /= 1 + dt * ((land ? 0.7 : 0.12) + (land ? 0.05 : 0.012) * Math.abs(v) / (deep * deep) + calm[o]);
@@ -140,13 +198,15 @@ export class Waves {
       if (qx[o]) qx[o] *= qx[o] > 0 ? give[o] : give[o + 1];
       if (qz[o]) qz[o] *= qz[o] > 0 ? give[o] : give[o + n];
     }
-    const quiet = this.time - this.struck, back = quiet > WAVES.wait ? WAVES.back * Math.min(8, 1 + (quiet - WAVES.wait) * 0.12) : 0, late = quiet > WAVES.long * 0.6 ? 2 : 0;
     let off = 0;
     for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++, o++) {
       if (block[o]) continue;
       let v = h[o] + m * ((i ? qx[o - 1] : 0) - qx[o] + (j ? qz[o - n] : 0) - qz[o]);
       const r = rest[o];
-      if (r > 0) { if (ice[o] <= 0.12) v += (r - v) * Math.min(1, dt * (back + late + calm[o])); }
+      // The surrounding lake is rendered at its resting height. Join it
+      // exactly at the last row, even while a wave crosses the boundary.
+      if (r > 0 && (i === 0 || j === 0 || i === n - 1 || j === n - 1)) v = r;
+      else if (r > 0) { if (ice[o] <= 0.12) v += (r - v) * Math.min(1, dt * (back + late + calm[o])); }
       else if (v > 0) v = Math.max(0, v - dt * (WAVES.soak + v * 0.45 + late * 0.2));
       h[o] = v > 0 ? v : 0;
       if (ice[o] > 0) ice[o] = Math.max(0, ice[o] - dt / WAVES.melt);
@@ -163,7 +223,7 @@ export class Waves {
     for (let j = 1; j < n - 1; j++) for (let i = 1, o = j * n + 1; i < n - 1; i++, o++) {
       const d = h[o];
       if (d < WAVES.film) { next[o] = 0; continue; }
-      const u = (qx[o] + qx[o - 1]) / 2 / Math.max(0.08, d), w = (qz[o] + qz[o - n]) / 2 / Math.max(0.08, d), fast = Math.hypot(u, w);
+      const u = (qx[o] + qx[o - 1]) / 2 / Math.max(0.08, d), w = (qz[o] + qz[o - n]) / 2 / Math.max(0.08, d), fast = Math.sqrt(u * u + w * w);
       const x = clamp(i - u * dt / cell, 0, n - 1.001), z = clamp(j - w * dt / cell, 0, n - 1.001), a = Math.floor(x), b = Math.floor(z), f = x - a, g = z - b, c = b * n + a;
       let v = fast < 0.02 ? foam[o] : (foam[c] * (1 - f) + foam[c + 1] * f) * (1 - g) + (foam[c + n] * (1 - f) + foam[c + n + 1] * f) * g;
       const steep = Math.max(Math.abs(bed[o + 1] + h[o + 1] - bed[o - 1] - h[o - 1]) * (h[o + 1] > 0.02 && h[o - 1] > 0.02 ? 1 : 0), Math.abs(bed[o + n] + h[o + n] - bed[o - n] - h[o - n]) * (h[o + n] > 0.02 && h[o - n] > 0.02 ? 1 : 0)) / (2 * cell);

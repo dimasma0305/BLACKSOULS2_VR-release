@@ -6,6 +6,7 @@
 // around, breaks only where those settings are on. Not in co-op, nor on a stage play's stage.
 //   cast: goes instead of the shot (DEEDS) - lands: where a blow of the game's own has landed - gives: on whoever is helped
 import * as THREE from 'three';
+import { destructionOf } from '../game/destruction-library.js';
 import { G, magicOn } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
 import { lineOfSight, sightOver, resolveCircle } from '../world/collision.js';
@@ -69,7 +70,7 @@ export class GreatSpells {
     if (f === undefined) {
       const flavor = skillFlavor(obj);
       f = formOf(obj, { style: shotStyleOf(obj), known: greatForm(obj), brings: flavor === COLORS.poison ? 'poison' : flavor === COLORS.sleep ? 'sleep' : null, weapon });
-      known.set(obj, obj.hit_type === 2 ? f : { form: f, weapon });
+      known.set(obj, destructionOf(obj).type === 2 ? f : { form: f, weapon });
     }
     return f;
   }
@@ -136,7 +137,7 @@ export class GreatSpells {
       if (name === 'sweep') Object.assign(s, { x: head.x, y: this.floor(head.x, head.z), z: head.z, k: 1 });
       // (a cut that was swung at someone and one into the open alike: strikeAll gives no one for it)
       if (ARM[name]) this.arm(s, name, head, !e && !(fresh && obj.scope !== 2 && name !== 'cut'), strokes, fresh || art);
-      if (TOLL[name] && [1, 2, 5, 6].includes(obj.damage?.type)) this.toll(s, TOLL[name], at, e);
+      if (TOLL[name] && destructionOf(obj).damaging) this.toll(s, TOLL[name], at, e);
       if (name === 'thrust') Object.assign(s, { x: head.x, y: head.y - 0.45, z: head.z, k: 1, len: Math.max(LAND.thrust.reach, Math.hypot(at.x - head.x, at.z - head.z) + 1.5) });
       if (name === 'nova') this.combat.breach?.jolt?.(s, 4.5, 1);
       if (name === 'quake') { s.life = this.lasts(s, name, 1); this.quake(s, r); }
@@ -146,7 +147,7 @@ export class GreatSpells {
   }
   // its shot went through a tree: it bursts there too. Whether it has a way to
   through(obj, at) {
-    if (!this.on || obj?.hit_type !== 2 || ![1, 2, 5, 6].includes(obj.damage?.type)) return false;
+    if (!this.on || destructionOf(obj).type !== 2 || !destructionOf(obj).damaging) return false;
     const form = this.form(obj), L = TOLL[form], low = this.floor(at.x, at.z);
     if (!L) return false;
     const s = this.add(form, obj, { x: at.x, y: low, z: at.z }, { k: 0.8, up: Math.max(0.4, at.y - low), dx: 0, dz: -1 });
@@ -160,10 +161,10 @@ export class GreatSpells {
     const mid = { x: at.x, y: e ? low + 1 : Math.max(at.y ?? low, low + 0.4), z: at.z };
     const strike = () => {
       c.breach?.stain?.(mid, L.wide * k, groundKind(s.obj));
-      c.breakables?.blast({ ...mid, y: low }, L.wide * k, L.power, undefined, s.obj.hit_type);
+      c.breakables?.blast({ ...mid, y: low }, L.wide * k, L.power, undefined, destructionOf(s.obj).type);
       const top = L.shaft && works?.peak(mid.x, mid.z, 0.9);
-      if (top) { const line = []; for (let y = top.y; y > low; y -= 0.4) line.push({ x: top.x, y, z: top.z }); works.bore(line, L.shaft * k); }
-      else works?.strike(mid, 0.55 + 0.3 * L.wide * k, null, undefined, s.obj.hit_type);
+      if (top) { const line = []; for (let y = top.y; y > low; y -= 0.4) line.push({ x: top.x, y, z: top.z }); works.bore(line, L.shaft * k, null, false, destructionOf(s.obj).type); }
+      else works?.strike(mid, 0.55 + 0.3 * L.wide * k, null, undefined, destructionOf(s.obj).type);
     };
     if (!L.draw) { strike(); return; }
     // (it draws in for as long as it is seen to, then lets go)
@@ -262,9 +263,9 @@ export class GreatSpells {
   ground(s, at, r) { this.combat.groundMagic?.burst(s.obj, at3(at), r); }
   smash(at, r, power, dig = 0) {
     const c = this.combat;
-    c.breakables?.blast(at3(at), r, power, undefined, this.casting?.hit_type);
+    c.breakables?.blast(at3(at), r, power, undefined, destructionOf(this.casting).type);
     if (dig) c.breach?.blast(at3(at), dig, power, this.casting || null);
-    G.sandbox?.works?.blast(at3(at, 0.6), r, power, undefined, this.casting?.hit_type);
+    G.sandbox?.works?.blast(at3(at, 0.6), r, power, undefined, destructionOf(this.casting).type);
     G.scenery?.gust(at3(at), r * 2);
   }
   pieces() { return [this.combat.breakables?.debris, this.combat.breach?.debris, G.sandbox?.works?.debris, G.sandbox?.works?.slabs].filter(Boolean); }
@@ -351,7 +352,7 @@ export class GreatSpells {
       if (!done && !o.whole) c.breach?.gash?.({ x: o.x, z: o.z }, o.half * 0.9, o.way, 1);
       if (name === 'cut' || cuts.length) return;
       const a = Math.cos(o.way), b = Math.sin(o.way), steps = Math.max(1, Math.round(o.half));
-      for (let i = -steps; i <= steps; i += 2) c.breakables?.blast(at3({ x: o.x + a * o.half * i / (steps + 1), y: s.floor ?? s.y, z: o.z + b * o.half * i / (steps + 1) }), 0.75, A.power, undefined, s.obj.hit_type);
+      for (let i = -steps; i <= steps; i += 2) c.breakables?.blast(at3({ x: o.x + a * o.half * i / (steps + 1), y: s.floor ?? s.y, z: o.z + b * o.half * i / (steps + 1) }), 0.75, A.power, undefined, destructionOf(s.obj).type);
       G.scenery?.gust(at3(o), 3);
     });
     if (name === 'cut') return;
@@ -364,12 +365,12 @@ export class GreatSpells {
     // (a point goes in where one looks, deeper with every stroke)
     if (name === 'thrust') for (let i = 0; i < Math.min(4, n + 1); i++) this.after(0.04 + i * 0.05, () => {
       const aim = open ? c.readyAim?.() : null, at = aim?.origin || new THREE.Vector3(head.x, head.y - 0.45, head.z), to = aim?.dir || new THREE.Vector3(s.dx, 0, s.dz);
-      G.sandbox?.works?.hit?.(at, to, 1.1, L.reach, undefined, s.obj.hit_type);
+      G.sandbox?.works?.hit?.(at, to, 1.1, L.reach, undefined, destructionOf(s.obj).type);
     });
     this.after(drawn(s) + (L.fall || 0.05), () => {
       const y = s.floor ?? s.y, at = { x: s.x, y, z: s.z };
-      if (A.dig) c.breach?.crater?.(at3(at), A.dig * s.k * (0.85 + Math.min(0.5, (s.obj.mp_cost || 0) / 50)), true, null, { type: s.obj.hit_type });
-      if (A.power && !cuts.length) { c.breakables?.blast(at3(at), A.wide * s.k, A.power, undefined, s.obj.hit_type); if (name !== 'thrust') G.sandbox?.works?.blast(at3(at, 0.6), A.wide * s.k, A.power, undefined, s.obj.hit_type); }
+      if (A.dig) c.breach?.crater?.(at3(at), A.dig * s.k * (0.85 + Math.min(0.5, (s.obj.mp_cost || 0) / 50)), true, null, { type: destructionOf(s.obj).type });
+      if (A.power && !cuts.length) { c.breakables?.blast(at3(at), A.wide * s.k, A.power, undefined, destructionOf(s.obj).type); if (name !== 'thrust') G.sandbox?.works?.blast(at3(at, 0.6), A.wide * s.k, A.power, undefined, destructionOf(s.obj).type); }
       if (A.wall && !cuts.length) c.breach?.hit?.(at3(at, 1), new THREE.Vector3(s.dx, 0, s.dz), A.wall, undefined, s.obj);
       if (A.shake) this.shake(at, A.shake);
       if (name === 'rush') for (let i = 0; i < 5; i++) this.dust({ x: at.x - s.dx * i * 0.6, y, z: at.z - s.dz * i * 0.6 }, 1, 0.7);
@@ -396,7 +397,7 @@ export class GreatSpells {
   // a moment later (s), as long as the world goes on
   after(wait, fn) { if (wait > 0) this.soon.push({ at: this.time + wait, fn }); else fn(); }
   // a skill that is a blow and no spell: it strikes at once, at whoever is within its reach (m)
-  bladed(obj) { return this.on && obj?.hit_type !== 2 && BLADED.has(this.form(obj)); }
+  bladed(obj) { return this.on && destructionOf(obj).type !== 2 && BLADED.has(this.form(obj)); }
   reach(obj) { return !this.bladed(obj) ? 0 : { shot: 15, thrust: 5, sweep: 3.5, quake: 3.5, cut: this.far(obj) }[this.form(obj)] || 4.5; }
   far(obj) { return Math.min(16, (obj.scope === 2 ? 10 : 7) + (obj.mp_cost || 0) * 0.2); }
   // whether a skill has a look of its own now (foe: used by one of them)
@@ -467,7 +468,7 @@ export class GreatSpells {
   tossed(item, at, k = 1) {
     if (!this.on || !item) return;
     const y = this.floor(at.x, at.z); this.add('shatter', item, { x: at.x, y, z: at.z }, { k, up: Math.max(0.1, (at.y ?? y) - y) });
-    this.combat.breakables?.blast(at3({ x: at.x, y, z: at.z }), 0.8 * k, 1);
+    this.combat.breakables?.blast(at3({ x: at.x, y, z: at.z }), 0.8 * k, 1, undefined, destructionOf(item).type);
   }
   // stone thrust up all about a place
   quake(s, r) {
@@ -572,12 +573,12 @@ export const DEEDS = {
       me.blow(s, head, 0, me.foes(head, len + 1.5).map(o => o.e).filter(e => { const p = me.feet(e), b = beside(way, p.x, p.z); return b.along > -0.3 && b.off < 0.6 + B.reach * s.k * b.along / B.range + (e.hr || 0) * T; }));
       const d = Math.min(len, 2.6 + (len - 2.6) * ((s.t * 3) % 1));
       me.ground(s, { x: head.x + s.dx * d, y: s.y, z: head.z + s.dz * d }, B.reach * s.k * 0.8);
-      me.combat.breakables?.blast({ x: head.x + s.dx * d, y: s.y, z: head.z + s.dz * d }, 1.1, 2);
+      me.combat.breakables?.blast({ x: head.x + s.dx * d, y: s.y, z: head.z + s.dz * d }, 1.1, 2, undefined, destructionOf(s.obj).type);
       me.combat.breach?.scorch?.({ x: head.x + s.dx * d, z: head.z + s.dz * d }, 0.9 * s.k, s.obj);
       // (it washes over what it ends at, and wears it away)
       if ((s.licks = (s.licks || 0) + 1) % 3 === 0) {
         const end = { x: head.x + s.dx * (len + 0.5), y: head.y - 0.3 + 0.9 * R(), z: head.z + s.dz * (len + 0.5) };
-        me.combat.breach?.stain?.({ ...end, y: head.y - 0.2 }, 1.5 * s.k, groundKind(s.obj)); G.sandbox?.works?.strike(end, 0.62 * s.k, { x: s.dx, y: 0.1, z: s.dz });
+        me.combat.breach?.stain?.({ ...end, y: head.y - 0.2 }, 1.5 * s.k, groundKind(s.obj)); G.sandbox?.works?.strike(end, 0.62 * s.k, { x: s.dx, y: 0.1, z: s.dz }, undefined, destructionOf(s.obj).type);
       }
       G.scenery?.gust(at3(s), 3);
     },
@@ -603,9 +604,9 @@ export const DEEDS = {
       if (wide > 0.3 && s.t >= (s.rips ??= 0.15)) { s.rips += 0.07; me.combat.breach?.clods?.(s, H.reach * k * (0.35 + 0.5 * far), Math.round(4 * k), s.obj); }
       if (next(s, 0.35, 0.36)) {
         const c = me.combat;
-        c.breach?.of?.(s.obj); if ((s.bit || 0) % 2) c.breach?.digOn?.(at3(s), (0.7 + 2 * far) * k); else c.breach?.wrench?.(at3(s), H.reach * k * (0.25 + 0.5 * far), 1, { size: 0.7 * k, up: 5, inward: 2 });
+        c.breach?.of?.(s.obj); if ((s.bit || 0) % 2) c.breach?.digOn?.(at3(s), (0.7 + 2 * far) * k, undefined, destructionOf(s.obj).type); else c.breach?.wrench?.(at3(s), H.reach * k * (0.25 + 0.5 * far), 1, { size: 0.7 * k, up: 5, inward: 2 });
         if ((s.bit = (s.bit || 0) + 1) % 3 === 0) c.breach?.blast(at3(s, H.high), H.reach * 0.6 * k, 2, s.obj);
-        G.sandbox?.works?.strike?.({ x: s.x, y: mid.y, z: s.z }, (1.1 + 2.3 * far) * k, null);
+        G.sandbox?.works?.strike?.({ x: s.x, y: mid.y, z: s.z }, (1.1 + 2.3 * far) * k, null, undefined, destructionOf(s.obj).type);
         me.shake(s, 0.18 + 0.2 * far);
       }
       if (s.t < H.life - 0.05) return;
@@ -661,8 +662,8 @@ export const DEEDS = {
       me.blow(s, s, (W.reach + 0.4) * k);
       me.combat.breach?.hit?.(at3(s, 0.6), new THREE.Vector3(Math.cos(s.a), 0, Math.sin(s.a)), 2, undefined, s.obj);
       // (a furrow where it goes, of what it carries)
-      me.combat.breach?.digOn?.(at3(s), 0.95 * k, { fire: 'fire', ice: 'ice', thunder: 'thunder' }[s.whirl] || 'wind');
-      G.sandbox?.works?.blast(at3(s, 1.2 * k), 1.9 * k, 1.5 * k);
+      me.combat.breach?.digOn?.(at3(s), 0.95 * k, { fire: 'fire', ice: 'ice', thunder: 'thunder' }[s.whirl] || 'wind', destructionOf(s.obj).type);
+      G.sandbox?.works?.blast(at3(s, 1.2 * k), 1.9 * k, 1.5 * k, undefined, destructionOf(s.obj).type);
       G.scenery?.gust(at3(s), 4);
       if (!s.hum || s.t - s.hum > 1.6) { s.hum = s.t; me.sound('Wind2', 65, 80, s); }
     },
@@ -740,11 +741,11 @@ export const DEEDS = {
       s.shot = (s.shot || 0) + 1;
       const way = { x: head.x, z: head.z, dx: s.dx, dz: s.dz };
       me.blow(s, head, 0, me.foes(head, s.len + 1).map(o => o.e).filter(e => { const p = me.feet(e), b = beside(way, p.x, p.z); return b.along > 0 && b.off < B.reach * s.k + (e.hr || 0) * T; }));
-      for (let d = 1.4; d < s.len + 0.6; d += 1.2) me.combat.breakables?.blast({ x: head.x + s.dx * d, y: me.floor(head.x + s.dx * d, head.z + s.dz * d) + 0.5, z: head.z + s.dz * d }, 1.1, 5);
+      for (let d = 1.4; d < s.len + 0.6; d += 1.2) me.combat.breakables?.blast({ x: head.x + s.dx * d, y: me.floor(head.x + s.dx * d, head.z + s.dz * d) + 0.5, z: head.z + s.dz * d }, 1.1, 5, undefined, destructionOf(s.obj).type);
       for (let d = 1.8; d < s.len + 0.4; d += 1.9) me.combat.breach?.scorch?.({ x: head.x + s.dx * d, z: head.z + s.dz * d }, 0.85 * s.k, s.obj);
       me.combat.breach?.hit?.(at3(s), new THREE.Vector3(s.dx, 0, s.dz), 3, undefined, s.obj);
       // (through a wall and on: a hole of its own width)
-      G.sandbox?.works?.bore(Array.from({ length: 8 }, (_, i) => ({ x: s.x + s.dx * i * 0.4, y: s.y, z: s.z + s.dz * i * 0.4 })), 0.72 * s.k, { x: s.dx, y: 0, z: s.dz });
+      G.sandbox?.works?.bore(Array.from({ length: 8 }, (_, i) => ({ x: s.x + s.dx * i * 0.4, y: s.y, z: s.z + s.dz * i * 0.4 })), 0.72 * s.k, { x: s.dx, y: 0, z: s.dz }, false, destructionOf(s.obj).type);
       me.combat.breach?.stain?.(at3(s), 1.4 * s.k, groundKind(s.obj));
       G.scenery?.gust(at3(s), 4); me.shake(head, 0.35);
       me.sound('Magic3', 65, 110, s);
@@ -791,7 +792,7 @@ export const DEEDS = {
       s.y = me.floor(s.x, s.z);
       if (!next(s, 0.2, 0.18)) return;
       if (me.blow(s, s, W.reach * s.k).length) me.sound('Darkness3', 60, 130, s);
-      me.combat.breakables?.blast(at3(s), 1.3 * s.k, 2); me.ground(s, s, 1); me.combat.breach?.scorch?.(at3(s), 0.8 * s.k, s.obj);
+      me.combat.breakables?.blast(at3(s), 1.3 * s.k, 2, undefined, destructionOf(s.obj).type); me.ground(s, s, 1); me.combat.breach?.scorch?.(at3(s), 0.8 * s.k, s.obj);
     },
   },
   // a dark moon stands over them and draws their life up into itself, and to the caster

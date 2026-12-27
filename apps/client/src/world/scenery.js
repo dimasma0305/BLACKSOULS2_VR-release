@@ -197,7 +197,7 @@ export class Scenery {
       const l = land?.[side(x, y)];
       return l ? (l.water ? 'water' : { y: l.level * T, tone: [104, 98, 72] }) : null;
     };
-    const water = new Water({ ...mesh, waters: mesh.waters.map(c => ({ ...c, pixels: look(c.id) })) }, grid, { pixels, ground: mesh.border?.ground, beyond, renderer: this.renderer });
+    const water = new Water({ ...mesh, waters: mesh.waters.map(c => ({ ...c, pixels: look(c.id) })) }, grid, { pixels, ground: mesh.border?.ground, beyond, loops, renderer: this.renderer });
     if (!water.group) return;
     this.water = water;
     POND.at = (x, z) => water.at(x, z); POND.splash = (x, z, level, size, fast) => this.splash(x, z, level, size, fast);
@@ -280,7 +280,7 @@ export class Scenery {
     RICH.richTime.value = time;
     if (head) this.motes.uniforms.moteEye.value.copy(head);
     this.motes.uniforms.moteTime.value = time;
-    this.spray?.update(Math.min(dt, 0.05));
+    if (dt * flow > 0) this.spray?.update(dt * flow);
     this.water?.flow(dt * flow);
     if (this.meadow) {
       this.gusts = this.gusts.filter(g => (g.t += dt) < 0.9);

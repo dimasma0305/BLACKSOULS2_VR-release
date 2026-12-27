@@ -9,7 +9,7 @@ import { canPay, spellType, spend } from '../game/skill-library.js';
 import { between, sheetOf, slash, smooth } from '../world/cheat-forms.js';
 import { clamp01 } from '../world/great-forms.js';
 import { cheatPrice } from './cheat-cost.js';
-import { footprint } from './impact.js';
+import { footprint } from '../game/destruction-library.js';
 import { POWERS, bodyHigh, homes, inside, right, sizeOf } from './power-magic.js';
 import { R, V, at3, every, fly, grown, meet, toHand } from './cheat-tools.js';
 
@@ -89,9 +89,9 @@ export const LEGENDS = {
           if (!inside(p)) continue;
           const r = (1.2 + 0.5 * go + x * 0.03);
           if (i % 2 === j % 2) b?.trenchesSoon?.([[p, { way: Math.atan2(flat.z, flat.x) + w * 0.5 + R() * 0.7, half: 1.9 + R() * 0.6, r: 0.42 + 0.25 * go, bow: R(), run: 0.08, fling: 5, much: 0.7, split: true }]]);
-          m.breakables?.blast(p, r / k, 5); if (b?.chaos?.on) b.chaos.blast(p, r / k, 7); else if (me.solid(at3(p, 1)) === 'wall') b?.hit?.(at3(p, 1), flat, 5);
+          m.breakables?.blast(p, r / k, 5, undefined, spellType(s.c)); if (b?.chaos?.on) b.chaos.blast(p, r / k, 7, spellType(s.c)); else if (me.solid(at3(p, 1)) === 'wall') b?.hit?.(at3(p, 1), flat, 5);
           // (from low down, so that a house loses its foot and comes over)
-          me.works?.strike({ x: p.x, y: p.y + 0.7, z: p.z }, (r + 0.5) / k, { x: flat.x * 3, y: 1, z: flat.z * 3 }, undefined, 2);
+          me.works?.strike({ x: p.x, y: p.y + 0.7, z: p.z }, (r + 0.5) / k, { x: flat.x * 3, y: 1, z: flat.z * 3 }, undefined, spellType(s.c));
           if (b?.wet?.(p) && i % 2 === 0) b.douse(p, 2.6, 'earth', true); else b?.jolt?.(p, 7, 2 + go);
           G.scenery?.gust(p, 5);
         }
@@ -143,7 +143,7 @@ export const LEGENDS = {
       }
       const [q0, q1] = slash([flat.x, Math.max(-0.25, Math.min(0.4, d.y)), flat.z], w.roll * w.side, 1.9), sheet = sheetOf(V(h.x, h.y + 0.5, h.z), q0, q1, far, 0.34);
       if (sheet) me.sever(s, sheet, { share: 0, fast: 90, great: true, struck: hit });
-      for (let i = -2; i <= 2; i++) { const a = i * 0.36, x = flat.x * Math.cos(a) - flat.z * Math.sin(a), z = flat.z * Math.cos(a) + flat.x * Math.sin(a), p = low(me, h.x + x * far * 0.7, h.z + z * far * 0.7); if (inside(p)) { m.breakables?.blast(p, 1.7 / k, 5, undefined, 2); if (m.breach?.chaos?.on) m.breach.chaos.blast(p, 1.5 / k, 6); G.scenery?.gust(p, 6); } }
+      for (let i = -2; i <= 2; i++) { const a = i * 0.36, x = flat.x * Math.cos(a) - flat.z * Math.sin(a), z = flat.z * Math.cos(a) + flat.x * Math.sin(a), p = low(me, h.x + x * far * 0.7, h.z + z * far * 0.7); if (inside(p)) { m.breakables?.blast(p, 1.7 / k, 5, undefined, spellType(s.c)); if (m.breach?.chaos?.on) m.breach.chaos.blast(p, 1.5 / k, 6, spellType(s.c)); G.scenery?.gust(p, 6); } }
       me.great.sound('Sword5', 95, 45, s); me.great.sound('Earth9', 70, 80, s); me.great.shake(s, 0.45, 30); G.input.haptic?.('right', 0.8, 110);
     },
     release(me, s) { s.goes = true; s.swing = null; me.fade(s, 0.9); me.great.sound('Saint6', 60, 40, s); },
@@ -262,7 +262,7 @@ export const LEGENDS = {
     blows(me, s) {
       if (s.gone) return;
       const c = s.c, at = at3(s), y = me.floor(s.x, s.z), ground = V(s.x, y, s.z), up = s.y - y; if (s.e) me.hurt(s, s.e, +(c.share * 0.8).toFixed(3), at); me.fade(s, 0.1);
-      if (up < 3.4) me.havoc(s, ground, { dig: 1.7, stone: 3.6, trees: 4.4, kind: 'fire', fire: 2, cracks: 2 }); else { me.wreck(s, at, 3.4, 5, { stone: 3.8, kind: 'fire' }); me.works?.bore?.([at], 2.4 / strength(c), null, false, 2); me.blaze(s, at, 0.8); }
+      if (up < 3.4) me.havoc(s, ground, { dig: 1.7, stone: 3.6, trees: 4.4, kind: 'fire', fire: 2, cracks: 2 }); else { me.wreck(s, at, 3.4, 5, { stone: 3.8, kind: 'fire' }); me.works?.bore?.([at], 2.4 / strength(c), null, false, spellType(s.c)); me.blaze(s, at, 0.8); }
       me.hurtAll(s, ground, 3.6, c.share, { fling: 0.45, toss: 1.3 }); me.throwOut(at, 5, 10); me.kindle(s, ground, 3.2); me.flash([255, 190, 140], 24, 5);
       me.great.sound('Explosion1', 100, 80 + 20 * Math.random(), at); me.great.shake(at, 0.6, 40); G.input.haptic?.('right', 0.7, 90);
     },
@@ -356,8 +356,8 @@ export const LEGENDS = {
       // (it eats what it stands on, one patch at a time)
       if (s.list.length && every(s, 'eat', 0.12)) {
         const q = s.list[s.turn1++ % s.list.length], at = V(q.x, me.floor(q.x, q.z), q.z), up = q.y - at.y;
-        if (up < 1.6) { m.breakables?.blast(at, q.r * 0.8 / k, 1.6); if (s.turn1 % 3 === 0 && !b?.wet?.(at)) b?.digOn?.(at, 0.55, 'dark', 2); }
-        me.works?.strike({ x: q.x, y: q.y, z: q.z }, 0.42 / k, null, undefined, 2); b?.stain?.(at3(q), 1.3, 'dark'); if (b?.chaos?.on && q.n++ > 2) { q.n = 0; b.chaos.blast(at, 0.8 / k, 2); }
+        if (up < 1.6) { m.breakables?.blast(at, q.r * 0.8 / k, 1.6, undefined, spellType(s.c)); if (s.turn1 % 3 === 0 && !b?.wet?.(at)) b?.digOn?.(at, 0.55, 'dark', spellType(s.c)); }
+        me.works?.strike({ x: q.x, y: q.y, z: q.z }, 0.42 / k, null, undefined, spellType(s.c)); b?.stain?.(at3(q), 1.3, 'dark'); if (b?.chaos?.on && q.n++ > 2) { q.n = 0; b.chaos.blast(at, 0.8 / k, 2, spellType(s.c)); }
       }
     },
     light(me, s, p, r) {
@@ -395,7 +395,7 @@ export const LEGENDS = {
           const q = from.clone().addScaledVector(way, s.sample);
           if (me.works.has(Math.round(q.x / T - 0.5), Math.round(q.z / T - 0.5))) line.push(q);
         }
-        if (line.length) me.works.bore(line, s.bore, { x: way.x * 14, y: 2.5, z: way.z * 14 }, false, 2);
+        if (line.length) me.works.bore(line, s.bore, { x: way.x * 14, y: 2.5, z: way.z * 14 }, false, spellType(s.c));
       }
       while (s.targets.length && s.targets[0][0] <= s.travel) {
         const [, e] = s.targets.shift();
@@ -415,7 +415,7 @@ export const LEGENDS = {
       Object.assign(s, { travel: 0, sample: 0.8, bore: wide * 1.5 / k, touched: new Set(), targets: hit.sort((a, b) => a[0] - b[0]) });
       for (let x = 2.2, i = 0; x < len + 1.5; x += 2.6, i++) me.after(Math.min(x, len) / c.speed, () => {
         const q = from.clone().addScaledVector(d, Math.min(x, len)), g = low(me, q.x, q.z), up = q.y - g.y; if (!inside(q)) return;
-        if (up < 2.8) { if (b?.chaos?.on) b.chaos.blast(g, (wide + 0.5) / k, 7); else if (me.solid(q) === 'wall') b?.hit?.(q, flat, 5); }
+        if (up < 2.8) { if (b?.chaos?.on) b.chaos.blast(g, (wide + 0.5) / k, 7, spellType(s.c)); else if (me.solid(q) === 'wall') b?.hit?.(q, flat, 5); }
         if (up < 2.2 && !b?.wet?.(g)) b?.trenchesSoon?.([[g, { way: Math.atan2(flat.z, flat.x), half: 1.7, r: 0.32 + 0.3 * go, depth: Math.max(0.2, 0.9 * go - up * 0.3), run: 0, fling: 7, much: 0.6 }]]); else b?.wake?.(q, 1.4);
         if (up < 3) { G.scenery?.gust(g, 6); if (i % 2) b?.stain?.(g, 1.2, 'thunder'); if (b?.wet?.(g) && i % 2) b.douse(g, 1.6, 'thunder', true); }
       });
@@ -466,8 +466,8 @@ export const LEGENDS = {
         s.fist = { t: s.t, high: c.fist * Math.sqrt(size(c)), a: Math.atan2(h.x - at.x, h.z - at.z) };
         me.after(0.08, () => {
           if (s.gone) return; const r = 2.4;
-          me.hurtAll(s, at, r, c.share, { fling: 0.1, toss: 2.6 }); m.breakables?.blast(at, r / k, 6); if (m.breach?.chaos?.on) m.breach.chaos.blast(at, 2.2 / k, 7);
-          me.works?.bore?.([0.5, 1.7, 2.9, 4.1, 5.3, 6.5].filter(y => y < s.fist.high * 1.15).map(y => at3(at, y)), 1.7 / k, { x: 0, y: 12, z: 0 }, false, 2); me.pit(at, 1.7 / k, 'earth'); m.breach?.clods?.(at, 2.4, 12, null); me.crack(at, 1.8, 5);
+          me.hurtAll(s, at, r, c.share, { fling: 0.1, toss: 2.6 }); m.breakables?.blast(at, r / k, 6, undefined, spellType(s.c)); if (m.breach?.chaos?.on) m.breach.chaos.blast(at, 2.2 / k, 7, spellType(s.c));
+          me.works?.bore?.([0.5, 1.7, 2.9, 4.1, 5.3, 6.5].filter(y => y < s.fist.high * 1.15).map(y => at3(at, y)), 1.7 / k, { x: 0, y: 12, z: 0 }, false, spellType(s.c)); me.pit(at, 1.7 / k, 'earth', { type: spellType(s.c) }); m.breach?.clods?.(at, 2.4, 12, null); me.crack(at, 1.8, 5);
           me.great.dust(at, 6, 2); me.great.sound('Blow8', 100, 50, at); me.great.shake(at, 0.8, 40); me.shock(s, at, 6, 0.6, 1.6);
         }); return;
       }
@@ -478,8 +478,8 @@ export const LEGENDS = {
         me.after(o.t, () => {
           if (s.gone) return;
           for (const { e } of me.great.foes(p, 1.1 + (last ? 0.6 : 0))) if (!hit.has(e) && hurtable(e)) { hit.add(e); me.hurt(s, e, +(c.share * 0.6).toFixed(3), h); me.great.toss(e, 1.3); me.great.fling(e, h, 1, 0.15); }
-          m.breakables?.blast(p, 0.9 / k, 4); me.works?.strike({ x: p.x, y: p.y + 0.8, z: p.z }, 0.8 / k, { x: l.x * 2, y: 4, z: l.z * 2 }, undefined, 2); if (m.breach?.chaos?.on && i % 2 === 0) m.breach.chaos.blast(p, 0.9 / k, 5);
-          if (i % 2 === 0) me.pit(p, 0.55 / k, 'earth', { quiet: true }); m.breach?.clods?.(p, 0.9, 3, null); if (m.breach?.wet?.(p)) m.breach.douse(p, 0.9, 'earth', true); if (i % 3 === 0) { me.great.sound('Earth3', 85, 90, p); me.great.shake(p, 0.25, 18); }
+          m.breakables?.blast(p, 0.9 / k, 4, undefined, spellType(s.c)); me.works?.strike({ x: p.x, y: p.y + 0.8, z: p.z }, 0.8 / k, { x: l.x * 2, y: 4, z: l.z * 2 }, undefined, spellType(s.c)); if (m.breach?.chaos?.on && i % 2 === 0) m.breach.chaos.blast(p, 0.9 / k, 5, spellType(s.c));
+          if (i % 2 === 0) me.pit(p, 0.55 / k, 'earth', { quiet: true, type: spellType(s.c) }); m.breach?.clods?.(p, 0.9, 3, null); if (m.breach?.wet?.(p)) m.breach.douse(p, 0.9, 'earth', true); if (i % 3 === 0) { me.great.sound('Earth3', 85, 90, p); me.great.shake(p, 0.25, 18); }
         });
       }
     },
@@ -509,9 +509,9 @@ export const LEGENDS = {
         const n = Math.floor(q.go / s.stride - 0.5); if (q.n === null) q.n = n; else if (n > q.n) { q.n = n; LEGENDS.march.foot(me, s, q, n % 2 ? 1 : -1); }
       }
       // (what its body meets on the way, higher up)
-      if (every(s, 'wade', 0.16)) { const q = s.list[(s.w = (s.w || 0) + 1) % s.list.length]; if (!q.gone && inside(q) && s.t > q.t + 0.9) { me.works?.strike({ x: q.x, y: q.y + q.h * (0.3 + 0.35 * Math.random()), z: q.z }, q.h * 0.15 / k, { x: s.wayX * 5, y: 1, z: s.wayZ * 5 }, undefined, 2); if (m.breach?.chaos?.on) m.breach.chaos.blast(low(me, q.x, q.z), q.h * 0.1 / k, 6); } }
+      if (every(s, 'wade', 0.16)) { const q = s.list[(s.w = (s.w || 0) + 1) % s.list.length]; if (!q.gone && inside(q) && s.t > q.t + 0.9) { me.works?.strike({ x: q.x, y: q.y + q.h * (0.3 + 0.35 * Math.random()), z: q.z }, q.h * 0.15 / k, { x: s.wayX * 5, y: 1, z: s.wayZ * 5 }, undefined, spellType(s.c)); if (m.breach?.chaos?.on) m.breach.chaos.blast(low(me, q.x, q.z), q.h * 0.1 / k, 6, spellType(s.c)); } }
       // (one hole at a time, or the whole row would stop the game for a moment)
-      if (s.due.length && every(s, 'break', 0.05)) { const p = s.due.shift(); me.works.bore([p], s.tall * 0.19 / k, { x: s.wayX * 7, y: 2, z: s.wayZ * 7 }, false, 2); if (every(s, 'crash', 0.5)) me.great.sound('Crash', 90, 60, p); }
+      if (s.due.length && every(s, 'break', 0.05)) { const p = s.due.shift(); me.works.bore([p], s.tall * 0.19 / k, { x: s.wayX * 7, y: 2, z: s.wayZ * 7 }, false, spellType(s.c)); if (every(s, 'crash', 0.5)) me.great.sound('Crash', 90, 60, p); }
       if (every(s, 'call', 3.1)) me.great.sound('Monster3', 80, 40 + 20 * Math.random(), s.list.find(q => !q.gone) || s);
       if (!left) me.fade(s, 1.6);
     },
@@ -519,11 +519,11 @@ export const LEGENDS = {
       const c = s.c, m = me.combat, b = m.breach, k = strength(c), h = q.h, u = right(V(s.wayX, 0, s.wayZ)), p = low(me, q.x + s.wayX * h * 0.22 + u.x * side * h * 0.075, q.z + s.wayZ * h * 0.22 + u.z * side * h * 0.075), pc = me.head(), r = h * 0.15;
       if (!inside(p)) return;
       for (const { e } of me.great.foes(p, r + 0.5)) if (hurtable(e) && s.t >= (s.hot.get(e) || 0)) { s.hot.set(e, s.t + 0.6); me.hurt(s, e, c.share, p); me.great.fling(e, p, 1, 0.35); me.great.toss(e, 0.7); }
-      m.breakables?.blast(p, r * 1.15 / k, 6); if (b?.chaos?.on) b.chaos.blast(p, r / k, 7); me.works?.strike({ x: p.x, y: p.y + 1, z: p.z }, r * 1.1 / k, { x: s.wayX * 4, y: 1, z: s.wayZ * 4 }, undefined, 2);
+      m.breakables?.blast(p, r * 1.15 / k, 6, undefined, spellType(s.c)); if (b?.chaos?.on) b.chaos.blast(p, r / k, 7, spellType(s.c)); me.works?.strike({ x: p.x, y: p.y + 1, z: p.z }, r * 1.1 / k, { x: s.wayX * 4, y: 1, z: s.wayZ * 4 }, undefined, spellType(s.c));
       // (a house in the way: it goes straight through, legs and all)
       if (me.works?.bore && s.due.length < 64) for (const y of [0.1, 0.3, 0.52, 0.74]) for (const on of [0.04, 0.17, 0.3, 0.43]) { const x = q.x + s.wayX * h * on, z = q.z + s.wayZ * h * on; if (me.works.has(Math.round(x / T - 0.5), Math.round(z / T - 0.5))) s.due.push(V(x, q.y + h * y, z)); }
       // (never the ground one stands on)
-      if (Math.hypot(p.x - pc.x, p.z - pc.z) > r + 1.8) { if (b?.wet?.(p)) b.douse(p, r, 'earth', true); else me.pit(p, r * 0.62 / k, 'earth'); }
+      if (Math.hypot(p.x - pc.x, p.z - pc.z) > r + 1.8) { if (b?.wet?.(p)) b.douse(p, r, 'earth', true); else me.pit(p, r * 0.62 / k, 'earth', { type: spellType(s.c) }); }
       b?.clods?.(p, r, 4, null); b?.jolt?.(p, 6, 2); G.scenery?.gust(p, r * 4); me.great.dust(p, 3, r * 0.9); me.great.sound('Earth9', 95, 50 + 15 * Math.random(), p); me.great.shake(p, 0.55 * Math.min(1, h / 9), 45);
     },
     release(me, s) { s.goes = true; },

@@ -1,25 +1,24 @@
-BLACK SOULS II VR 0.2.57
+BLACK SOULS II VR 0.2.58
 
-- Living enemies use their original 2D artwork again. In solo Chaos, a
-  killing blow scatters textured 3D pieces and blood. Lethal Cleave cuts
-  follow your strokes. Grit and automatic revival still take priority.
-- Chaos is always on in the sandbox and on supported solo maps. Slice
-  buildings, break barriers and reshape terrain. Quest events still
-  decide when you can pass through a story gate.
-- Press B to open the book of 49 spells. Check the MP cost before casting.
-  Your stats affect spell damage and destruction. Large impacts, craters
-  and debris now follow the spell animation more closely.
-- Spend banked Bonus Actions to stop time with Time Fracture. Press Y on
-  desktop, or hold the left grip and click the right stick in VR.
-- The opening character starts with 450 HP and 90 MP. Older saves keep
-  their HP and MP percentages when the opening stats are adjusted.
-  Open Mod tools > Settings > Player stats to adjust your build.
-  In the sandbox you can also change your level.
-- Improved rewind playback and painted 3D characters and companions.
+- Closed lakes now drop as water flows into connected craters. Repeated
+  blasts share the lake's original water supply. Repairing the ground
+  or rewinding restores the corresponding water level. Open water can
+  still supply water from beyond the map.
+- Jump onto buildings and other solid surfaces. Unsupported ground and
+  debris collapse, and hits on living enemies show damage-scaled blood.
+- Destruction uses worker physics, GPU debris and local terrain updates.
+  Rewind restores water, enemies and damaged objects together.
+- Play on PC now includes an Electrobun window using WebView2. Select
+  Electrobun in Advanced options if your launcher remembers a browser.
+  Supported PCs can use WebGPU. WebGL 2 is available as a fallback.
+  Play in VR continues to use an external WebXR browser.
 
-Solo Chaos, book spells and Time Fracture are unavailable in co-op and
-on scripted stage sets.
+Windows: download the setup EXE or the portable ZIP. Close the game and
+launcher before updating. Install over your existing mod to keep your
+saves and settings. Keep the launcher open during play.
 
-Download the setup EXE for Windows or the portable ZIP. You need your own
-copy of BLACK SOULS II. Install over your existing mod installation to
-keep saves and settings. Keep the launcher open while playing.
+Linux x64 preview: extract the tar.gz archive and follow its README.
+The bundled Chromium window needs Wine with .NET Framework support for
+the data service. Steam Deck gameplay and controllers remain unverified.
+
+All versions require your own copy of BLACK SOULS II.

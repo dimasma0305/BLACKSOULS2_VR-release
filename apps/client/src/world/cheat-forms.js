@@ -4,11 +4,7 @@
 // No drawing and no game state in here. Places are world metres.
 import { clamp01 } from './great-forms.js';
 
-// Shock radius in metres, lifetime in seconds and height in metres.
-// The expanding dust wall and the arrival of each hit use inverse curves.
-const EASE = 2.4;
-export const blastProgress = fraction => 1 - (1 - clamp01(fraction)) ** EASE;
-export const blastArrival = (distance, radius, life) => life * (1 - Math.max(0, 1 - distance / radius) ** (1 / EASE));
+export { blastProgress, blastArrival } from '../game/destruction-library.js';
 
 // Keep the original imports available to map tools and existing tests.
 export { BOSS, CHEATS, blowOf, cheatOf, cheatSkill } from '../game/skill-library.js';

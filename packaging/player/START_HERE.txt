@@ -34,7 +34,10 @@ The minimap is above your left controller. Open Menu > Map for the full area.
 The map shows your position, facing direction and named exits. B returns.
 
 NEED HELP?
-You need Windows 10/11, an up-to-date Chrome or Edge, and your original game.
+You need Windows 10/11 and your original game. If Advanced options offers
+Electrobun, choose it for a built-in PC window using the WebView2 Runtime.
+Select Chrome or Edge if the built-in window fails to open. For a headset,
+choose Play in VR and use an up-to-date Chrome or Edge.
 If VR NOT SUPPORTED appears, start Quest Link or SteamVR, close the game window,
 then click Launch again. For missing tiles or emotes, the optional RPG Maker
 VX Ace RTP may help. README_en.txt contains the full setup guide.

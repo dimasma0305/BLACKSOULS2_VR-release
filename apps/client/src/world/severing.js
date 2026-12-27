@@ -9,11 +9,18 @@ export const cornerOf = s => [s.i * STONE, s.floor + s.k * STONE, s.j * STONE];
 
 // a flat outline cut off along a plane: what is behind it. seam: gets the two points where it was cut
 export function clip(line, [nx, ny, nz, d], seam = null) {
+  let inside = 0;
+  for (let i=0; i<line.length; i++) {
+    const p = line[i];
+    if (p[0]*nx + p[1]*ny + p[2]*nz - d <= 0) inside++;
+  }
+  if (inside === line.length && inside >= 3) return line;
+  if (!inside) return [];
   const out = [], far = line.map(p => p[0] * nx + p[1] * ny + p[2] * nz - d);
   for (let i = 0; i < line.length; i++) {
     const j = (i + 1) % line.length, a = far[i], b = far[j];
     if (a <= 0) out.push(line[i]);
-    if (a <= 0 !== b <= 0) { const k = a / (a - b), p = [0, 1, 2].map(n => line[i][n] + (line[j][n] - line[i][n]) * k); out.push(p); seam?.push(p); }
+    if (a <= 0 !== b <= 0) { const k = a / (a - b), v = line[i], w = line[j], p = [v[0]+(w[0]-v[0])*k, v[1]+(w[1]-v[1])*k, v[2]+(w[2]-v[2])*k]; out.push(p); seam?.push(p); }
   }
   return out.length > 2 ? out : [];
 }
@@ -43,7 +50,25 @@ const CUBE = [[[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], [[1, 0, 0], [1, 1, 0
 const known = new WeakMap();
 export function shapeOf(s, planes) {
   let had = known.get(planes);
-  if (!had) known.set(planes, had = boxCut(cornerOf(s), [STONE, STONE, STONE], planes));
+  if (!had) {
+    const c = cornerOf(s), size = [STONE, STONE, STONE];
+    // A level or upright slice leaves an exact cuboid. Mesh clipping
+    // still uses the original plane, including for subsequent cuts.
+    if (planes.length === 1) {
+      const p = planes[0];
+      for (let a=0; a<3; a++) {
+        if (!p[a] || p[(a+1)%3] || p[(a+2)%3]) continue;
+        const depth = p[3]/p[a] - c[a];
+        if (depth > 0 && depth < STONE) {
+          if (p[a] > 0) size[a] = depth;
+          else { c[a] += depth; size[a] -= depth; }
+          had = { bulk:size[a]*STONE*STONE, mid:c.map((v,i)=>v+size[i]/2),
+            points:CUBE.flatMap(face => face.map(pt => pt.map((v,i)=>c[i]+v*size[i]))) };
+        }
+      }
+    }
+    known.set(planes, had ||= boxCut(c, size, planes));
+  }
   return had;
 }
 function boxCut(c, size, planes) {
@@ -64,7 +89,7 @@ function boxCut(c, size, planes) {
 export const bulkOf = s => (s.parts ? s.parts.reduce((n, p) => n + shapeOf(s, p).bulk, 0) : BULK);
 // the middle of what there is of it
 export function midOf(s) {
-  if (!s.parts) { const c = cornerOf(s); return [...c.map(v => v + STONE / 2), BULK]; }
+  if (!s.parts) return [(s.i+.5)*STONE, s.floor+(s.k+.5)*STONE, (s.j+.5)*STONE, BULK];
   const out = [0, 0, 0, 0];
   for (const p of s.parts) { const { bulk, mid } = shapeOf(s, p); out[3] += bulk; for (let a = 0; a < 3; a++) out[a] += mid[a] * bulk; }
   return out[3] > 1e-9 ? [out[0] / out[3], out[1] / out[3], out[2] / out[3], out[3]] : [...cornerOf(s).map(v => v + STONE / 2), 0];
@@ -96,6 +121,18 @@ export function halved(s, plane) {
 // whether two parts of stones side by side hold together: a = 0..5, the side of s that o is on
 function hold(s, sp, op, a) {
   const [dx, dy, dz] = SIDES[a], c = cornerOf(s), u = [c[0] + (dx > 0 ? STONE : 0), c[1] + (dy > 0 ? STONE : 0), c[2] + (dz > 0 ? STONE : 0)], e = STONE;
+  // Horizontal cuts only shorten the common vertical edge. Avoid clipping
+  // a polygon for every neighbour on the same course.
+  if (sp.length <= 1 && op.length <= 1 && (!sp.length || (sp[0][1] && !sp[0][0] && !sp[0][2])) &&
+      (!op.length || (op[0][1] && !op[0][0] && !op[0][2]))) {
+    let low=u[1], high=low+e;
+    for (const plane of [sp[0],op[0]]) if (plane) {
+      if (dy && u[1]*plane[1] > plane[3]) return false;
+      if (plane[1]>0) high=Math.min(high,plane[3]/plane[1]);
+      else low=Math.max(low,plane[3]/plane[1]);
+    }
+    return !!dy || (high-low)*e > TOUCH;
+  }
   let line = dx ? [[u[0], u[1], u[2]], [u[0], u[1] + e, u[2]], [u[0], u[1] + e, u[2] + e], [u[0], u[1], u[2] + e]] : dy ? [[u[0], u[1], u[2]], [u[0] + e, u[1], u[2]], [u[0] + e, u[1], u[2] + e], [u[0], u[1], u[2] + e]]
     : [[u[0], u[1], u[2]], [u[0] + e, u[1], u[2]], [u[0] + e, u[1] + e, u[2]], [u[0], u[1] + e, u[2]]];
   for (const p of sp) { line = clip(line, p); if (!line.length) return false; }

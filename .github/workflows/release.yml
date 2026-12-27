@@ -18,7 +18,7 @@ jobs:
       contents: read
 
   publish:
-    name: Publish tested Windows setup and portable ZIP
+    name: Publish Windows setup, portable ZIP and Linux preview
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -39,11 +39,11 @@ jobs:
         with:
           name: mod-package-windows-latest
           path: windows-artifacts
-      - name: Promote tested Windows installer
+      - name: Promote tested Windows installer and matching portable ZIP
         run: |
-          cp windows-artifacts/*.exe windows-artifacts/*.exe.sha256 dist/
+          cp windows-artifacts/*.{exe,exe.sha256,zip,zip.sha256} dist/
           cd dist
-          sha256sum --check *.exe.sha256
+          sha256sum --check *.sha256
       - name: Validate tag and tested release
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -64,6 +64,6 @@ jobs:
           if [[ "$RELEASE_TAG" == *-* ]]; then
             release_flags=(--prerelease --latest=false)
           fi
-          gh release create "$RELEASE_TAG" dist/*.exe dist/*.zip dist/*.sha256 dist/*.whl "${release_flags[@]}" \
+          gh release create "$RELEASE_TAG" dist/*.exe dist/*.zip dist/*.tar.gz dist/*.sha256 dist/*.whl "${release_flags[@]}" \
             --verify-tag --title "BLACK SOULS II VR $RELEASE_TAG" \
             --notes-file RELEASE_NOTES.txt

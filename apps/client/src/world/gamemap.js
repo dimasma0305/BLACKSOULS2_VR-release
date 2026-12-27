@@ -51,6 +51,7 @@ export class PlayerChar extends GameCharacter {
   increaseSteps() { G.state.party.steps++; }
   checkEventTriggerTouchFront() {}
   forceMoveRoute(route, sceneMoveSpeed = null) {
+    if (G.player?.footing?.home) G.player.teleportTo(...G.player.footing.home);
     if (G.swim?.swimming) G.swim.back();          // (a scene moves the player: from the shore, as it was made for)
     const fall = fallRouteOf(route, this.through);
     if (fall?.dir === 1 && !this.chuteHere()) G.player?.startScriptedFall();
@@ -253,7 +254,7 @@ export class GameMap {
     return (this.grid.anyPassable(x, y) || !!G.arena?.opens?.(x, y) || !!G.breach?.cell(x, y) || !!G.cleared?.cell(x, y)) && !G.arena?.shuts?.(x, y);
   }
   // used by the free-moving player collision: can the player cross from (x,y) in direction d?
-  playerEdgePassable(x, y, d) {
+  playerEdgePassable(x, y, d, stoneCollision = false) {
     const dx = d === 4 ? -1 : d === 6 ? 1 : 0, dy = d === 8 ? -1 : d === 2 ? 1 : 0;
     x = this.wrapX(x); y = this.wrapY(y);
     const x2 = this.wrapX(x + dx), y2 = this.wrapY(y + dy);
@@ -262,7 +263,7 @@ export class GameMap {
     // (a stage set on either side - stageset.js: its own edges on its side; the map's side, a cell one can stand on)
     const sa = G.terrain?.setAt(x, y), sb = G.terrain?.setAt(x2, y2);
     if (sa || sb) return (sa ? sa.passable(x, y, d) : G.terrain.standable(x, y)) && (sb ? sb.passable(x2, y2, 10 - d) : G.terrain.standable(x2, y2));
-    if (G.sandbox?.works?.shut(x, y) || G.sandbox?.works?.shut(x2, y2)) return false;       // (a building of loose stones - stoneworks.js)
+    if (!stoneCollision && (G.sandbox?.works?.shut(x, y) || G.sandbox?.works?.shut(x2, y2))) return false;       // (a building of loose stones - stoneworks.js)
     const hole = G.arena?.blocksCell?.(x2, y2) || G.arena?.shuts?.(x2, y2) ? null : G.breach?.edge(x, y, x2, y2) ?? null;   // (a hole broken through a wall - breach.js)
     if (hole !== null) return hole;
     if (this.blockedCells?.has(x2 + y2 * g.w)) return false;

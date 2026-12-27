@@ -8,9 +8,11 @@ This guide describes the current client. Source paths below are relative to `app
 
 Living enemies show the original 2D artwork and face the viewer. The field sprite option uses the original walking sheet for roaming enemies. Solid artwork still controls the painted 3D models for map characters, companions, remote players and scenery.
 
-On supported solo maps and in the sandbox, a confirmed kill turns the drawing into textured 3D pieces. A lethal Cleave separates the pieces along the strokes. Other kills scatter smaller fragments. Blood follows the cut or sprays out from the body, lands and disappears within three seconds. Pausing freezes the effect. Rewinding clears the spray.
+On supported solo maps and in the sandbox, direct hits that remove HP from a surviving enemy produce a brief blood spray. A hit that takes 1%, 10% or 50% of maximum HP produces 5, 8 or 15 drops respectively. Larger hits also produce bigger drops that travel farther. Misses, zero damage, MP loss alone and healing produce none. Hits held by Time Fracture show the effect when damage lands.
 
-Grit, automatic revival and nonlethal hits leave the enemy intact. Enemies without visible art and encounters with destruction disabled retain their existing death behavior. The effect adds no MP cost and leaves targeting, hit radii, HP, enemy scaling, quest triggers and rewards unchanged.
+A confirmed kill replaces the hit spray with one death effect and turns the drawing into textured 3D pieces. A lethal Cleave separates the pieces along the strokes. Other kills scatter smaller fragments. Blood follows the stroke or sprays away from the hit. Larger beads fall sooner, fine droplets spread farther and stains flatten and darken on contact with the ground. They disappear within three seconds. Enemy pieces slide and bounce less than rock. Pausing freezes the effect. Rewinding clears the spray.
+
+Grit can leave the enemy bleeding and intact. Automatic revival skips both bursts. Enemies without visible art and encounters with destruction disabled retain their existing death behavior. The effect adds no MP cost and leaves targeting, hit radii, HP, enemy scaling, quest triggers and rewards unchanged.
 
 ## The play loop
 
@@ -68,6 +70,18 @@ Save the game to keep changes for that character in that VR save. Co-op suspends
 
 Start in `combat/combat.js`, `combat/menu-weapon-skills.js` and `game/state.js`. Check `entities/player.js` for movement, dodge and interaction.
 
+## Jumping, water and falling masonry
+
+In solo play, press **C** or flick the **right stick up**. Jump again near the peak to clear a higher wall. The first jump starts at 6 m/s and the second at 7.2 m/s. At normal gravity that gives about 1.8 m on the first jump and 4.4 m total with good timing. The sandbox allows a third jump and holding jump slows the descent. Jumping costs no MP.
+
+Land on reachable building tops, solid low props and crates. Sandbox stonework also supports stepping over one 0.5 m course, walking under arches and landing on large settled piles. Destroying the support makes you fall. Decorative foliage and small flying fragments provide no footing.
+
+In the overworld, return to a landing reachable by walking from the takeoff side. Story actions pause on top of obstacles. Saves and forced routes use the approach tile. Scripted stages and co-op retain their movement rules.
+
+With swimming enabled, shallow water and flooded craters slow movement by depth, down to 62% at 0.9 m. Currents can carry you up to 2.4 m/s through normal collision. Ice above 0.12 in the water simulation supports your feet and stops drift until it cracks. Existing swimming restrictions and shore checks apply.
+
+With hit knockback enabled, heavy masonry approaching the head faster than 2.5 m/s can shove you once per 0.55 seconds, up to 0.9 m on desktop or 0.35 m in VR. This adds no HP damage.
+
 ## Bonus Actions and Time Fracture
 
 An eligible completed action in a fight rolls each applicable extra-action source once. These are feature code `61` on the acting character's loadout. Individual bullets, damage ticks and debris do not get separate rolls. Bonus actions cannot earn another bonus. Losing all sources, changing owners, leaving the fight or transferring can clear the bank.
@@ -102,6 +116,30 @@ All normal skills, weapon arts and cheat spells use the same skill library. A sk
 
 Native entries retain their database IDs, damage formulas, repeats and effects. Book spells have separate IDs. Basic swings and the dedicated Dodge command keep their existing stamina rules. Sandbox Free Magic only waives costs for the sandbox party. It never grants enemies free casts.
 
+### Shared destruction rules
+
+Use [the destruction library](../apps/client/src/game/destruction-library.js) alongside [the skill library](../apps/client/src/game/skill-library.js). The skill library owns eligibility, price, recovery and combat formulas. The destruction library chooses the impact type, footprint, wave front, surface response and debris detail. The map still decides where an opening is safe. Damage, revival, rewards and quest events stay with their original systems.
+
+- Native skills resolve from the current database entry. Types 1 and 2 use physical and magical scaling respectively. Type 0 favors the higher offensive stat. Damage types 1, 2, 5 and 6 can trigger an ordinary destructive burst. Healing and support actions keep their authored effects.
+- Each of the 49 book entries receives an immutable profile. Its menu entry, damage ticks and delayed hits share the same type. A blade favors ATK. Other spells favor MAT. Time, Growth, Return and Illusion have zero damage share. They retain their special behavior without gaining a generic blast.
+- The aim, cut plane, impact time, MP cost and damage do not change with graphics load. Cleave splits geometry along the drawn planes. Ordinary repeated shatters can reuse a prepared fracture.
+- A weakened building row gives way below 30% remaining support. For each equivalent row of surviving stones above the first three, the threshold rises by one percentage point, up to 38%. Clean cuts use the existing support connections. Heavy sections tip more slowly and can crush loose logs when landing.
+- A hit removing at least 12% of an enemy's maximum HP can leave a trail as the target moves. Up to eight trails last 0.75 seconds plus the square root of the lost HP fraction in seconds. A nonlethal slash can leave a brief mark on the drawing. Drops can merge on the floor or stick to a wall until it breaks. Trails, stains and spray share 192 slots. They add no damage or cost.
+
+| Distance at launch | Small, dry fragments below 0.17 m |
+| --- | --- |
+| Through 8 m | Full simulation |
+| Over 8 m through 25 m | Floor and wall contacts, simplified collisions and up to 8 rewind samples per second |
+| Beyond 25 m | GPU flight, bounce and settling against a sampled floor, with a four-second visual lifetime |
+
+During sustained load, chips under 0.09 m in the middle band can use the distant path. Once a pool reaches 240 moving and newly launched pieces (96 under sustained load), new expendable chips can take that path beyond 4 m or below 0.095 m in size. A visual chip cannot be picked up or cut. Pieces already flying, recut pieces, interactive fragments and pieces at least 0.17 m across keep their simulation. A missing floor keeps physics active. Over water only chips below 0.10 m inside the active wave grid can take the visual path.
+
+Ice slides farther than stone. Damp earth settles quickly, metal rebounds and sheds sparks, and wood splinters. Dust and fine blood mist can use the same graphics path. Under load, part of a large spray uses a separate pool of up to 96 visual droplets. The 192 gameplay spray, trail and stain slots remain available. Ordinary moving pieces record up to 16 rewind samples per second. Time reverses visual chips using their original trajectories and clears temporary blood effects.
+
+A large dry blast publishes its walkable crater on impact. Final terrain detail, loose ground meshes and masonry can finish over later updates. Loose ground plates launched beyond 8 m use box colliders. Collections share a limit of six new distant bodies per update, reduced to two under sustained load. The other plates move against the floor and walls while waiting, so they may miss a collision with another flying piece. Nearby plates still use their full shape. This limit does not reduce damage, cut range or crater size.
+
+For pools with at least 256 debris slots, the game spreads routine rewind recording over up to four updates. Stopping time and beginning a rewind still take a full snapshot.
+
 ## Cheat magic and MP
 
 **B** opens the solo spell book. Select a spell to see its normal recovery in seconds. For damaging spells, the footer shows the favored offensive stat and the defense it faces. Spells with an expanding blast also show the maximum wave radius at your current stats. This is the outer reach against props. A small shot, partial charge, early pulse or protected terrain can produce a smaller result.
@@ -122,7 +160,7 @@ The table lists base prices for all 49 book spells. The book quotes the cost for
 | `gaze` | 10 | 6 | Repeated pressure on an expanding area |
 | `rampart` | 12 | — | Temporary cover |
 | `cleave` | 22 | — | Up to three drawn cuts |
-| `time` | 25 | 6 | Stop time and rewind destruction |
+| `time` | 25 | 6 | Stop time and rewind motion, water and destruction |
 | `constellation` | 30 | — | A drawn barrage |
 | `explosion` | 32 | — | A blast at full charge |
 | `spear` | 34 | — | A thrown spear and lightning strike |
@@ -215,13 +253,17 @@ The extra MP for a stopped or slipped blow follows the actor's MP cost rate. It 
 
 Tap to stop time. Hold the cast button for 0.3 seconds to start winding back. It begins near normal speed and accelerates as you hold. Release to inspect the frozen scene. Tap again or cast a different spell to resume. Time costs 25 MP plus 6 MP per second before modifiers. Upkeep continues during the stop, including after you release the button.
 
-Loose masonry, ground chunks, airborne props and chips still in the scene retrace recent motion. Resume partway through a fall and the surviving pieces keep their recorded momentum. Rewinding past a break restores the original structure where safe. Large ground repairs can take several frames. Motion history is limited to 128 samples per piece. Older breaks can still be repaired, but discarded fragments and every stage of a re-cut are not recreated. HP, items, rewards and story progress stay unchanged.
+Living enemies in combat and roaming enemies retrace their positions and height. Bosses, stationary enemies and targets controlled by a scripted move or another effect resist repositioning. The spell leaves HP, status effects and completed kills alone. A projectile still in flight can retrace its arc. Rewinding past its launch removes it without triggering an impact or refunding its cost.
+
+Lake waves, currents, foam, ice, splash crowns and water drops run back. The simulation keeps up to 64 recent water samples, roughly eight seconds during sustained activity. Before that history, the surface settles. Older lakebed damage still follows terrain repair. On maps with animated water tiles, the tile animation runs back too.
+
+Loose masonry, ground chunks, falling trees, airborne props and chips still in the scene retrace recent motion. Resume partway through a fall and the surviving pieces keep their recorded momentum. Rewinding past a break restores the original structure where safe. A prop or broken Chaos barrier occupied during restoration waits until its tile clears. Large ground repairs can take several frames. Motion history is limited to 128 samples per piece. Older breaks can still be repaired, but discarded fragments and every stage of a re-cut are not recreated. HP, items, rewards and story progress stay unchanged.
 
 ## Damage and destruction use different numbers
 
 **Against an enemy**, `blowOf` builds a formula from the individual hit's share and the combatants' stats. Cleave, Shrine, Armory, Flash, Punch, Heaven's Sword, Thousand Petals, No Mind and Dissection Room use `(4 × ATK + MAT) × 240 × share / (100 + target DEF)`. Other damaging book spells swap ATK and MAT and use target MDF. A boss receives 0.4 times the normal share and resists forced movement. These are intermediate calculations. The normal combat pipeline still resolves the hit.
 
-**Against scenery**, `combat/impact.js` uses a weighted offense. Physical hits favor ATK, magical hits favor MAT and untyped hits favor the higher stat. The favored stat contributes 80% and the other 20%.
+**Against scenery**, `game/destruction-library.js` uses a weighted offense. Physical hits favor ATK, magical hits favor MAT and untyped hits favor the higher stat. The favored stat contributes 80% and the other 20%.
 
 `raw = 0.24 + weighted offense / 165 + level / 180`
 
@@ -247,15 +289,41 @@ Travel follows the same clock as the moving spell. Slowing the world slows sched
 
 Explosion's descending spark reaches the ground at 0.42 seconds. Sandbox buildings lose their central support at impact. Outer sections, trees and overworld walls are struck as the wave reaches them. Rail advances at 260 meters per second and contacts enemies, props and building sections along that path. Absolute Zero shatters ice and hits targets with the expanding ring after a 0.12 second windup. A lightning bolt strikes the floor on the same update as its flash.
 
-On eligible dry ground, a large cheat spell opens its whole permitted crater on the impact update. Shock craters can reach a radius of 28 meters and other great craters can reach 16 meters. These are limits on the bowl. The raised rim and travelling wave can extend farther. The GPU draws the bowl from the same heights used for walking. The detailed ledges, long trenches and falling sections can still take multiple updates. Only the completed edit enters rewind history. These timing changes leave MP prices, spell damage, maximum reach and story conditions unchanged.
+On eligible ground, including sandy shores, a large cheat spell opens its whole permitted crater on the impact update. Shock craters can reach a radius of 28 meters and other great craters can reach 16 meters. These are limits on the bowl. The raised rim and travelling wave can extend farther. The GPU draws the bowl from the same heights used for walking. Large edits can keep this grid after the detailed heights are ready. The lake draws the wet side of a cut bank. The detailed ledges, long trenches and falling sections can still take multiple updates. Only the completed edit enters rewind history. These timing changes leave MP prices, spell damage, maximum reach and story conditions unchanged.
+
+### Sand and lake edges
+
+The same blast or blade digs deeper in sand. Sand uses a smoother bowl with a target depth of 1.4 times the usual depth and a quarter of the outer rim height. The target stays within 2.1 m per ordinary hit or trench and 6 m per great blast. Bedrock, safe slopes, protection around events and the mix of materials under the hit can reduce the actual depth. The existing stat-scaled radius and MP cost still apply.
+
+A strike on the beach lowers the dry surface and the adjoining bank together. When the ground edit finishes, water spreads along submerged tile edges into connected depressions, including overlapping craters. An enclosed lake shares its original volume with the new basin. Its surface falls as the hole gets wider or deeper. The lowest ground fills first, so a small pond can leave most of a giant crater dry. Separate lakes keep their own supply until a cut connects them. A sea that continues beyond the map can supply water at its original level. Narrow channels can fill gradually. Active waves, ice and the gap from a blade can still displace the surface. Hit the flooded sand again to deepen it. A strike in the lake itself still uses water and lakebed rules. Rewind restores the old ground and bank.
+
+### When the ground gives way
+
+Aiming at the ground can topple a structure. A foot loses support when the ground under it drops at least 0.30 meters. Each foundation stone in the sandbox checks its own footing. An arch can survive if its sides still stand. A freestanding prop in solo Chaos falls or breaks when its last foot loses support. A shallow cut can leave the object standing. For a direct hit, normal material strength and wear still apply.
+
+Overlapping blasts can also isolate a small patch of turf or paving. When the last connection is cut at least 0.30 meters deep, patches from 0.12 to 7 square meters sink into the crater. Nearby resting fragments can fall again. Surviving grass follows the new surface. Active events, exits and protected routes retain their footing. Rewind can restore the ground and supported objects. No extra MP, combat damage or rewards come from the collapse itself.
+
+### Falling structures and water
+
+In the sandbox, bring a wall down onto exposed props to break more objects with a single cast. A slab of at least 14 stones moving at least 6 m/s can wear down props on its first qualifying landing. The effect reaches at most 2.4 m and adds up to 7 wear based on bulk and speed. Anchored and hanging props are exempt. This impact spends no extra MP and awards no combat damage or loot. A direct cut is more precise when you want nearby props to survive.
+
+A connected bank can flood the new crater. On compatible devices, the GPU predicts the next 1/60-second wave step on the 128 × 128 grid. New disturbances invalidate stale predictions. A late or unavailable result falls back to the CPU immediately. The same water surface guides movement and floating debris. Rewind restores terrain and water from history and discards obsolete work when the timeline changes.
 
 ### Debris from large blasts
 
+Loose slabs and chunks share a Rapier world in a dedicated worker when available. The map supplies swept floor samples, water levels, standing walls and the player's collision capsule. A result takes effect on the next available forward update. Kicks and pulls made while the solver is busy carry into that update. Removing a piece or releasing rewind invalidates its old motion. Cleave, spell timing, costs and quest checks still resolve on the gameplay thread.
+
+The desktop app requests WebGPU for the entire game view. At 2,048 visual chip slots across visible pools, supported GPUs can cull and draw the surviving chips directly against the scene depth. Small pools, reflections, stage transitions and held time keep the same renderer and switch to ordinary instancing. Browser and VR play use WebGL 2 with instanced chips. All versions follow the same launch clock. A visual chip never adds a gameplay collision.
+
 When a pool has more than 420 moving chips, the game automatically uses hardware WebGPU if its startup check passed. Gravity, spin, water drag, bounce and nearby chip contacts can run on the GPU. Smaller groups use the CPU. If the device falls behind or becomes unavailable, the CPU takes over. Individual chips may settle differently between devices.
 
-Large cuttable pieces still use Rapier. A sandbox blast with a scaled radius of at least 18 meters pushes loose slabs immediately and can split them over the next few physics updates. Neither the GPU nor the timing of these secondary fractures determines spell damage, MP, blast reach, enemy rewards or quest access.
+In sandbox structures, each intact connection still depends on its material and span. Overload now counts the mass of the courses above each damaged row. Stone, wood, roof and the two decorative stone types use relative densities of 2.4, 0.7, 1.6, 2.6 and 2.6, shared with falling slabs. At less than 30% remaining support a row can give way. Each extra stone-equivalent course above three raises this threshold by one percentage point up to 38%. A clean Cleave uses the actual cut plane and remaining connections, with no added overload roll.
 
-On exposed dry ground, a travelling blast throws up to 32 chips at impact from the crater's existing debris allowance. Water, protected cells and quiet blasts skip this spray. Ordinary queued digs start with up to 1.65 meters of radius. A trench starts with up to 1.4 meters on each side of its center. In the overworld, standing foundations and protected cells stay intact at impact. The final pass accounts for foundations that the wave cleared and updates the shoreline with the water. Looping maps keep their separate excavation rules. A new shock with a crater radius of at least 14 meters can go ahead of waiting radial cracks and their loose turf. An edit already in progress finishes first. The final scorch pattern can appear later during overlapping hits.
+Rewind keeps positions, velocities and cuttable slab poses at full simulation precision. For a small chip only its rotation is quantized. Its motion samples use 56 bytes each instead of 64. Distant visual fragments run on the reversible graphics clock and use no pose history. The near and far distance rules stay the same.
+
+Large cuttable pieces still use Rapier. When a prop breaks apart, small fragments tumble faster and lower pieces skim the ground. Wide sections of a sliced building turn more slowly than small offcuts. A sandbox blast with a scaled radius of at least 18 meters pushes loose slabs immediately and can split them over the next few physics updates. Neither the GPU nor the timing of these secondary fractures determines spell damage, MP, blast reach, enemy rewards or quest access.
+
+On exposed dry ground, a travelling blast throws up to 32 chips at impact from the crater's existing debris allowance. Water, protected cells and quiet blasts skip this spray. Ordinary queued digs start with up to 1.65 meters of radius, or up to the normal 4.4-meter limit on sand. A trench starts with up to 1.4 meters on each side of its center, or up to 3 meters on sand. In the overworld, intact wall foundations and protected cells stay intact at impact. The final pass accounts for foundations that the wave cleared and fills newly opened pools. Looping maps keep their separate excavation rules. A new shock with a crater radius of at least 14 meters can go ahead of waiting radial cracks and their loose turf. An edit already in progress finishes first. The final scorch pattern can appear later during overlapping hits.
 
 Waves with a radius of at least 28 meters can splinter dense groups of props directly once a hit breaks them. A large shock can also pulverize the center of a collapsing sandbox building. Outer sections can still fall as slabs. Craters at least 14 meters in radius throw fewer loose pieces of turf from their radial cracks. Every crack still cuts the ground. Cleave keeps its detailed cuts. Damage, MP cost, reach, protected terrain and rewind follow the same rules as before.
 

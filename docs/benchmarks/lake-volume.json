@@ -1,0 +1,185 @@
+{
+  "original": {
+    "backend": "webgpu",
+    "adapter": "rdna-3",
+    "size": [
+      1264,
+      761
+    ],
+    "hits": [
+      45.2,
+      12.4,
+      8.5
+    ],
+    "stones": 0,
+    "craters": 30,
+    "water": [
+      {
+        "volume": 334.6054133782334,
+        "wet": 343.96875,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -0.09,
+          "y": -1.37
+        },
+        "wave": null,
+        "live": 334.6054133782334
+      },
+      {
+        "volume": 9580.918722635693,
+        "wet": 2043.703125,
+        "tiles": 168,
+        "open": 838,
+        "center": {
+          "level": -0.09,
+          "y": -7.125739487796289
+        },
+        "wave": 3031.203985596879,
+        "live": 9582.467011225779
+      },
+      {
+        "volume": 334.6054133782334,
+        "wet": 343.96875,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -0.09,
+          "y": -1.37
+        },
+        "wave": null,
+        "live": 334.6054133782334
+      }
+    ],
+    "seconds": 8.909545442950526,
+    "restored": [
+      10686,
+      0
+    ],
+    "errors": [
+      "{\"remoteObjectId\":0,\"methodName\":\"\",\"parameters\":{},\"callId\":2}"
+    ]
+  },
+  "after": {
+    "backend": "webgpu",
+    "adapter": "rdna-3",
+    "size": [
+      1264,
+      761
+    ],
+    "hits": [
+      27.4,
+      7.7,
+      5.4
+    ],
+    "stones": 0,
+    "craters": 26,
+    "water": [
+      {
+        "volume": 334.6054133782334,
+        "wet": 343.96875,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -0.09,
+          "y": -1.37
+        },
+        "wave": null,
+        "live": 334.6054133782334
+      },
+      {
+        "volume": 334.60541998025286,
+        "wet": 215.4375,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -6.844241887231561,
+          "y": -7.125739487796289
+        },
+        "wave": 229.85411509358744,
+        "live": 229.85411509358744
+      },
+      {
+        "volume": 334.6054133782334,
+        "wet": 343.96875,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -0.09,
+          "y": -1.37
+        },
+        "wave": null,
+        "live": 334.6054133782334
+      }
+    ],
+    "seconds": 8.909545442950526,
+    "restored": [
+      10686,
+      0
+    ],
+    "errors": [
+      "{\"remoteObjectId\":0,\"methodName\":\"\",\"parameters\":{},\"callId\":2}"
+    ]
+  },
+  "gl": {
+    "backend": "webgl",
+    "adapter": "ANGLE (AMD, AMD Radeon(TM) 890M Graphics (0x0000150E) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "size": [
+      1264,
+      761
+    ],
+    "hits": [
+      26,
+      6.6,
+      5.6
+    ],
+    "stones": 0,
+    "craters": 28,
+    "water": [
+      {
+        "volume": 334.6054133782334,
+        "wet": 343.96875,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -0.09,
+          "y": -1.37
+        },
+        "wave": null,
+        "live": 334.6054133782334
+      },
+      {
+        "volume": 334.60541998026616,
+        "wet": 215.4375,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -6.844241887231487,
+          "y": -7.125739487796289
+        },
+        "wave": 0,
+        "live": 334.60541998026616
+      },
+      {
+        "volume": 334.6054133782334,
+        "wet": 343.96875,
+        "tiles": 168,
+        "open": 0,
+        "center": {
+          "level": -0.09,
+          "y": -1.37
+        },
+        "wave": null,
+        "live": 334.6054133782334
+      }
+    ],
+    "seconds": 8.909545442950526,
+    "restored": [
+      10686,
+      0
+    ],
+    "errors": [
+      "{\"remoteObjectId\":0,\"methodName\":\"\",\"parameters\":{},\"callId\":2}"
+    ]
+  }
+}

@@ -2,6 +2,10 @@
 // be left for the next frame; `whole` does it at once.
 export function whole(work) { for (;;) { const n = work.next(); if (n.done) return n.value; } }
 
+// An asynchronous job yields the rest of this frame. finish()/whole() can
+// still drain bounded waits synchronously via the caller's local fallback.
+export const NEXT_FRAME = Symbol('next frame');
+
 export class BitByBit {
   // now: a clock in ms
   constructor(now = () => performance.now()) { this.now = now; this.list = []; this.busy = false; }
@@ -12,13 +16,14 @@ export class BitByBit {
   go(ms) {
     if (this.busy || !this.list.length) return;
     const end = this.now() + ms;
-    do this.step(); while (this.list.length && this.now() < end);
+    do { if (this.step() === NEXT_FRAME) break; } while (this.list.length && this.now() < end);
   }
   step() {
     const o = this.list[0]; let n;
     this.busy = true;
     try { n = o.work.next(); } catch (e) { this.list.shift(); throw e; } finally { this.busy = false; }
     if (n.done) { this.list.shift(); o.then?.(n.value); }
+    else return n.value;
   }
   // all that is left, now: before anything else touches what it is about
   finish() { while (!this.busy && this.list.length) this.step(); }

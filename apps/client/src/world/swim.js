@@ -28,7 +28,7 @@ export class Reach {
 
 export class Swim {
   constructor() { this.mesh = null; this.cells = new Map(); this.home = null; this.land = null; this.reach = this.known = null; this.time = 0; this.stroke = 0; this.toldAt = -99; this.bed = null; }
-  get on() { return (G.settings.swimming !== false || !!G.sandbox?.active) && !G.coop?.active && !!G.map?.grid && !!G.view?.mesh?.waters && !G.terrain?.set && !G.map.loopX && !G.map.loopY; }
+  get on() { return (G.settings.swimming !== false || !!G.sandbox?.active) && !G.coop?.active && !G.coop?.phantom && !!G.map?.grid && !!G.view?.mesh?.waters && !G.terrain?.set && !G.map.loopX && !G.map.loopY; }
   get swimming() { return !!this.home; }
 
   // the map's deep water: cell -> how high it stands (m)
@@ -92,9 +92,11 @@ export class Swim {
   // after each step: in or out of it
   update(dt) {
     this.time += dt;
+    this.contact = null;
     if (!this.on) { if (this.home) this.back(); return; }
     this.read();
     const pc = G.map.playerChar, wet = this.level(pc.x, pc.y) !== null;
+    this.sample(pc, wet);
     if (!wet) {
       if (this.home) { this.home = null; this.reach = this.known = null; G.audio?.playSe?.(G.seAt('Water1', 60, 110)); }
       this.land = [pc.x, pc.y];
@@ -108,12 +110,33 @@ export class Swim {
       this.reach.step(SWIM.look);
       if (this.reach.done && this.time - this.began > SWIM.again) { this.known = this.reach.seen; this.start(); }
     }
-    const surface = this.level(pc.x, pc.y);
+    const surface = this.contact?.level ?? this.level(pc.x, pc.y);
+    if(!this.contact && G.scenery?.water?.at) {
+      const still=G.scenery.water.still?.((pc.fx+.5)*T,(pc.fy+.5)*T);
+      if(still && still.level<=still.y+.03) { this.last={fx:pc.fx,fy:pc.fy}; return; }
+    }
     if (!this.splashed && G.player.floorY < surface - 0.35) { this.splashed = true; G.audio?.playSe?.(G.seAt('Dive', 75, 105)); this.spray(18, 2.6); }
     const at = this.last || pc, went = Math.hypot(pc.fx - at.fx, pc.fy - at.fy) * T;
     this.last = { fx: pc.fx, fy: pc.fy };
     if (went < 1) this.stroke += went;
     if (this.stroke > 1.3) { this.stroke = 0; G.audio?.playSe?.(G.seAt('Water2', 38, 115 + 15 * Math.random())); this.spray(4, 1); }
+  }
+  // Deep water, flooded craters and walkable shallows all use the live
+  // water patch. This changes footing only, never permission to cross.
+  sample(pc, deep) {
+    const water = G.scenery?.water;
+    if (!water?.at || G.player?.footing?.home || G.player?.air || G.player?.carry) return;
+    const x = (pc.fx + 0.5) * T, z = (pc.fy + 0.5) * T;
+    const tile = water.byCell?.get(pc.x + pc.y * water.w);
+    if (!deep && tile && !tile.wade) return;
+    if (!deep && !tile && !water.open?.length && !water.waves?.on) return;
+    const w = water.at(x, z) || water.waves?.at?.(x, z);
+    if (!w || !(w.level - w.y > 0.03) || !deep && !tile && w.level <= G.floorAt(pc.fx, pc.fy) + 0.03) return;
+    const frozen = w.ice > 0.12, depth = w.level - w.y;
+    const pace = frozen ? 1 : 1 - (1 - SWIM.pace) * Math.min(1, depth / 0.9);
+    const vx = w.vx || 0, vz = w.vz || 0;
+    const push = frozen ? 0 : Math.min(0.55 * Math.min(depth, 1), 2.4 / (Math.hypot(vx, vz) || 1));
+    this.contact = { x, z, level: w.level, bed: w.y, frozen, pace, vx: push ? vx * push : 0, vz: push ? vz * push : 0 };
   }
   start() {
     const way = G.combat?.breach?.env?.().step;
@@ -123,7 +146,7 @@ export class Swim {
   spray(n, force) {
     const pc = G.map.playerChar, head = G.player.headWorld();
     G.scenery?.water?.ripple?.(head.x, head.z, Math.min(1, 0.22 * force + 0.1));
-    const y = this.level(pc.x, pc.y) + 0.04, V = head.constructor;
+    const y = (this.contact?.level ?? this.level(pc.x, pc.y)) + 0.04, V = head.constructor;
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, r = 0.35 + 0.35 * Math.random();
       G.combat?.spawnGlow?.(new V(head.x + Math.cos(a) * r, y, head.z + Math.sin(a) * r), { color: 0xcfe6ee, size: 0.05 + 0.06 * Math.random(), life: 0.45 + 0.3 * Math.random(), grow: 0.8, normal: true, opacity: 0.7, grav: 6, vel: new V(Math.cos(a) * force * 0.5, force * (0.5 + 0.6 * Math.random()), Math.sin(a) * force * 0.5) });
@@ -131,9 +154,15 @@ export class Swim {
   }
   // how high the feet are (m) with the eyes that far above them: on the bed where it is shallow, else afloat
   feet(fx, fy, eye) {
+    const c = this.contact;
+    if (c && Math.abs(c.x - (fx + 0.5) * T) < 0.01 && Math.abs(c.z - (fy + 0.5) * T) < 0.01) {
+      if (c.frozen) return c.level;
+      const bob = (G.vr ? 0.4 : 1) * SWIM.bob * Math.sin(this.time * 1.7);
+      return Math.max(c.bed, c.level + SWIM.eye - eye + bob);
+    }
     const surface = this.level(Math.round(fx), Math.round(fy));
     if (surface === null || !this.home) return null;
-    const x = (fx + 0.5) * T, z = (fy + 0.5) * T, w = G.scenery?.water, moved = w?.waves?.on ? w.at(x, z) : null, bed = moved ? moved.y : this.bed(x, z, surface).y;
+    const x = (fx + 0.5) * T, z = (fy + 0.5) * T, w = G.scenery?.water, moved = w?.at?.(x,z) || w?.still?.(x,z), bed = moved ? moved.y : this.bed(x, z, surface).y;
     // (up and down with the waves, and on the ground where a blast has emptied it)
     return Math.max(bed, (moved ? moved.level : surface) + SWIM.eye - eye + (G.vr ? 0.4 : 1) * SWIM.bob * Math.sin(this.time * 1.7));
   }
@@ -145,5 +174,5 @@ export class Swim {
   }
   // (never saved in the water)
   outside(x, y) { return this.home || [x, y]; }
-  left() { this.home = null; this.land = null; this.reach = this.known = null; }
+  left() { this.contact = null; this.home = null; this.land = null; this.reach = this.known = null; }
 }

@@ -118,7 +118,7 @@ export function* stoneSheet(stones, now, was, at = { x: 0, y: 0, z: 0 }) {
   };
   let done = 0;
   for (const s of stones) {
-    if (!(++done % 48)) yield;
+    if (!(++done % 16)) yield;
     if (s.parts) { severed(s); continue; }
     for (let a = 0; a < 3; a++) for (let sign = 1; sign >= -1; sign -= 2) {
       const ni = a === 0 ? s.i + sign : s.i, nk = a === 1 ? s.k + sign : s.k, nj = a === 2 ? s.j + sign : s.j;
@@ -141,6 +141,7 @@ export function* stoneSheet(stones, now, was, at = { x: 0, y: 0, z: 0 }) {
       } else { tri(set, rim[c], rim[c + 2], rim[c + 4], a, size, false); tri(set, rim[c], rim[c + 4], rim[c + 6], a, size, false); }
     }
   }
+  if (done >= 48) yield;
   const g = new THREE.BufferGeometry(), lists = [...sets], total = lists.reduce((n, [, l]) => n + l.pos.length, 0);
   const pos = new Float32Array(total), nor = new Float32Array(total), col = new Float32Array(total), uv = new Float32Array(total / 3 * 2), looks = new Uint8Array(total / 3);
   let n = 0;
@@ -245,13 +246,18 @@ function stack(paints) {
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
   return t;
 }
-let made = null;
+let made = null, atlas = null;
+// Reuse the same generated pixels for WebGL and the native WebGPU pass.
+export function masonryAtlas() {
+  if (atlas) return atlas;
+  const marble = courses([42, 44, 42], 62, 40), faces = [courses([24, 28, 22, 30, 24], 38, 92), planks, tiles, marble, marble];
+  return atlas = stack([...faces.map((f, i) => [f, 11 + i]), [broken, 77], [splinters, 33], ...faces.map((f, i) => [p => { f(p); cracks(i === 1 ? 3 : 4)(p); }, 11 + i])]);
+}
 // the material of every stone; shared, made once
 export function masonry() {
   if (made) return made;
-  const marble = courses([42, 44, 42], 62, 40), faces = [courses([24, 28, 22, 30, 24], 38, 92), planks, tiles, marble, marble], sheets = { value: null };
+  const sheets = { value: masonryAtlas() };
   const m = made = new THREE.MeshLambertMaterial({ vertexColors: true });
-  sheets.value = stack([...faces.map((f, i) => [f, 11 + i]), [broken, 77], [splinters, 33], ...faces.map((f, i) => [p => { f(p); cracks(i === 1 ? 3 : 4)(p); }, 11 + i])]);
   m.defines = { USE_UV: '' };
   // (stained by where a stone was built, so that a mark goes with a piece that falls)
   m.onBeforeCompile = shader => {

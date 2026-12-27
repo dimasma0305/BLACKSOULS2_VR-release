@@ -5,9 +5,9 @@
 import { G } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
 import { spellType, waveOf } from '../game/skill-library.js';
-import { between, blastArrival, sheetOf, smooth } from '../world/cheat-forms.js';
+import { between, sheetOf, smooth } from '../world/cheat-forms.js';
 import { clamp01 } from '../world/great-forms.js';
-import { footprint } from './impact.js';
+import { blastArrival, footprint } from '../game/destruction-library.js';
 import { bodyHigh, homes, inside, right, sizeOf } from './power-magic.js';
 import { R, V, at3, every, grown, toHand } from './cheat-tools.js';
 
@@ -141,8 +141,8 @@ export const WONDERS = {
         if (!inside(p) || Math.abs(p.y - s.y) > 2.2) continue;
         G.scenery?.gust(p, 3);
         me.great.douse(p, 2.4);
-        if ((i + (s.row || 0)) % 2 === 0) { m.breakables?.blast(p, 1.6 / k, 1.6 + 3.4 * s.go * (0.4 + left)); f?.burst(s.obj, p, 1.9); m.breach?.chunks?.blast(p, 1.6, 2); }
-        if (me.works && (i + s.at | 0) % 2 === 0) me.works.strike({ x: p.x, y: p.y + 0.7, z: p.z }, (0.7 + 0.5 * s.go) / k, { x: s.dx * 5, y: 0.6, z: s.dz * 5 }, undefined, 2);
+        if ((i + (s.row || 0)) % 2 === 0) { m.breakables?.blast(p, 1.6 / k, 1.6 + 3.4 * s.go * (0.4 + left), undefined, spellType(s.c)); f?.burst(s.obj, p, 1.9); m.breach?.chunks?.blast(p, 1.6, 2); }
+        if (me.works && (i + s.at | 0) % 2 === 0) me.works.strike({ x: p.x, y: p.y + 0.7, z: p.z }, (0.7 + 0.5 * s.go) / k, { x: s.dx * 5, y: 0.6, z: s.dz * 5 }, undefined, spellType(s.c));
         for (const o of m.breakables?.state?.values?.() || []) if (o.alight && o.fire && Math.hypot(o.fire.x - p.x, o.fire.z - p.z) < 2.4) { o.alight = null; o.heat = 0; }
       }
       s.row = (s.row || 0) + 1; b?.stain?.(V(s.x, s.y + 1, s.z), Math.min(5, s.wide), 'water'); b?.clods?.(at3(s), s.wide * 0.6, 3, null);
@@ -195,10 +195,10 @@ export const WONDERS = {
       });
       for (const q of list) me.after(q.t, () => {
         if (s.gone) return;
-        me.pit(q, 0.9 / k, 'earth', { quiet: true }); m.breach?.clods?.(q, 1.4, 7, null); me.great.dust(q, 3, 1.4); m.breakables?.blast(V(q.x, q.y, q.z), 1.1 / k, 5); m.breach?.jolt?.(q, 3, 1);
+        me.pit(q, 0.9 / k, 'earth', { quiet: true, type: spellType(s.c) }); m.breach?.clods?.(q, 1.4, 7, null); me.great.dust(q, 3, 1.4); m.breakables?.blast(V(q.x, q.y, q.z), 1.1 / k, 5, undefined, spellType(s.c)); m.breach?.jolt?.(q, 3, 1);
         // (a house that stood there is lifted on it and comes apart)
-        if (me.works) { me.works.bore([0.4, 1.6, 2.8, 4, 5.4, 7, 9].filter(y => y < q.high * 0.85).map(y => V(q.x, q.y + y, q.z)), 1 / k, { x: R() * 5, y: 8, z: R() * 5 }); }
-        if (m.breach?.chaos?.on) m.breach.chaos.blast(q, 1.2 / k, 5);
+        if (me.works) { me.works.bore([0.4, 1.6, 2.8, 4, 5.4, 7, 9].filter(y => y < q.high * 0.85).map(y => V(q.x, q.y + y, q.z)), 1 / k, { x: R() * 5, y: 8, z: R() * 5 }, false, spellType(s.c)); }
+        if (m.breach?.chaos?.on) m.breach.chaos.blast(q, 1.2 / k, 5, spellType(s.c));
         G.scenery?.gust(V(q.x, q.y, q.z), 5); if (every(s, 'crack', 0.07)) me.great.sound('Earth3', 80, 60 + 30 * Math.random(), q);
       });
       me.great.sound('Earth9', 95, 60, s); me.great.shake(s, 0.6 + 0.4 * s.go, 50); me.shock(s, s, r * 1.1, 0.7, 1.4);
@@ -242,8 +242,8 @@ export const WONDERS = {
       for (const e of m.allTargets()) if (hurtable(e) && s.t >= (s.hot.get(e) || 0) && bodyHigh(e).distanceTo(now) < 1.6 + Math.max((e.hr || 0) * T, (e.h || 1.8) * 0.4)) { s.hot.set(e, s.t + c.beat); me.hurt(s, e, c.pass, now); me.great.fling(e, p, 1, 0.12); me.great.sound('Bite', 80, 60, now); }
       if (every(s, 'bite', 0.09)) {
         const k = strength(c), at = V(s.x, y, s.z);
-        if (up < 2.4) { m.breakables?.blast(at, 1.2 / k, 3.5); G.scenery?.gust(at, 4); }
-        if (hit === 'stone') me.works?.strike(now.clone(), 1.3 / k, { x: s.v.x * 0.4, y: 2, z: s.v.z * 0.4 }, undefined, 2); if (hit === 'wall') m.breach?.hit?.(now, V(s.v.x, 0, s.v.z).normalize(), 3, undefined, s.obj);
+        if (up < 2.4) { m.breakables?.blast(at, 1.2 / k, 3.5, undefined, spellType(s.c)); G.scenery?.gust(at, 4); }
+        if (hit === 'stone') me.works?.strike(now.clone(), 1.3 / k, { x: s.v.x * 0.4, y: 2, z: s.v.z * 0.4 }, undefined, spellType(s.c)); if (hit === 'wall') m.breach?.hit?.(now, V(s.v.x, 0, s.v.z).normalize(), 3, undefined, s.obj);
         m.breach?.wake?.(now, 0.9);
       }
       if (every(s, 'burn', 0.3)) { if (up < 2.8) me.combat.groundMagic?.burst(s.obj, V(s.x, y, s.z), 1.5); me.kindle(s, V(s.x, y, s.z), 1.6); m.breach?.stain?.(now, 1.6, 'fire'); }
@@ -312,8 +312,8 @@ export const WONDERS = {
       for (let i = 2.5; i < r; i += 2.4) me.after(arrival(i), () => {
         for (let j = 0, n = Math.min(12, Math.round(i * 1.1)); j < n; j++) {
           const w = (j + 0.5 * (Math.round(i) % 2)) / n * 6.283, p = low(me, s.x + Math.cos(w) * i, s.z + Math.sin(w) * i); if (!inside(p)) continue;
-          m.breakables?.blast(p, 1.3 / k, 5); m.breach?.chunks?.blast(p, 1.6, 4); if (s.go > 0.4) me.works?.strike({ x: p.x, y: p.y + 0.9, z: p.z }, 1.1 / k, null, undefined, 2);
-          if (m.breach?.chaos?.on && s.go > 0.4 && j % 2 === 0) m.breach.chaos.blast(p, 1.2 / k, 4);
+          m.breakables?.blast(p, 1.3 / k, 5, undefined, spellType(s.c)); m.breach?.chunks?.blast(p, 1.6, 4); if (s.go > 0.4) me.works?.strike({ x: p.x, y: p.y + 0.9, z: p.z }, 1.1 / k, null, undefined, spellType(s.c));
+          if (m.breach?.chaos?.on && s.go > 0.4 && j % 2 === 0) m.breach.chaos.blast(p, 1.2 / k, 4, spellType(s.c));
         }
         if (every(s, 'ring', 0.05)) me.great.sound('Ice11', 80, 90 + 20 * Math.random(), s);
       });
@@ -356,8 +356,8 @@ export const WONDERS = {
       for (let d = 1.6, i = 0; d < s.len; d += 3, i++) me.after(d / 170, () => {
         const p = low(me, s.x + s.dx * d, s.z + s.dz * d); if (!inside(p)) return;
         b?.trenchesSoon?.([[p, { way: Math.atan2(s.dz, s.dx), half: 1.9, r: 0.75 + 0.6 * s.go, depth: 0.9 + 0.7 * s.go, run: 0, fling: 8, much: 0.9 }]]);
-        me.fell(at3(p), wide * 1.4 / k, false, 60, 0, 1); if (b?.chaos?.on) b.chaos.blast(p, wide * 0.8 / k, 7, 1);
-        for (const q of [-1, 1]) me.works?.strike({ x: p.x + side.x * q * wide * 0.5, y: p.y + 1 + (i % 3) * 1.6, z: p.z + side.z * q * wide * 0.5 }, wide * 0.6 / k, { x: side.x * q * 5, y: 2, z: side.z * q * 5 }, undefined, 1);
+        me.fell(at3(p), wide * 1.4 / k, false, 60, 0, 1); if (b?.chaos?.on) b.chaos.blast(p, wide * 0.8 / k, 7, spellType(s.c));
+        for (const q of [-1, 1]) me.works?.strike({ x: p.x + side.x * q * wide * 0.5, y: p.y + 1 + (i % 3) * 1.6, z: p.z + side.z * q * wide * 0.5 }, wide * 0.6 / k, { x: side.x * q * 5, y: 2, z: side.z * q * 5 }, undefined, spellType(s.c));
         for (const o of adrift(me)) if (o.p.distanceTo(p) < wide + 1.6) { const w = o.p.clone().sub(p).dot(side) < 0 ? -1 : 1; wake(o); o.v.addScaledVector(side, w * 6); o.v.y += 3.5; }
         me.great.dust(p, 2, 1.6); G.scenery?.gust(p, wide * 3); if (i % 3 === 0) me.great.sound('Earth9', 90, 60 + 2 * i, p);
       });
@@ -387,7 +387,7 @@ export const WONDERS = {
       const mid = V(s.x, s.y, s.z), y = me.floor(s.x, s.z), k = strength(c);
       for (const e of m.allTargets()) if (hurtable(e) && s.t >= (s.hot.get(e) || 0) && bodyHigh(e).distanceTo(mid) < s.r + Math.max((e.hr || 0) * T, 0.4)) { s.hot.set(e, s.t + c.beat); me.hurt(s, e, c.share, mid); if (every(s, 'slash', 0.1)) me.great.sound('Slash1', 45, 120 + 40 * Math.random(), mid); }
       for (const p of m.projectiles) if (p.owner === 'enemy' && p.life > 0 && p.mesh && p.mesh.position.distanceTo(mid) < s.r + 0.7) { cutShot(me, p); me.great.sound('Sword1', 60, 150, mid); }
-      if (every(s, 'shave', 0.13)) { if (s.y - y < 3) { m.breakables?.blast(V(s.x, y, s.z), s.r * 0.6 / k, 1.5, undefined, 1); G.scenery?.gust(V(s.x, y, s.z), s.r * 2); } me.works?.pluck(V(s.x, s.y - 1, s.z), s.r * 0.8, 5, { swirl: 5, up: 2, inward: 0 }); m.breach?.wake?.(mid, 1); }
+      if (every(s, 'shave', 0.13)) { if (s.y - y < 3) { m.breakables?.blast(V(s.x, y, s.z), s.r * 0.6 / k, 1.5, undefined, spellType(s.c)); G.scenery?.gust(V(s.x, y, s.z), s.r * 2); } me.works?.pluck(V(s.x, s.y - 1, s.z), s.r * 0.8, 5, { swirl: 5, up: 2, inward: 0 }); m.breach?.wake?.(mid, 1); }
       if (every(s, 'hum', 0.5)) me.great.sound('Wind1', 50, 140, s);
     },
     // they fly apart, each its own way
@@ -395,9 +395,9 @@ export const WONDERS = {
       if (later(me, s, a, WONDERS.petals.release)) return;
       const c = s.c, mid = at3(s), k = strength(c); Object.assign(s, { let: s.t, free: false }); me.fade(s, 1.2);
       if (s.t < 0.35) return;
-      me.hurtAll(s, mid, s.r * 1.7, c.share * 3, { fling: 0.15 }); me.combat.breakables?.blast(low(me, s.x, s.z), s.r * 1.4 / k, 3, undefined, 1);
+      me.hurtAll(s, mid, s.r * 1.7, c.share * 3, { fling: 0.15 }); me.combat.breakables?.blast(low(me, s.x, s.z), s.r * 1.4 / k, 3, undefined, spellType(s.c));
       for (let i = 0; i < 7; i++) { const u = V(R(), R() * 0.7, R()).normalize().multiplyScalar(s.r * 1.5); me.add('streak', c, mid, { from: mid.clone().sub(u), to: mid.clone().add(u), wide: 0.05, life: 0.3, dark: 0 }); }
-      me.works?.strike({ ...mid }, s.r * 0.7 / k, null, undefined, 1); me.great.sound('Sword5', 80, 130, s); G.scenery?.gust(at3(mid), 8);
+      me.works?.strike({ ...mid }, s.r * 0.7 / k, null, undefined, spellType(s.c)); me.great.sound('Sword5', 80, 130, s); G.scenery?.gust(at3(mid), 8);
     },
   },
 

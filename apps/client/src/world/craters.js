@@ -67,8 +67,46 @@ function clearOf(c, x, z) {
   const k = Math.min(1, Math.sqrt(near) / reach);
   return k * k * (3 - 2 * k);
 }
+// Capture the material once so a mixed beach/grass impact replays the same
+// way after the map changes. Blend between tile centres across the bank.
+export function sandOf(c, sandy) {
+  const r = reachOf(c), x0 = cellOf(c.x - r) - 1, y0 = cellOf(c.z - r) - 1;
+  const w = cellOf(c.x + r) - x0 + 2, h = cellOf(c.z + r) - y0 + 2;
+  let mask;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    if (!sandy(x0 + i, y0 + j)) continue;
+    mask ??= new Uint8Array(w * h);
+    mask[i + j * w] = 1;
+  }
+  if (mask) c.sand = { x0, y0, w, mask };
+  return c;
+}
+
+function sandWeight({ x0, y0, w, mask }, x, z) {
+  const u = x / T - x0 - 0.5, v = z / T - y0 - 0.5;
+  const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = i + j * w;
+  return (mask[k] * (1 - a) + mask[k + 1] * a) * (1 - b) + (mask[k + w] * (1 - a) + mask[k + w + 1] * a) * b;
+}
+
 // how far below (or, on its rim, above) the floor a place is, for one crater
-export const dipOf = (c, x, z) => { const v = bowl(c, x, z); return v && c.keep?.length ? v * clearOf(c, x, z) : v; };
+export function dipOf(c, x, z) {
+  let v = bowl(c, x, z);
+  if (c.sand) {
+    const d = edgeOf(c, x, z);
+    if (d < PIT.rim) {
+      const k = sandWeight(c.sand, x, z);
+      if (k) {
+        // Loose banks slump inward instead of leaving rock shelves.
+        // Stay inside the paid footprint and the existing depth caps.
+        const depth = Math.min(isGreat(c) ? GREAT.deepest : PIT.deepest, c.depth * 1.4);
+        const loose = c.half ? Math.max(-depth, v * 1.4) :
+          d < 1 ? -depth * (1 - d ** 3) : Math.max(0, v) * 0.25;
+        v += (Math.min(v, loose) - v) * k;
+      }
+    }
+  }
+  return v && c.keep?.length ? v * clearOf(c, x, z) : v;
+}
 // a smooth hill and dale of chance, 0-1
 function waves(x, z, of) {
   const i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j, at = (p, q) => { const n = Math.sin((i + p) * 127.1 + (j + q) * 311.7 + of * 74.7) * 43758.5453; return n - Math.floor(n); };
@@ -144,7 +182,8 @@ export function planCrater(x, z, r, env) {
 }
 // a great one: as wide as it may be without reaching what no crater may, and without too much standing in it. null: none
 function planGreat(x, z, r, floor, env) {
-  const far = r * PIT.rim + 0.1, cells = [];
+  const far = r * PIT.rim + 0.1, cells = [], keep = [];
+  let shore = false;
   let stop = Infinity;
   for (let cy = cellOf(z - far); cy <= cellOf(z + far); cy++) for (let cx = cellOf(x - far); cx <= cellOf(x + far); cx++) {
     const d = Math.hypot(Math.max(cx * T - x, 0, x - (cx + 1) * T), Math.max(cy * T - z, 0, z - (cy + 1) * T));
@@ -152,13 +191,23 @@ function planGreat(x, z, r, floor, env) {
     const h = env.floor((cx + 0.5) * T, (cy + 0.5) * T), as = h !== null && Math.abs(h - floor) <= 0.02 ? 'dug' : env.beside(cx, cy, floor);
     // Mask out stairs, drops and protected ground locally. A single
     // protected tile shouldn't reduce the whole shock to a tiny pit.
-    if (!as && !env.shock) stop = Math.min(stop, d);
-    else cells.push([d, cx, cy, as || 'none']);
+    if (env.shock) {
+      // Shockwaves keep the full radius. Only retain exceptions, in scan
+      // order, without building and filtering a list of every open tile.
+      if (!as || as === 'none' || as === 'keep') keep.push([cx, cy, as !== 'keep']);
+      else if (as === 'shore') shore = true;
+    } else if (!as && env.lake?.(cx, cy, floor)) cells.push([d, cx, cy, 'lake']);
+    else if (!as) stop = Math.min(stop, d);
+    else cells.push([d, cx, cy, as]);
+  }
+  if (env.shock) {
+    const c = { x, z, r, floor, depth: deepOf(r), keep, shore };
+    return r > PIT.most + 0.02 && -dipOf(c, x, z) > 0.12 ? c : null;
   }
   for (let R = Math.min(r, (stop - 0.1) / PIT.rim); R > PIT.most + 0.02; R *= 0.92) {
     const inside = cells.filter(c => c[0] < R), kept = inside.filter(c => c[3] === 'keep' || c[3] === 'none').length;
-    if (!env.shock && kept > inside.length * GREAT.kept) continue;
-    const about = cells.filter(c => c[0] < R * PIT.rim + 0.1), c = { x, z, r: R, floor, depth: deepOf(R), keep: about.filter(o => o[3] === 'keep' || o[3] === 'none').map(o => [o[1], o[2], o[3] === 'none']), shore: about.some(o => o[3] === 'shore') };
+    if (kept > inside.length * GREAT.kept) continue;
+    const about = cells.filter(c => c[0] < R * PIT.rim + 0.1), c = { x, z, r: R, floor, depth: deepOf(R), keep: about.filter(o => o[3] === 'keep' || o[3] === 'none' || o[3] === 'lake').map(o => [o[1], o[2], o[3] !== 'keep']), shore: about.some(o => o[3] === 'shore') };
     if (-dipOf(c, x, z) > 0.12) return c;
   }
   return null;
@@ -251,7 +300,7 @@ export function* craterSheet(list, colours, lay = null, cache = new Map()) {
   return earthGeometry([...cache.values()]);
 }
 // -> those made anew or gone: [[cx, cy]]
-export function* earthTiles(land, colours, lay, cache) {
+export function* earthTiles(land, colours, lay, cache, instanced = false, bankTile = null) {
   const s = PIT.grid, c = new THREE.Color(), nor = new THREE.Vector3();
   const banked = (x, z) => (lay && land.tile(Math.floor(x / T), Math.floor(z / T))?.shore ? lay(x, z) : null), rise = relief(land, banked);
   const known = new Map(), tones = new Map(), toneOf = rgb => {
@@ -297,9 +346,23 @@ export function* earthTiles(land, colours, lay, cache) {
   for (const [id, t] of land.tiles) {
     // (a wall, or ground at another height: no earth in the air there)
     if (t.none) continue;
-    const had = cache.get(id), by = [t];
+    if (bankTile?.(t)) {
+      if (cache.delete(id)) changed.push([t.cx, t.cy]);
+      continue;
+    }
+    const had = cache.get(id);
+    if (instanced) {
+      // Elevation and normals come from the shared height texture. A second
+      // blast on the same floor needs no geometry or colour buffer change.
+      if (had?.patch && had.patch.floor === t.floor) continue;
+      cache.set(id, { cx: t.cx, cy: t.cy, patch: { cx: t.cx, cy: t.cy, floor: t.floor } });
+      changed.push([t.cx, t.cy]);
+      if (changed.length % 128 === 0) yield;
+      continue;
+    }
+    const by = [t];
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) by.push(land.tile(t.cx + a, t.cy + b));
-    if (had && had.by.every((o, i) => o === by[i])) continue;
+    if (had?.by && had.by.every((o, i) => o === by[i])) continue;
     cache.set(id, { cx: t.cx, cy: t.cy, by, ...make(t) }); changed.push([t.cx, t.cy]);
     yield;
   }

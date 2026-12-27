@@ -17,6 +17,26 @@ VERSION = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['versi
 
 
 class PackagingTests(unittest.TestCase):
+    def test_desktop_runtime_is_optional_and_excludes_profiles_and_native_test(self):
+        with tempfile.TemporaryDirectory() as stage:
+            root = Path(stage)
+            with self.assertRaisesRegex(ValueError, 'desktop runtime'):
+                package.desktop_files(root)
+            # Model an unpacked host without requiring the Windows toolchain in CI.
+            host = root / 'apps/desktop/build/SoulsDesktop'
+            for name in (*package.DESKTOP_RUNTIME, 'bin/app.log', 'bin/profile/history'):
+                path = host / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'x')
+            runtime = package.desktop_files(root)
+            base = package.PREFIX + 'SoulsDesktop/'
+            for path in ('LICENSE.electrobun', 'bin/launcher.exe', 'bin/bun.exe', 'Resources/app/bun/index.js'):
+                self.assertIn(base + path, runtime)
+            self.assertTrue(all(name.startswith(base) for name in runtime))
+            self.assertNotIn(base + 'bin/app.log', runtime)
+            self.assertNotIn(base + 'bin/profile/history', runtime)
+            self.assertFalse(any(name.startswith(base) for name in package.collect()))
+
     def test_contributor_guide_ships_with_its_references_only(self):
         payload = package.collect()
         guides = {'docs/game-mechanics.md', 'docs/balance.md', 'docs/developer-notes.md'}

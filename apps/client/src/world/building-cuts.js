@@ -77,7 +77,12 @@ export function splitSection(masonry, hits, o, chunks) {
       if (sides[i ^ mask].length) v.addScaledVector(plane.n, i & mask ? -1.4 : 1.4);
     });
     v.y = Math.max(0.25, v.y);
-    const w = new THREE.Vector3(v.z, sign * 0.4, -v.x).multiplyScalar(0.75);
+    // A broad section tips under its weight. A thin offcut turns much
+    // faster under the same stroke. Keep the spell's added impulse intact.
+    const radius = geometry.boundingSphere.radius;
+    const inertia = Math.min(1.1, 1.55 / (1 + radius * 0.48));
+    if (!o.impulse) v.multiplyScalar(inertia);
+    const w = new THREE.Vector3(v.z, sign * 0.4, -v.x).multiplyScalar(0.75 * inertia);
     const c = chunks.add(f, f.centre, { material, v, w, rgb: tiles[0].colours[0], tough: 16, lean: 0.04 });
     c.building = building;
   });

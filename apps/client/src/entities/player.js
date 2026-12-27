@@ -5,6 +5,7 @@ import { T } from '../world/mapmesh.js';
 import { movementSpeedRate } from '../game/movement-speed.js';
 import { eventActionPosition } from './event-position.js';
 import { DialogueCamera } from './dialogue-camera.js';
+import { Footing } from './footing.js';
 import { SWIM } from '../world/swim.js';
 
 const R = 0.22;          // body radius in tiles (~0.33 m)
@@ -36,6 +37,7 @@ export class Player {
     this.rig = rig;
     this.camera = camera;
     this.yaw = 0; this.pitch = 0;           // desktop look
+    this.footing = new Footing();
     this.dialogueCamera = new DialogueCamera(this);
     this.lastTile = { x: -999, y: -999 };
     this.bumpCooldown = 0;
@@ -82,6 +84,7 @@ export class Player {
     this.rig.position.x += (tx + 0.5) * T - head.x;
     this.rig.position.z += (ty + 0.5) * T - head.z;
     this.floorY = G.floorAt ? G.floorAt(tx, ty) : 0;
+    this.footing?.reset();
     G.swim?.left();
     this.fallV = 0; this.jumpY = 0; this.jumpV = 0;
     this.knock = null;
@@ -94,7 +97,7 @@ export class Player {
   }
   // thrown by a heavy blow (setting 강한 공격에 밀려남): pushed dist metres along (dx, dy) in a moment, fast at
   // first and slowing - walls, the map's edge and a boss arena's fog stop it as they stop walking - and/or sent
-  // up at `up` m/s (the cosmetic jump's way up; a jump goes up at 3.1)
+  // up at `up` m/s (initial vertical speed)
   // Blown up into the sky by a boss's wind (윈터벨의 바람's 바람에 날리기 - combat.js / bossmoves.js liftInfo): up over a
   // moment and held there, swaying, no ground to walk on, out of the reach of blows; then dropped hard (dropDown: its fall's
   // blow lands as the feet touch the ground) or let down gently (floatDown: the wind gone). Not with 강한 공격에 밀려남 off:
@@ -267,6 +270,8 @@ export class Player {
     }
 
     // ---- locomotion ----
+    this.footing.begin(this);
+    const fromX = pc.x, fromY = pc.y;
     const head = this.headWorld(new THREE.Vector3());
     let fx = head.x / T - 0.5, fy = head.z / T - 0.5;  // current continuous tile coords (from head)
     const startFx = fx, startFy = fy;
@@ -282,7 +287,8 @@ export class Player {
       let speed = s.moveSpeed * movementSpeedRate(pc, G.combat?.inCombat ? G.combat.battles : null) * (run ? s.runMultiplier : 1);
       if (G.vr) speed *= s.vrSpeed ?? 2;
       if (G.combat?.inCombat && G.combat.guardUp) speed *= 0.55;
-      if (G.swim?.swimming) speed *= SWIM.pace;
+      if (G.swim?.contact) speed *= G.swim.contact.pace;
+      else if (G.swim?.swimming) speed *= SWIM.pace;
       speed *= G.combat?.groundMagic?.playerPace(fx, fy) ?? 1;     // (ice underfoot - combat/ground-magic.js)
       mvx = (f.x * fwd - f.z * side) * speed * dt / T;
       mvy = (f.z * fwd + f.x * side) * speed * dt / T;
@@ -309,7 +315,13 @@ export class Player {
       mvx += this.dodge.dx * (3.2 / 0.22) * step / T;
       mvy += this.dodge.dy * (3.2 / 0.22) * step / T;
     }
-    const intentX = mvx, intentY = mvy;            // (where the player means to go - a knock is not a step)
+    const intentX = mvx, intentY = mvy; // Water and knockback are involuntary.
+    const water = G.swim?.contact;
+    if (water && this.canMove() && !this.air && !(this.jumpY > 0.05)) {
+      const flow = G.combat?.fracture?.active ? 0 : G.combat?.cheat?.flow ?? 1;
+      mvx += water.vx * dt * flow / T;
+      mvy += water.vz * dt * flow / T;
+    }
     // thrown: the speed falls off evenly to nothing over the knock's time (it covers dist metres; the speed at the
     // middle of this frame's slice)
     if (this.knock) {
@@ -349,6 +361,7 @@ export class Player {
     // the logical facing follows the view, except while an event runs: it keeps facing what was talked to
     // (an event's "move forward" must go there, not where the head happens to turn)
     if (!G.map.interpreter.running()) pc.direction = this.facingDir();
+    this.footing.entered(pc.x, pc.y, fromX, fromY);
     G.swim?.update(dt);
     this.updateHeight(dt);
     this.updateFootsteps(dt, this.runningNow, this.jumpY > 0.05 || this.dodge.t > 0 || !!G.swim?.swimming);
@@ -381,33 +394,53 @@ export class Player {
     G.audio?.playSe({ name, volume: Math.round(volume * STEP_VOLUME), pitch });
   }
 
-  // follow the floor (stairs, slopes, pits) and the cosmetic jump
+  // Keep an airborne player's height in world space as support changes.
   updateHeight(dt) {
     const pc = G.map.playerChar;
-    const wet = G.swim?.swimming ? G.swim.feet(pc.fx, pc.fy, G.vr ? Math.max(0.6, this.headWorld(tmpV).y - this.rig.position.y) : G.settings.eyeHeight) : null;
-    const target = wet ?? (G.floorAt ? G.floorAt(pc.fx, pc.fy) : 0);
+    const wet = G.swim?.swimming || G.swim?.contact ? G.swim.feet(pc.fx, pc.fy, G.vr ? Math.max(0.6, this.headWorld(tmpV).y - this.rig.position.y) : G.settings.eyeHeight) : null;
+    const physical = this.footing?.active;
+    const ground = wet ?? (G.floorAt ? G.floorAt(pc.fx, pc.fy) : 0);
+    const support = physical ? this.footing.support(pc) : -Infinity;
+    const target = this.footing?.home && Number.isFinite(support) ? support : Math.max(ground, support);
     if (this.floorY === undefined) this.floorY = target;
-    if (target < this.floorY - 0.3) {            // stepped off an edge: fall
+    const airborne = physical && (this.jumpY > 0 || this.jumpV > 0);
+    if (airborne) {
+      const feet = this.floorY + (this.jumpY || 0);
+      this.floorY = target;
+      this.jumpY = Math.max(0, feet - target);
+      this.fallV = 0;
+    } else if (target < this.floorY - 0.3) {            // stepped off an edge: fall
       this.fallV = (this.fallV || 0) + 9.8 * dt;
       this.floorY = Math.max(target, this.floorY - this.fallV * dt);
     } else {
       this.fallV = 0;
       this.floorY += (target - this.floorY) * Math.min(1, dt * (wet === null ? 14 : 6));
     }
-    // jump (A / C): only a feel thing, collision stays on the grid
+    // C or a right-stick flick. Scripted movement and shared worlds
+    // retain their original jump and collision rules.
     if (this.jumpY === undefined) { this.jumpY = 0; this.jumpV = 0; }
     // (in the sandbox one leaps higher, twice more from the air, and floats down while the button is kept)
-    const free = G.sandbox?.active ? G.sandbox : null, down = this.jumpY <= 0;
+    const free = G.sandbox?.active ? G.sandbox : null, down = this.jumpY <= 0 && !(this.fallV > 0);
     if (down) this.leaps = 0;
-    if ((down || free && this.leaps < 3) && this.canMove() && G.input.jumpPressed() && !G.ui.consumedConfirm) {
-      this.jumpV = !free ? 3.1 : down ? 4.6 : 7.2; this.leaps++;
+    const limit = free ? 3 : physical ? 2 : 1;
+    if ((down || this.jumpY > 0 && this.leaps < limit) && this.canMove() && G.input.jumpPressed() && !G.ui.consumedConfirm) {
+      this.jumpV = physical ? down ? 6 : 7.2 : !free ? 3.1 : down ? 4.6 : 7.2;
+      this.leaps = (this.leaps || 0) + 1;
       G.audio?.playSe(G.seAt(this.leaps > 1 ? 'Wind7' : 'Jump1', 60, this.leaps > 1 ? 130 : 100));
     }
     if (this.jumpV !== 0 || this.jumpY > 0) {
       this.jumpV -= 9.8 * (free?.weight ?? 1) * dt;
       if (free && this.jumpV < -1.6 && G.input.jumpHeld?.()) this.jumpV = -1.6;
       this.jumpY += this.jumpV * dt;
-      if (this.jumpY <= 0) { this.jumpY = 0; this.jumpV = 0; G.input.haptic('left', 0.2, 40); G.input.haptic('right', 0.2, 40); }
+      if (physical && this.jumpV > 0) {
+        const cap = this.footing.ceiling(pc, this.floorY + this.jumpY);
+        if (this.floorY + this.jumpY > cap) { this.jumpY = Math.max(0, cap - this.floorY); this.jumpV = 0; }
+      }
+      if (this.jumpY <= 0) {
+        const water = G.swim?.contact;
+        if (water && !water.frozen && this.jumpV < -1.5) G.scenery?.splash?.(water.x, water.z, water.level, 0.55, -this.jumpV);
+        this.jumpY = 0; this.jumpV = 0; G.input.haptic('left', 0.2, 40); G.input.haptic('right', 0.2, 40);
+      }
     }
     // (carried over walls - startCarry: held up there till the player can move again, then let down)
     if (this.carry && this.carry.phase !== 'down' && this.canMove()) this.carry.phase = 'down';
@@ -464,7 +497,7 @@ export class Player {
       // (a cell the player is thrown onto is not stepped on: no door or trap goes off by a knockback)
       // (nor by a co-op phantom: the world it walks is another player's - only its traps, a boss fight by the rules and,
       // the guests going their own way, its ways out - coop.js phantomTouch)
-      if (!pc.moveRouteForcing && G.time >= this.knockedUntil) {
+      if (!pc.moveRouteForcing && !this.footing?.home && G.time >= this.knockedUntil) {
         if (!G.coop?.phantom) G.map.onPlayerTile(pc.x, pc.y);
         else G.coop.phantomTouch(G.map.eventsXy(pc.x, pc.y).filter(ev => ev.triggerIn([1, 2]) && !ev.normalPriority()), 'touch');
       }
@@ -505,7 +538,7 @@ export class Player {
   // World grabs use the same event and co-op authority path as the action button.
   // Never grant inventory directly or report an event that refused to start.
   // (from the water nothing of the story's is begun: it may stand where one cannot walk to yet)
-  outOfReach() { return !!G.swim?.swimming && !G.sandbox?.active; }
+  outOfReach() { return !!(G.swim?.swimming || this.footing?.home) && !G.sandbox?.active; }
   startActionEvent(ev) {
     const map = G.map, pc = map?.playerChar;
     if (!pc || !this.canMove() || this.outOfReach() || G.ui?.sceneOpen || G.combat?.gripAdjust || map.interpreter.running()) return false;
@@ -637,7 +670,7 @@ export class Player {
       }
       if (!moved) break;
     }
-    return [px - 0.5, py - 0.5];
+    return this.footing?.works ? this.footing.collide(px - 0.5, py - 0.5) : [px - 0.5, py - 0.5];
   }
   // is the edge between cell (i,j) and its neighbour in dir (6 or 2) blocked for the player,
   // considering which side the player is on (one-way passages)
@@ -650,7 +683,13 @@ export class Player {
     if (!inA || !inB) return true;
     const onA = d === 6 ? px < i + 1 : py < j + 1;
     const [x, y, way] = onA ? [i, j, d] : [ni, nj, 10 - d];
-    return !m.playerEdgePassable(x, y, way) && !G.swim?.edge(x, y, way);       // (into, through and out of deep water - swim.js)
+    const footing = this.footing;
+    if (footing?.active && (footing.home || this.jumpY > 0) &&
+        Math.abs((d === 6 ? px - i : py - j) - 1) < R) {
+      const over = footing.edge(x, y, onA ? ni : i, onA ? nj : j);
+      if (over !== null) return !over;
+    }
+    return !m.playerEdgePassable(x, y, way, !!footing?.works) && !G.swim?.edge(x, y, way);       // (into, through and out of deep water - swim.js)
   }
 
   checkBump(mvx, mvy, fx, fy) {

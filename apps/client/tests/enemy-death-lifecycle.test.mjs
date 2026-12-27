@@ -125,9 +125,10 @@ test('a lethal field hit replaces the drawing once with textured volume and clea
   combat.killEnemy(enemy);
   assert.equal(b.chunks.all.length, count);
   assert.equal(b.blood.mesh.count, 24);
-  const spray = b.blood.mesh;
+  const spray = b.blood.mesh, lifetime = b.blood.drops[0].left;
+  assert.ok(lifetime >= 2.2 && lifetime <= 3);
   b.update(0.5, true);
-  assert.equal(b.blood.drops[0].left, 2.2);
+  assert.equal(b.blood.drops[0].left, lifetime);
   b.restore(0);
   assert.equal(spray.count, 0);
   combat.reviveEnemy(enemy);

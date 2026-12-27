@@ -6,11 +6,21 @@
 
 The following are design goals and evaluation methods. The [mechanics guide](game-mechanics.md) records the rules currently in the game.
 
+## Checking the renderer
+
+Compare WebGPU and WebGL 2 with the same view, display scale and character. Check the reticle against targets behind a wall, windup visibility through fragments, blood and Cleave edges, reflections at the bank, the transition into stopped time, and the first frame after release. Rewind across a collapsed building. Compare the restored stones and collision surface. Frame rate is useful only if geometry, lighting and spell timing are still present. Repeat on a headset before claiming VR parity.
+
+## Checking impacts and rewind
+
+Compare the same camera and shoreline strikes in both orders. Record input-to-impact behavior, frame intervals, and time spent waiting for the next physics result separately. Kick a falling piece, remove its support, slice it and rewind while pieces are still moving. Look for a second impact on release, a fragment returning to its future position, a newly solid wall enclosing the player or a chip visible through a nearer wall. Check short holds and a stroke that crosses all three impacts. Keep the same playback speed and destruction radius in both runs.
+
 ## Painted art checks
 
 Keep stage, equipment, distance and lighting fixed. With solid artwork both on and off, circle a living enemy and check its original drawing, windup, hit flash and break cue. Repeat with field sprites enabled. Check that a companion still turns and walks in 3D with solid artwork enabled.
 
-Compare a nonlethal hit, automatic revival, a lethal strike and lethal crossed Cleave strokes. Only the last two should release fragments and blood. Watch for a duplicate image on the kill frame and confirm one reward. Pause during the spray, rewind, then reset the sandbox. Check several simultaneous kills for frame time and readable enemy cues. Repeat in a headset to judge stereo depth.
+Compare hits that remove 1%, 10% and 50% of maximum HP. The spray should grow with the wound while leaving the windup readable. Repeat on a boss with a larger health pool. Grit should limit the spray to HP actually lost. Automatic revival should skip it. A lethal strike or crossed Cleave should produce one death burst with fragments. Watch for a duplicate image on the kill frame and confirm one reward. Reverse a Cleave stroke and watch the main spray follow the new direction. Compare the first bounce of an enemy fragment with a piece of stone. Pause during the spray, rewind, then reset the sandbox. Check several simultaneous kills for frame time and readable enemy cues. Repeat in a headset to judge stereo depth.
+
+For performance comparisons, replay the same hits and cuts before and after the change. Include a full 192-drop pool, one light hit and a crowd of recurring hits. Check the draw count, CPU frame time and ground queries. Time the actual fragmentation and physics separately from the spray. Compare indexed and expanded versions of the same model with a fixed random seed.
 
 ## Decide what a move is good for
 
@@ -24,7 +34,7 @@ Before adding or tuning a move, write one sentence in the player's voice. For ex
 | Cleave | Precise lines reward aim and positioning | A miss wastes a paid drawing. Stone and defended targets can survive. |
 | Explosion | A large payoff against clustered targets | Charging creates risk. Moving targets may escape. |
 | Time Fracture | Spend earned actions to rescue a bad position or execute a planned sequence | Using one charge now gives up the chance to bank a longer window |
-| Time Stop | Spend MP to control the world and rewind damage to scenery | Upkeep competes with the next spell. It cannot undo a combat loss. |
+| Time Stop | Spend MP to reverse enemy movement, incoming shots, water and scenery damage | Upkeep competes with the next spell. HP loss and completed kills stand. |
 
 If a move is fastest, safest, cheapest and strongest at once, first identify which advantage makes it fun. Keep that advantage and adjust one of the others. If a move is rarely chosen, watch whether the player noticed it, understood it and could aim it before increasing damage.
 
@@ -35,6 +45,60 @@ Test solo destruction with an old settings file that disabled Chaos. Verify that
 Keep the original encounters and difficulty table in charge of enemy power. A returning player should feel the advantage of leveling up. In solo Chaos, a strong enemy can destroy cover and force the player to react to wider attacks. Derive those effects from the attacking enemy's own stats.
 
 Compare the same enemy at a fixed difficulty against a level 1 and a level 99 leader. Verify identical enemy stats, attack warnings and terrain damage, including after respawn and in hidden troop slots. Use the same target defense when comparing raw damage. Then change only the original difficulty column and verify its rates apply once. Check that the player's Explosion radius stays fixed during this second test. Check boss phase triggers, fixed damage and a heavy swing beside a scripted gate.
+
+## Destruction under load
+
+Choose between a narrow, aimed cut and a broad, expensive shock. A large blast should destroy supported targets out to its visible front as that front arrives. An aimed cut should preserve its line through a structure and leave sections that can be struck again. Keep the skill's cost, damage, reach and story consequences identical across detail levels.
+
+1. Run the same cast at levels 1, 30 and 99 with Free Magic off. Swap ATK and MAT. Check a blade, a magic wave, a native area skill, a healing skill and an enemy cast. The attacker supplies the stats. A healing action should never inherit an offensive burst.
+2. Compare a short wall and a loaded tower. Damage the supports, then repeat with a clean plane. Check that heavy pieces tip toward the break, dust appears at the support and landing, and a protected event remains usable.
+3. Run three direct Explosion impacts in the isolated sandbox at ticks 0, 24 and 48 with level 99 and 100,000 ATK and MAT. Check the crater on the first simulation tick, the number of standing stones, valid poses, rewind through both later impacts and release into another cast. Include a shoreline and an overlapping small dig in separate runs.
+4. Step across the 8 m and 25 m boundaries. Check visible chips at the moment of impact, large pieces that remain cuttable and a clear view of enemy cues. Keep trails readable on a moving enemy, then remove a stained wall and rewind. Verify that drops, marks and trails leave together.
+5. Compare median and 95th-percentile CPU time under identical map, camera and hardware conditions. Include GPU render time and dropped headset frames in device tests. The [benchmark notes](developer-notes.md#destruction-library-and-performance) describe the limits of the automated measurements.
+
+### Preserve impact under load
+
+Keep the first visible crater, collision surface, cut plane, offensive stats, MP and enemy result aligned with the cast. Spend less time on tiny debris and distant collision detail first. Keep large pieces available for a follow-up cut. Test at both low and high load. Dust can differ between runs, but the spell should remove the same supports in both runs.
+
+In the sandbox, drop a large wall section onto a loose prop and repeat over an anchored prop. Check that one landing can damage the loose target once, that a bounce cannot charge another hit and that story interactions remain available. Test on a shoreline, freeze the wave, rewind, then cast in a different direction. Check for floating turf, dry gaps, stale water heights and fragments resting on the old floor. Repeat with workers and GPU compute unavailable.
+
+### Check extreme-stat impacts
+
+Use sandbox map 9990 at level 99 with ATK and MAT set to 100,000. Hit the same structures with Explosion three times, 24 simulation steps apart at 60 Hz. Compare the first hit and the two overlapping hits at a fixed viewpoint. Record the slowest step and the 95th percentile over 270 steps. Check both terrain and physics separately. Including a cold run catches the first crater stall.
+
+Check that the hole appears with the blast and the player can walk down and back out before detail finishes. Keep a nearby plate in view and try to cut it. A distant piece may use a simpler collision shape. Check that no piece waits suspended in the air, the last wall falls, work queues drain and a time stop followed by rewind restores the scene. Repeat near a protected event and a shore before drawing conclusions about story maps.
+
+### Check a partial rewind
+
+On Map 104 or 207, freeze disturbed water, let the ice form and hold Time until the ice gives way. Release, inspect the frozen image, then resume. The wave should continue from the chosen moment. Repeat past the strike to remove the hollow and delayed ice. Check a falling tree, a live projectile and a moving enemy. Rewind past launch and confirm no explosion, damage or item refund. Check a defeated foe and a boss separately. Neither should re-enter combat or award loot.
+
+Stand inside a destroyed prop or scripted gate, rewind, then step out. The object should return without starting its event or closing around the player. Repeat with a roaming enemy, a menu pause, headset removal and a transfer.
+
+## Check jumps and environmental contact
+
+Try the same approach walking, jumping once and jumping again near the apex. A crate should need one jump and a 4 m wall should reward timing. Break the support and check the fall, then walk through a doorway below intact overhead stone. Approach a sealed route from both sides. Check the return path, transfer triggers and save position.
+
+Compare walking, wading, floating and crossing ice. Test a current against a solid wall and jump out of the flow. Keep control in a collapse by limiting repeated shoves, with a shorter distance in VR. Repeat with knockback disabled and during rewind. The cost of a missed jump is position and time, with no extra HP or MP charge.
+
+## Check ground support
+
+In the sandbox, chip one foot of a chess piece, then cut under the entire base. A shallow chip should spare the piece. Once the base goes, the piece should fall. Repeat beside a second piece and confirm it stays upright on intact ground. Surround a patch of grass with overlapping craters and leave a narrow connection. Break the connection, rewind the last hit, then rewind the whole sequence. Check for hovering grass, slabs that stay asleep, duplicate props and invisible collision. Repeat next to an exit and an active event. Their triggers must still work.
+
+The 0.30-meter threshold gives shallow strikes room to chip the surface. Requiring every foot of a prop to lose support rewards aiming at the base. Compare the same spell and stats on each pass. MP and direct damage should be unchanged.
+
+Compare the same missing supports under a wood roof and a heavy stone upper floor. The heavier load should give way first near the failure threshold. Use the same cut across both next. A clean cut should still follow the plane exactly. The player can aim at a loaded support to cause a larger collapse or cut a precise section to retain cover. Check that neither choice changes spell price, damage or permission to travel.
+
+For performance comparisons, measure the first large hit on a fresh map as well as repeated impacts. Measure the slowest frames and count completed terrain edits. A fixed frame count covers more simulation time on a slower build. Use the fixed-step test for matching work, then compare the playable shoreline and rewind separately.
+
+## Check water coverage
+
+Measure the water in the lake and its connected craters together. Dig twice, move the wave window away, return and rewind. A larger hole in a closed lake should lower its surface without increasing the settled volume. A dry bank should stop producing splashes and buoyancy. Check that a second lake across an intact ridge is unchanged and that the original passage and event restrictions still apply.
+
+In sandbox map 9990, open a 28 m radius crater on the lake edge. Stand near ground level and look across the boundary between moving and still water. Check once during a wave and once after it settles. Extend the basin with a second hit inland. The surface should reach the submerged part of the connected depression at the new waterline. An intact ridge keeps an isolated pit dry. Use a blade and frost to check that deliberate water displacement still works. Rewind through both blasts.
+
+## Check sandy shores
+
+On sandbox map 9990, aim at the sand at tile (13, 23). Compare a small blast, a wide blast and a blade cut along the shore with the same attacks inland. A sandy edge should give way before nearby rock, with the same MP spend and blast reach. Hit the flooded patch again and rewind across both impacts. Check a protected exit and verify the beach never provides a shortcut past a locked route.
 
 ## Check map damage
 

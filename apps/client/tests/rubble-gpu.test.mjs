@@ -19,6 +19,22 @@ test('dense rubble falls normally without compute support', () => {
   pool.dispose();
 });
 
+test('native compute accepts a synchronous pipeline and never destroys a borrowed render device', async t => {
+  const api = await import('../src/world/rubble-gpu.js?native-test');
+  const calls = [];
+  const device = {
+    addEventListener() {},
+    createShaderModule() { return 'shader'; },
+    createComputePipeline(desc) { calls.push(desc); throw new Error('unsupported'); },
+    destroy() { calls.push('destroy'); },
+  };
+  // Reject the first compilation to exercise cleanup before allocating any buffers.
+  t.mock.method(console, 'warn', () => {});
+  assert.equal(await api.loadRubbleGPU(device), false);
+  assert.deepEqual(calls, [{ layout: 'auto', compute: { module: 'shader', entryPoint: 'step' } }]);
+  assert.equal(api.rubbleDevice(), undefined);
+});
+
 test('a late readback never blocks a frame or overwrites rewind, a new chip or CPU fallback', async t => {
   const lost = Promise.withResolvers();
   let read, size, unmapped = 0, destroyed = 0;

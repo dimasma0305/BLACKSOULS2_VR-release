@@ -1,26 +1,37 @@
-// The renderer stays on WebGL. A single optional WebGPU device handles dense
-// batches of loose chips. No gameplay, map passage or damage depends on it.
+// The browser owns a separate compute device. The native host lends its
+// render device. No gameplay, map passage or damage depends on compute.
 import { rubbleShader } from './rubble-shader.js';
 
 export const HEADS = 4096, CELL = 0.55, SMALL = 0.11;
 
 const IN = 28, OUT = 16;
 let loading, engine;
+export const rubbleDevice = () => engine?.device;
 
-export function loadRubbleGPU() {
-  return loading ||= prepare().catch(() => false);
+// Dawn's native JS adapter exposes synchronous pipeline creation only.
+// Keep compilation in the loading phase on either host.
+export async function computePipeline(device, module, entryPoint) {
+  const desc = { layout: 'auto', compute: { module, entryPoint } };
+  return device.createComputePipelineAsync ? device.createComputePipelineAsync(desc) : device.createComputePipeline(desc);
 }
-async function prepare() {
-  const adapter = await globalThis.navigator?.gpu?.requestAdapter();
-  if (!adapter || adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter) return false;
-  const device = await adapter.requestDevice();
+
+export function loadRubbleGPU(sharedDevice = null) {
+  return loading ||= prepare(sharedDevice).catch(() => false);
+}
+async function prepare(sharedDevice) {
+  let device = sharedDevice;
+  if (!device) {
+    const adapter = await globalThis.navigator?.gpu?.requestAdapter();
+    if (!adapter || adapter.info?.isFallbackAdapter || adapter.isFallbackAdapter) return false;
+    device = await adapter.requestDevice();
+  }
   let lost = false;
   const disable = () => { lost = true; if (engine?.device === device) engine = null; };
-  device.lost.then(disable);
+  device.lost?.then(disable);
   device.addEventListener('uncapturederror', disable);
   try {
     const module = device.createShaderModule({ code: rubbleShader(HEADS, CELL, SMALL) });
-    const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'step' } });
+    const pipeline = await computePipeline(device, module, 'step');
     const context = { device, pipeline };
     // Warm the actual dispatch and readback while loading. A driver may
     // accept a pipeline yet fail at first use. Check a free-fall step too.
@@ -35,14 +46,14 @@ async function prepare() {
       const y = new Float32Array(trial.read.getMappedRange())[1];
       trial.read.unmap();
       if (lost || Math.abs(y - (10 - 14 / 3600)) > 0.0001 || !Number.isFinite(y)) {
-        device.destroy();
+        if (!sharedDevice) device.destroy();
         return false;
       }
     } finally { trial.dispose(); }
     engine = context;
     return true;
   } catch (error) {
-    device.destroy();
+    if (!sharedDevice) device.destroy();
     console.warn('Rubble compute unavailable', error);
     return false;
   }
@@ -102,9 +113,11 @@ export class RubbleGPU {
       if (wall) top = wallAt(b.x, b.z, b.y);
       if (!water && b.air > 0 && b.y > b.land + 2.5) b.air--;
       else { b.land = water ? water.y : floorAt(wall ? b.x : x, wall ? b.z : z); b.air = 4; }
-      b.w.toArray(a, k + 12); a[k + 15] = b.low; a[k + 19] = b.lean;
+      b.w.toArray(a, k + 12); a[k + 15] = b.low; a[k + 19] = b.lean + Math.round((b.grip ?? 0.55) * 100);
       a[k + 20] = top <= b.y + 0.05 ? Math.max(b.land, top) : b.land;
-      a[k + 21] = +wall; a[k + 22] = dt; a[k + 23] = gravity;
+      // Sign carries wall contact. The integer part marks simplified
+      // fragments and the fractional part is their floor restitution.
+      a[k + 21] = (wall ? 1 : -1) * ((b.simple ? 1 : 0) + (b.bounce ?? 0.28)); a[k + 22] = dt; a[k + 23] = gravity;
       a[k + 24] = water?.vx || 0; a[k + 25] = water?.vz || 0;
       a[k + 26] = wet ? (b.floats ? 1.5 : 0.55) : 0; a[k + 27] = b.age + dt;
     }
@@ -120,7 +133,7 @@ export class RubbleGPU {
   }
   submit(n) {
     const { device, pipeline } = this.context;
-    device.queue.writeBuffer(this.src, 0, this.input, 0, n * IN);
+    device.queue.writeBuffer(this.src, 0, n * IN === this.input.length ? this.input : this.input.subarray(0, n * IN));
     device.queue.writeBuffer(this.hash, 0, this.grid);
     const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
     pass.setPipeline(pipeline); pass.setBindGroup(0, this.group);

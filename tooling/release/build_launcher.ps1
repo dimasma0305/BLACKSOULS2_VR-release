@@ -38,6 +38,11 @@ if ($engineSources.Count -ne 2) { throw 'Incomplete engine source provenance' }
 $engineOutput = Join-Path $output 'BlacksoulsVR.Engine.exe'
 & $compiler /nologo /codepage:65001 /warnaserror /optimize+ /platform:anycpu /target:winexe /main:BlacksoulsVR.Program "/out:$engineOutput" $references /r:System.Management.dll "/win32icon:$icon" $engineSources
 if ($LASTEXITCODE -ne 0) { throw 'Engine source build failed' }
+# The Linux Electrobun package uses the same reviewed service through Wine.
+# This binary is not part of the Windows installer or portable launcher.
+$desktopService = Join-Path $repoRoot 'apps/desktop/linux/Server.cs'
+& $compiler /nologo /codepage:65001 /warnaserror /optimize+ /platform:anycpu /target:exe /main:BlacksoulsVR.DesktopServer "/out:$output/SoulsServer.exe" $references /r:System.Management.dll $engineSources $desktopService
+if ($LASTEXITCODE -ne 0) { throw 'Desktop service build failed' }
 $engineProvenance = [ordered]@{
     schema = 1
     upstream_commit = $enginePin.commit

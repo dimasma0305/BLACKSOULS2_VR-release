@@ -1,3 +1,5 @@
+import { lakesOf, surfaceOf, balanceLakes } from './lake-volume.js';
+import { connected } from './basin.js';
 // Lakes, rivers and seas with the richer scenery on (scenery.js): where the original lays its water tiles there is a bed of earth
 // that slopes down from the shore, and clear water over it - shallow it shows the ground, deep it takes the colour the tile is
 // drawn in, and it mirrors what stands round it. Looks only: where one can walk is as before, and the original's own water tiles
@@ -6,7 +8,7 @@ import * as THREE from 'three';
 import { TS, isA1, isWater, isWaterfall, isVisible } from './tiles.js';
 import { hidePart, showPart } from './breakables.js';
 import { RICH, RELIEF } from './surface.js';
-import { PIT, dip, edgeOf, landOf, spanOf } from './craters.js';
+import { FINE, PIT, dip, landOf, spanOf } from './craters.js';
 import { aside } from './borders.js';
 import { worldFx } from './worldfx.js';
 import { pixelTexture } from '../data/assets.js';
@@ -144,7 +146,7 @@ const TOP = `
   if (vDeep < 0.012) discard;
   #else
   vec4 there;
-  if (vDeep < -0.03 || moved(at.xz, there)) discard;
+  if (vDeep < 0.012 || moved(at.xz, there)) discard;
   #endif
   float away = length(eye); eye /= away;
   // (far off its small waves are too fine to see one by one, and would only glitter)
@@ -263,10 +265,35 @@ function bankSheet(banks) {
   return { canvas, uv: (n, u, v) => [(n % cols * S + pad + u * TS) / canvas.width, 1 - (Math.floor(n / cols) * S + pad + v * TS) / canvas.height] };
 }
 
+export const floodBasin = (water, land, banks) => connected(water, land, banks, WATER.sunk);
+
+// Share vertices within each pool tile. Sample at the same resolution as
+// the ground, including narrow cuts between two coarse blast craters.
+function poolTile(b, land, { x, y, floor, n, level, source }) {
+  // Fully submerged interiors only need a single quad. Keep the fine
+  // grid where the waterline crosses the terrain.
+  const grid=land.tile(x,y).h;
+  if (grid && floor+land.h(x*FINE+FINE/2,y*FINE+FINE/2)<level-3 &&
+      grid.every(v=>floor+v<level-.1) && Math.max(land.h((x+1)*FINE,y*FINE),
+        land.h(x*FINE,(y+1)*FINE),land.h((x+1)*FINE,(y+1)*FINE))+floor<level-.1) n = 1;
+  const start = b.lvl.length, step = FINE / n;
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+    const bed = floor + land.h(x * FINE + i * step, y * FINE + j * step);
+    b.pos.push((x + i / n) * T, level, (y + j / n) * T);
+    b.nor.push(0, 1, 0);
+    b.col.push(...source.tone);
+    b.lvl.push(bed);
+    if (i && j) {
+      const a = start + (j - 1) * (n + 1) + i - 1, c = a + n + 1;
+      if (Math.min(b.lvl[a], b.lvl[a + 1], b.lvl[c], bed) <= level + 0.02) b.idx.push(a, c, a + 1, a + 1, c, c + 1);
+    }
+  }
+}
+
 export class Water {
   // beyond(x, y): what lies past the map's edge there - { y, tone } ground, 'water', or null
   // ground(x, y): the whole drawing of what lies there (borders.js), or null
-  constructor(mesh, grid, { pixels, ground = null, beyond = () => null, renderer = null } = {}) {
+  constructor(mesh, grid, { pixels, ground = null, beyond = () => null, loops = false, renderer = null } = {}) {
     this.renderer = renderer; this.hidden = []; this.levels = []; this.frame = 0; this.group = null; this.sides = [];
     const { w, h } = grid, cells = new Map(), key = (x, y) => x + y * w, inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
     for (const c of mesh.waters || []) {
@@ -321,6 +348,7 @@ export class Water {
       let plain = true;
       for (let dy = -R; dy <= R && plain; dy++) for (let dx = -R; dx <= R; dx++) { const o = at(x + dx, y + dy); if (!same(o, level) || o.wade) { plain = false; break; } }
       const k = plain ? 1 : N, step = N / k, body = srgb(tone);
+      cell.top=top; cell.first=top.lvl.length;
       const ids = [], tid = [], slot = plain ? 0 : bankOf(x, y, level);
       if (plain) this.plain.set(key(x, y), bot.pos.length / 3); else this.spots.set(key(x, y), { level, wade: cell.wade, first: bot.pos.length / 3, y: [], near: [], tone: body, kind });
       for (let j = 0; j <= k; j++) for (let i = 0; i <= k; i++) {
@@ -354,10 +382,10 @@ export class Water {
     this.built = built;
     const sheet = bankSheet(banks);
     bot.uv = bot.uv.map(a => sheet.uv(...a)); this.blank = sheet.uv(0, 0.5, 0.5);
-    this.uniforms = { mirror: { value: null }, mirrorFrom: { value: new THREE.Matrix4() }, mirrorOn: { value: 0 }, mirrorAt: { value: 0 }, ringCount: { value: 0 }, ring: { value: Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)) } };
+    this.uniforms = { richTime: { value: 0 }, mirror: { value: null }, mirrorFrom: { value: new THREE.Matrix4() }, mirrorOn: { value: 0 }, mirrorAt: { value: 0 }, ringCount: { value: 0 }, ring: { value: Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -99, 0)) } };
     this.group = new THREE.Group(); this.group.name = 'water';
     // water that is moved (waves.js): one patch of nodes, drawn where its data says, and what is dug out of the bed
-    this.waves = new Waves(); this.strikes = []; this.cellAt = at; this.shoreAt = shore; this.meshes = mesh; this.silt = silt; this.hollow = new Map(); this.sunk = new Map();
+    this.waves = new Waves(); this.waves.useGPU = true; this.strikes = []; this.cellAt = at; this.shoreAt = shore; this.meshes = mesh; this.silt = silt; this.hollow = new Map(); this.sunk = new Map();
     const sheet2 = new THREE.DataTexture(this.waves.data, WAVES.n, WAVES.n, THREE.RGBAFormat, THREE.FloatType);
     this.uniforms.live = { value: sheet2 }; this.uniforms.liveAt = { value: new THREE.Vector2() }; this.uniforms.liveOn = { value: 0 };
     this.bedMat = dressed(new THREE.MeshLambertMaterial({ map: pixelTexture(sheet.canvas), vertexColors: true, side: THREE.DoubleSide }), { vert: BED_VERT, pars: `${PARS}varying float vUnder;`, extra: this.uniforms, key: 'lake-bed',
@@ -367,6 +395,8 @@ export class Water {
     for (const t of tops.values()) t.mesh = this.add(built(t, 'bed'), this.topMats.get(t.murky), true);
     this.tops = tops;
     this.addLive(); if (cells.size) Water.practise();
+    this.lakes=lakesOf(this, DEEP-WATER.sunk, loops);
+    this.waves.conserve=this.lakes.some(l=>!l.open);
     this.float(mesh, cells);
     for (const cell of cells.values()) for (const p of cell.parts) { hidePart(p); this.hidden.push(p); }
   }
@@ -414,15 +444,21 @@ export class Water {
     // (as its triangles are laid)
     const N = this.parts, u = (x / T - cx) * N, v = (z / T - cy) * N, i = Math.min(N - 1, Math.floor(u)), j = Math.min(N - 1, Math.floor(v)), a = u - i, b = v - j, n = N + 1;
     const mix = l => { const p = l[j * n + i], q = l[j * n + i + 1], r = l[(j + 1) * n + i], t = l[(j + 1) * n + i + 1]; return a + b <= 1 ? p + (q - p) * a + (r - p) * b : t + (r - t) * (1 - a) + (q - t) * (1 - b); };
-    const near = Math.min(9, mix(s.near.map(d => Math.min(d, 9))));
+    const near = Math.min(9, mix(s.boundedNear ??= s.near.map(d => Math.min(d, 9))));
     return { y: mix(s.y), k: 1 - smooth(1.1, 2.4, near), near, level: s.level, wade: s.wade, ground: s.ground };
   }
   // the water at any spot: { level, y } - y: its bed - or null; a crater it ran into is water too
   at(x, z) {
-    const o = this.still(x, z);
-    if (!o || !this.waves.on) return o;
-    const w = this.waves.at(x, z);
-    return w ? { ...o, level: Math.max(w.level, w.y), y: w.y, vx: w.vx, vz: w.vz, ice: w.ice } : o;
+    const o = this.lying(x, z);
+    if (!o) return null;
+    // The live solver already sampled the carved bed. Do not evaluate
+    // every past strike again for a result that would be overwritten.
+    const w = this.waves.on && this.waves.at(x,z);
+    if (w) {
+      o.level = Math.max(w.level,w.y); o.y = w.y;
+      o.vx = w.vx; o.vz = w.vz; o.ice = w.ice;
+    } else if (this.strikes.length) o.y -= this.deeper(x,z);
+    return o.level>o.y+WAVES.film?o:null;
   }
   // ... and where it is when nothing moves it
   still(x, z) {
@@ -432,11 +468,19 @@ export class Water {
   }
   lying(x, z) {
     if (!this.group) return null;
+    if(x<0 || z<0 || x>=this.w*T || z>=this.h*T) return null;
+    const c=this.byCell.get(Math.floor(x/T)+Math.floor(z/T)*this.w);
     const b = this.lay(x, z);
-    if (b) return { level: b.level, y: b.y + (this.dug ? dip(this.craters, x, z) * b.k : 0) };
-    const c = this.byCell.get(Math.floor(x / T) + Math.floor(z / T) * this.w);
-    if (c) return { level: c.level, y: c.level + WATER.sunk - DEEP };
-    for (const o of this.open) if (edgeOf(o.c, x, z) < 1) { const y = o.c.floor + dip(this.craters, x, z); if (y < o.level) return { level: o.level, y }; }
+    if (b) {
+      const drop = this.bankLand ? this.bankLand.at(x, z) : this.dug ? dip(this.craters, x, z) : 0;
+      return { level: surfaceOf(c), y: b.y + drop * b.k };
+    }
+    if (c) return { level: surfaceOf(c), y: c.level + WATER.sunk - DEEP };
+    const pool = this.flooded?.get(Math.floor(x / T) + Math.floor(z / T) * this.w);
+    if (pool && x >= 0 && z >= 0 && x < this.w * T && z < this.h * T) {
+      const y = pool.floor + (this.bankLand || landOf(this.craters)).at(x, z);
+      if (y < pool.level) return { level: pool.level, y, pool: true, opened: pool.opened };
+    }
     return null;
   }
   // rings from (x, z), force 0-1
@@ -445,7 +489,7 @@ export class Water {
     if (!u) return;
     const i = this.rung = ((this.rung ?? -1) + 1) % RINGS;
     if (this.waves.on && force > 0.2) this.waves.press({ x, z, r: 0.45 + 0.35 * force, head: 5 * force, for: 0.07 });
-    u.ring.value[i].set(x, z, RICH.richTime.value, force); u.ringCount.value = Math.max(u.ringCount.value, i + 1);
+    u.ring.value[i].set(x, z, u.richTime.value, force); u.ringCount.value = Math.max(u.ringCount.value, i + 1);
   }
   // where reeds stand: [{ x, z, y }] in the shallows, in clumps. thick(x, z): 0-1
   reeds(thick, dice) {
@@ -456,52 +500,159 @@ export class Water {
     }
     return out;
   }
-  // the bed goes down under a crater that reaches it, and the crater, once it lies open to the water, fills
-  dig(craters, size = T / 8) {
+  // Only the lake owns triangles on the wet side. A pending hit can
+  // move these vertices without rebuilding pools or recording a strike.
+  previewBanks(land, plans) {
     if (!this.group || !this.spots.size) return;
-    const known = this.ran;
-    this.craters = craters; this.grew();
-    const list = craters.filter(c => c.shore), land = landOf(craters), bed = this.bedMesh.geometry.attributes.position, changed = new Set(), n = this.parts + 1;
-    if (!list.length && !this.dug) return;
-    this.dug = list.length > 0; this.open = [];
-    for (const [id, s] of this.spots) {
-      const cx = id % this.w, cy = (id / this.w) | 0, by = list.filter(c => Math.hypot((cx + 0.5) * T - c.x, (cy + 0.5) * T - c.z) < spanOf(c) * PIT.rim + T);
-      if (!by.length && !s.dug) continue;
-      s.dug = by.length > 0;
-      const deep = s.top && this.tops.get(s.kind).mesh.geometry.attributes.bed;
-      s.y.forEach((y, q) => {
-        const x = (cx + (q % n) / this.parts) * T, z = (cy + Math.floor(q / n) / this.parts) * T, v = by.length ? land.at(x, z) * (1 - smooth(1.1, 2.4, Math.min(9, s.near[q]))) : 0;
-        if (this.sunk.has(id)) this.sunk.get(id)[q] = y + (v < 0 ? v - 0.1 * Math.min(1, -v * 8) : 0);
-        else bed.setY(s.first + q, y + (v < 0 ? v - 0.1 * Math.min(1, -v * 8) : 0));
-        if (deep) { deep.setX(s.top[1] + q, y + v); changed.add(deep); }
-      });
-    }
-    bed.needsUpdate = true;
-    for (const a of changed) a.needsUpdate = true;
-    if (this.pools) { for (const m of this.pools) { m.removeFromParent(); m.geometry.dispose(); } this.pools = null; }
-    const by = new Map();
-    // (what the lake once ran into it does not leave, unless the ground was mended)
-    const ran = this.ran || new WeakMap(); this.ran = new WeakMap();
-    for (const c of list) {
-      const open = ran.get(c) || this.opens(c, land), tile = c.r > PIT.most + 0.01 && !c.half ? size * 4 : size;
-      if (!open) continue;
-      this.ran.set(c, open); this.open.push({ c, level: open.level });
-      const b = by.get(open.kind) || by.set(open.kind, { pos: [], nor: [], col: [], lvl: [], idx: [], seen: new Set() }).get(open.kind), R = spanOf(c) + tile;
-      for (let i = Math.floor((c.x - R) / tile); i * tile < c.x + R; i++) for (let j = Math.floor((c.z - R) / tile); j * tile < c.z + R; j++) {
-        const x = i * tile, z = j * tile, k = `${tile > size ? 'g' : ''}${i},${j}`;
-        if (b.seen.has(k) || this.spots.has(Math.floor((x + tile / 2) / T) + Math.floor((z + tile / 2) / T) * this.w)) continue;
-        const beds = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([p, q]) => c.floor + land.at(x + p * tile, z + q * tile));
-        if (Math.min(...beds) > open.level + 0.02) continue;
-        b.seen.add(k);
-        const o = b.lvl.length;
-        [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([p, q], m) => { b.pos.push(x + p * tile, open.level, z + q * tile); b.nor.push(0, 1, 0); b.col.push(...open.tone); b.lvl.push(beds[m]); });
-        b.idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3);
+    const ids = new Set();
+    for (const c of plans) if (c.shore) {
+      const r = spanOf(c) * PIT.rim + T;
+      const x1 = Math.min(this.w - 1, Math.floor((c.x + r) / T)), y1 = Math.min(this.h - 1, Math.floor((c.z + r) / T));
+      for (let y = Math.max(0, Math.floor((c.z - r) / T)); y <= y1; y++) {
+        for (let x = Math.max(0, Math.floor((c.x - r) / T)); x <= x1; x++) {
+          const id = x + y * this.w;
+          if (this.spots.has(id)) ids.add(id);
+        }
       }
     }
-    // (the lake runs into one that was not open to it before)
-    const now = this.open.map(o => o.c).filter(c => !known?.has(c));
-    if (now.length) { this.fresh = now; this.grew(); this.stir(now[0].x, now[0].z); }
+    if (!ids.size && !this.pendingBanks) return;
+    const touched = this.pendingBanks || new Set();
+    for (const id of ids) touched.add(id);
+    this.pendingBanks = ids.size ? ids : null;
+    this.bankLand = ids.size ? land : null;
+    this.moveBanks(land, touched);
+  }
+  moveBanks(land, ids) {
+    const bed = this.bedMesh.geometry.attributes.position, changed = new Set(), n = this.parts + 1;
+    for (const id of ids) {
+      const s = this.spots.get(id), cx = id % this.w, cy = (id / this.w) | 0;
+      const deep = s.top && this.tops.get(s.kind).mesh.geometry.attributes.bed, sunk = this.sunk.get(id);
+      s.y.forEach((y, q) => {
+        const x = (cx + (q % n) / this.parts) * T, z = (cy + Math.floor(q / n) / this.parts) * T;
+        const h = y + land.at(x, z) * (1 - smooth(1.1, 2.4, Math.min(9, s.near[q])));
+        if (sunk) { sunk[q] = h; this.scooped = true; }
+        else bed.setY(s.first + q, h);
+        if (deep) { deep.setX(s.top[1] + q, h); changed.add(deep); }
+      });
+    }
+    if (ids.size) bed.needsUpdate = true;
+    for (const a of changed) a.needsUpdate = true;
+  }
+  // The crater fills only once its edit commits.
+  nearBank(id, list) {
+    const cx = id % this.w, cy = Math.floor(id / this.w);
+    return list.some(c => Math.hypot((cx + 0.5) * T - c.x, (cy + 0.5) * T - c.z) < spanOf(c) * PIT.rim + T);
+  }
+  basinPlan(craters) {
+    if (!this.group || !this.spots.size || this.byCell.size > 12000) return null;
+    const list = craters.filter(c => c.shore);
+    if (!list.length) return null;
+    const banks = [];
+    for (const [id, s] of this.spots) if (!s.wade && this.nearBank(id, list)) banks.push([id, s.level]);
+    return { banks, water: [...this.byCell.keys()], w: this.w, h: this.h, sunk: WATER.sunk };
+  }
+  dig(craters, edges = null) {
+    if (!this.group || !this.spots.size) return;
+    const known = this.flooded, previous = this.craters || [];
+    this.craters = craters;
+    // Restrict live solver reads to the changed area on incremental hits.
+    // A layout change or a newly connected basin needs the whole patch.
+    if (craters.length > previous.length && (!previous.length || craters[previous.length - 1] === previous.at(-1))) {
+      for (let i = previous.length; i < craters.length; i++) {
+        const c = craters[i];
+        this.grew({ x: c.x, z: c.z, r: spanOf(c) * PIT.rim + T });
+      }
+    } else this.grew();
+    const list = craters.filter(c => c.shore), land = landOf(craters), ids = this.pendingBanks || new Set();
+    this.bankLand = this.pendingBanks = null;
+    if (!list.length && !this.dug && !ids.size) return;
+    this.dug = list.length > 0;
+    for (const [id, s] of this.spots) {
+      const near = this.nearBank(id, list);
+      if (near || s.dug) ids.add(id);
+      s.dug = near;
+    }
+    this.moveBanks(land, ids);
+    if (edges) {
+      this.flooded = new Map();
+      for (let i = 0; i < edges.length; i += 2) {
+        const id = edges[i], source = this.spots.get(edges[i + 1]);
+        const x = id % this.w, y = Math.floor(id / this.w), t = land.tile(x, y);
+        this.flooded.set(id, { x, y, floor: t.floor, n: t.n, level: source.level, source });
+      }
+    } else this.flooded = floodBasin(this, land, ids);
+    this.balance(land);
+    this.drawPools(land);
+    let fresh = false;
+    for (const [id, tile] of this.flooded) {
+      tile.opened = !known?.has(id);
+      if (tile.opened) fresh = true;
+    }
+    if (fresh || known && known.size !== this.flooded.size) this.grew();
+    if (fresh) {
+      const hit = craters.at(-1);
+      this.fresh = !hit.half && hit.r > PIT.most ? 'basin' : 'channel';
+      this.stir(hit.x, hit.z);
+    }
+  }
+  drawPools(land) {
+    if (this.pools) { for (const m of this.pools) { m.removeFromParent(); m.geometry.dispose(); } this.pools = null; }
+    const by = new Map();
+    this.open=[];
+    for (const tile of this.flooded.values()) {
+      const kind = tile.source.kind;
+      const b = by.get(kind) || by.set(kind, { pos: [], nor: [], col: [], lvl: [], idx: [] }).get(kind);
+      const start=b.idx.length;
+      poolTile(b, land, tile);
+      if(b.idx.length>start) this.open.push(tile);
+    }
     for (const [kind, b] of by) if (b.idx.length) (this.pools ||= []).push(this.add(this.built(b, 'bed'), this.topMats.get(this.tops.get(kind).murky), true));
+  }
+  balance(land) {
+    if(!this.lakes) return false;
+    const changed=balanceLakes(this,land,DEEP-WATER.sunk);
+    if(changed) {
+      this.lowered=this.lakes.some(l=>l.surface<l.level-WAVES.film);
+      this.grew();
+      this.away=true;
+      if(this.liveSource) this.liveOwn.stand.value=surfaceOf(this.liveSource);
+    }
+    // The top, bed shading, reflection and collision must agree even
+    // outside the moving wave grid. Never move the actual lake floor.
+    const dirty=new Set(), bottom=this.bedMesh.geometry.attributes;
+    for(const c of this.cells) {
+      const id=c.x+c.y*this.w, bank=this.spots.get(id), hole=this.hollow.has(id);
+      const level=surfaceOf(c);
+      if(!changed && !hole && !c.wasHole) continue;
+      c.wasHole=hole;
+      const {position,bed}=c.top.mesh.geometry.attributes;
+      const n=bank?this.parts:1, first=bank?bank.first:this.plain.get(id);
+      for(let j=0,q=0;j<=n;j++) for(let i=0;i<=n;i++,q++) {
+        position.setY(c.first+q,level);
+        bottom.level.setX(first+q,level);
+        const y=this.sunk.get(id)?.[q]??bottom.position.getY(first+q);
+        const cut=hole?this.memo((c.x+i/n)*this.parts,(c.y+j/n)*this.parts):0;
+        bed.setX(c.first+q,y-cut);
+      }
+      dirty.add(c.top.mesh.geometry);
+      for(const pad of c.pads||[]) {
+        const a=pad.geometry.attributes.position;
+        for(let i=0;i<4;i++) a.setY(pad.start+i,level+.012);
+        dirty.add(pad.geometry);
+      }
+    }
+    if(dirty.size) bottom.level.needsUpdate=true;
+    for(const g of dirty) {
+      g.attributes.position.needsUpdate=true;
+      if(g.attributes.bed) g.attributes.bed.needsUpdate=true;
+      g.boundingSphere=null;
+    }
+    return changed;
+  }
+  settleBed() {
+    if(!this.lakes) return;
+    const land=landOf(this.craters);
+    if(this.balance(land) && this.flooded?.size) this.drawPools(land);
   }
   // ---- struck by magic ---------------------------------------------------------------------------------------
   // how much is dug out of its bed at a spot, m: nothing at the shore, whose own ground craters.js digs, nor under a bridge's foot
@@ -526,7 +677,7 @@ export class Water {
   probe() {
     const m = this.meshes, floors = new Map(), land = this.craters?.length ? landOf(this.craters) : null, fresh = this.fresh;
     const under = (cx, cy) => {
-      const k = `${cx},${cy}`;
+      const k = (cx+4096)*16384 + cy;
       if (!floors.has(k)) {
         const inside = cx >= 0 && cy >= 0 && cx < this.w && cy < this.h, s = inside ? null : this.shoreAt(cx, cy);
         // (a wall's top may be flooded as little as gone through)
@@ -536,7 +687,12 @@ export class Water {
     };
     return (x, z) => {
       const o = this.still(x, z) || (x % T === 0 || z % T === 0 ? this.still(x - 1e-3, z) || this.still(x, z - 1e-3) || this.still(x - 1e-3, z - 1e-3) : null);
-      if (o) return { bed: o.y, level: o.level, dry: !!fresh && !this.lay(x, z) && fresh.some(c => edgeOf(c, x, z) < 1) };
+      if (o) {
+        // A new narrow channel can fill over time. Recentring for it
+        // must not drain an older pool that has just entered the grid.
+        const dry = fresh === 'channel' && o.opened;
+        return { bed: o.y, level: o.level, dry, flood: fresh === 'basin' || o.pool && !dry };
+      }
       const cx = Math.floor(x / T), cy = Math.floor(z / T), y = under(cx, cy), c = this.cellAt(cx, cy);
       if (c) return { bed: c.level + WATER.sunk - DEEP, level: c.level };
       if (y === null) return null;
@@ -544,20 +700,24 @@ export class Water {
     };
   }
   // the bed is another than what was read: about there, or anywhere
-  grew(box = null) { this.grown = box && this.grown !== true ? [...(this.grown || []), box] : true; }
+  grew(box = null) {
+    if (!box || this.grown === true || this.grown?.length >= 8) this.grown = true;
+    else (this.grown ||= []).push(box);
+  }
   reread(probe) { if (this.grown === true) this.waves.read(probe); else for (const b of this.grown || []) this.waves.read(probe, b); this.grown = null; }
   // the water about a place is reckoned from now on
   stir(x, z) {
     if (!this.group) return false;
-    const w = this.waves, was = w.on;
+    const w = this.waves, was = w.on, revision = w.revision;
     const probe = this.probe();
     if (!w.begin(x, z, probe)) this.reread(probe);
     this.grown = null; this.fresh = null;
-    if (!was) { w.paint(); const c = this.cells.reduce((a, b) => (Math.hypot((b.x + 0.5) * T - x, (b.y + 0.5) * T - z) < Math.hypot((a.x + 0.5) * T - x, (a.y + 0.5) * T - z) ? b : a)); this.wear(c); }
+    if (w.revision !== revision) w.paint();
+    if (!was) { const c = this.cells.reduce((a, b) => (Math.hypot((b.x + 0.5) * T - x, (b.y + 0.5) * T - z) < Math.hypot((a.x + 0.5) * T - x, (a.y + 0.5) * T - z) ? b : a)); this.wear(c); }
     this.shown();
     return true;
   }
-  wear(c) { this.liveMat.color.setRGB(c.tone[0] / 255, c.tone[1] / 255, c.tone[2] / 255, THREE.SRGBColorSpace); this.liveOwn.murk.value = c.tone[2] < Math.max(c.tone[0], c.tone[1]) * 1.02 ? 3.6 : 1.25; this.liveOwn.stand.value = c.level; }
+  wear(c) { this.liveSource=c; this.liveMat.color.setRGB(c.tone[0] / 255, c.tone[1] / 255, c.tone[2] / 255, THREE.SRGBColorSpace); this.liveOwn.murk.value = c.tone[2] < Math.max(c.tone[0], c.tone[1]) * 1.02 ? 3.6 : 1.25; this.liveOwn.stand.value = surfaceOf(c); }
   shown() {
     const u = this.uniforms, w = this.waves;
     u.liveOn.value = w.on ? 1 : 0; u.liveAt.value.set(w.x0, w.z0);
@@ -572,7 +732,7 @@ export class Water {
       if (shallows) this.shallows = true;
       // (so many that the first are long forgotten under the rest)
       if (this.strikes.length > 159) this.strikes.shift();
-      this.strikes.push(c); this.sink(c); this.grew({ x, z, r: c.reach });
+      this.strikes.push(c); this.sink(c); this.settleBed(); this.grew({ x, z, r: c.reach });
     }
     this.stir(x, z);
     const w = this.waves;
@@ -588,17 +748,23 @@ export class Water {
   lift(x, z, r, high, more = {}) { if (this.stir(x, z)) this.waves.press({ x, z, r, head: -high, for: 0.05, one: true, ...more }); }
   // a frame. Whether anything moves
   flow(dt) {
+    if (this.uniforms && dt > 0) this.uniforms.richTime.value += dt;
     if (this.scooped) this.scoop();
     if (!this.waves?.on || !(dt > 0)) return false;
+    // A later strike can deepen an already connected basin without
+    // starting a new wave. Refresh its bed before the next simulation step.
+    const dirty = !!this.grown;
+    if (dirty) this.reread(this.probe());
     this.cold = (this.cold || []).filter(c => { if ((c.left -= dt) > 0) return true; this.waves.freeze(c.x, c.z, c.r); return false; });
     if (this.waves.update(Math.min(dt, 0.1)) || !this.waves.on) this.shown();
+    else if (dirty) { this.waves.paint(); this.shown(); }
     return this.waves.on;
   }
   // the bed drawn as it is dug now, about a hole
   sink(c = null) {
     const N = this.parts, cells = new Set();
     for (const o of c ? [c] : [...this.strikes, ...(this.was || [])]) for (let y = Math.floor((o.z - o.reach) / T); y <= Math.floor((o.z + o.reach) / T); y++) for (let x = Math.floor((o.x - o.reach) / T); x <= Math.floor((o.x + o.reach) / T); x++) { const w = x >= 0 && y >= 0 && x < this.w && y < this.h && this.byCell.get(x + y * this.w); if (w && (!w.wade || this.shallows || this.sunk.has(x + y * this.w))) cells.add(w); }
-    const memo = new Map(), low = (gx, gz) => { const k = `${gx},${gz}`; if (!memo.has(k)) memo.set(k, this.deeper(gx * T / N, gz * T / N)); return memo.get(k); };
+    const memo = new Map(), low = (gx, gz) => { const k = gx*65536 + gz; if (!memo.has(k)) memo.set(k, this.deeper(gx * T / N, gz * T / N)); return memo.get(k); };
     for (const w of cells) {
       const id = w.x + w.y * this.w; let any = false;
       for (let j = 0; j <= N && !any; j++) for (let i = 0; i <= N && !any; i++) any = low(w.x * N + i, w.y * N + j) > 0;
@@ -635,7 +801,7 @@ export class Water {
       for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
         const f = bank ? bank.first + j * (N + 1) + i : -1;
         const gx = w.x * N + i, gz = w.y * N + j, h = y(gx, gz, w.level), s = T / N, dx = y(gx - 1, gz, h) - y(gx + 1, gz, h), dz = y(gx, gz - 1, h) - y(gx, gz + 1, h), l = Math.hypot(dx, 2 * s, dz), d = seen.get(`${gx},${gz}`)[1], g = hash(gx * 0.7, gz * 0.7);
-        b.pos.push(gx * s, h, gz * s); b.nor.push(dx / l, 2 * s / l, dz / l); b.lvl.push(w.level); b.uv.push(bank ? [as.uv.getX(f), as.uv.getY(f)] : this.blank);
+        b.pos.push(gx * s, h, gz * s); b.nor.push(dx / l, 2 * s / l, dz / l); b.lvl.push(surfaceOf(w)); b.uv.push(bank ? [as.uv.getX(f), as.uv.getY(f)] : this.blank);
         // (mud, then clay, then dark stone; each in bands)
         const k = smooth(0, 0.5, d), band = 0.86 + 0.2 * Math.sin(d * 5 + g), clay = smooth(0.6, 1.8, d + g * 0.5), rock = smooth(2.2, 3.6, d + g * 0.8), mud = [92, 78, 58], e = [0, 1, 2].map(q => ((mud[q] * (1 - clay) + [128, 92, 60][q] * clay) * (1 - rock) + [92, 88, 84][q] * rock) * band);
         const o = bank ? [as.color.getX(f), as.color.getY(f), as.color.getZ(f)] : this.silt(null, 9, w.level - h - d, w.tone); c.setRGB(e[0] / 255, e[1] / 255, e[2] / 255, THREE.SRGBColorSpace);
@@ -647,20 +813,14 @@ export class Water {
     if (this.hole) this.hole.geometry = g; else { this.hole = this.add(g, this.bedMat, false); this.hole.name = 'lake-hole'; }
   }
   // holes younger than `since` are gone again; at: only those there, r m round
-  mend(since, at = null, r = 0) {
+  mend(since, at = null, r = 0, playback = false) {
     if (!this.group || !this.strikes.length && !this.waves.on) return;
     const left = this.strikes.filter(c => (at ? Math.hypot(c.x - at.x, c.z - at.z) > r : c.born < since));
-    if (left.length < this.strikes.length) { this.was = this.strikes; this.strikes = left; this.shallows = left.some(s => s.shallows); this.sink(); this.was = null; this.scoop(); this.grew(); }
+    if (left.length < this.strikes.length) { this.was = this.strikes; this.strikes = left; this.shallows = left.some(s => s.shallows); this.sink(); this.was = null; this.settleBed(); this.scoop(); this.grew(); }
+    // RewindScene supplies the full dynamic patch during playback.
+    if (playback) return;
     if (!at && since === -Infinity) { this.waves.stop(); this.cold = []; } else if (this.waves.on) this.reread(this.probe());
     this.shown();
-  }
-  // the water a crater lets in: that of the bank it cuts below the surface, or null
-  opens(c, land) {
-    for (let r = spanOf(c) * 0.95; r > 0.1; r -= 0.12) for (let a = 0; a < 6.283; a += 0.15) {
-      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, at = this.lay(x, z);
-      if (at && at.near < 0.3 && at.y + land.at(x, z) * at.k < at.level - 0.03) { const s = this.spots.get(Math.floor(x / T) + Math.floor(z / T) * this.w); if (Math.abs(s.level + WATER.sunk - c.floor) < 0.1) return s; }
-    }
-    return null;
   }
   // the sea going on past the map's edge
   spread(x0, z0, x1, z1, level) {
@@ -692,6 +852,7 @@ export class Water {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
       this.add(g, mat, false);
+      list.forEach((c,k)=>(c.pads ||= []).push({geometry:g,start:4*k}));
       this.pads.push(mat);
     }
   }
@@ -702,16 +863,22 @@ export class Water {
     if (!u) return;
     if (!r || !scene || !camera || r.xr?.isPresenting || this.broken) { u.mirrorOn.value = 0; return; }
     let best = null, near = M.far;
-    for (const c of this.cells) { const d = Math.hypot((c.x + 0.5) * T - head.x, (c.y + 0.5) * T - head.z); if (d < near && head.y > c.level) { near = d; best = c; } }
+    const consider=c=>{
+      const d=Math.hypot((c.x+.5)*T-head.x,(c.y+.5)*T-head.z);
+      if(d<near && head.y>surfaceOf(c)) { near=d; best=c; }
+    };
+    this.cells.forEach(consider);
+    this.open.forEach(consider);
     if (!best) { u.mirrorOn.value = 0; return; }
     const now = performance.now(), took = Math.min(200, now - (this.last || now));
     this.last = now; this.slow = (this.slow || 0) * 0.9 + took * 0.1;
     // (not when no water is to be seen, seldom while there is much to do; and at once when it comes into view)
     camera.updateWorldMatrix(true, false);
     sight.setFromProjectionMatrix(whole.multiplyMatrices(camera.projectionMatrix, seen.copy(camera.matrixWorld).invert()));
-    if (!this.cells.some(c => sight.intersectsSphere(tile.set(spot.set((c.x + 0.5) * T, c.level, (c.y + 0.5) * T), T)))) { this.away = true; return; }
+    const visible=c=>sight.intersectsSphere(tile.set(spot.set((c.x+.5)*T,surfaceOf(c),(c.y+.5)*T),T));
+    if (!this.cells.some(visible) && !this.open.some(visible)) { this.away = true; return; }
     const busy = this.slow > M.busy;
-    if (this.frame++ % (busy ? M.seldom : M.every) && !this.away && u.mirrorOn.value && Math.abs(best.level - u.mirrorAt.value) < 0.01) return;
+    if (this.frame++ % (busy ? M.seldom : M.every) && !this.away && u.mirrorOn.value && Math.abs(surfaceOf(best) - u.mirrorAt.value) < 0.01) return;
     this.away = false;
     const size = r.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(64, Math.floor(size.x * M.scale)), h = Math.max(64, Math.floor(size.y * M.scale));
     if (!this.sheet || this.sheet.width !== w || this.sheet.height !== h) {
@@ -721,7 +888,7 @@ export class Water {
       this.sheet.isXRRenderTarget = true; this.sheet.texture.colorSpace = THREE.SRGBColorSpace; this.sheet.texture.internalFormat = 'RGBA8';
       this.eye = new THREE.PerspectiveCamera(); this.eye.matrixAutoUpdate = false; this.eye.matrixWorldAutoUpdate = false;
     }
-    const L = best.level, eye = this.eye;
+    const L = surfaceOf(best), eye = this.eye;
     // (mirrored in the plane y = L; turned the right way round again sideways, or every face would show its back)
     const flip = new THREE.Matrix4().set(1, 0, 0, 0, 0, -1, 0, 2 * L, 0, 0, 1, 0, 0, 0, 0, 1);
     eye.matrixWorld.multiplyMatrices(flip, camera.matrixWorld).multiply(new THREE.Matrix4().makeScale(1, -1, 1));
@@ -746,6 +913,7 @@ export class Water {
     finally { r.setRenderTarget(target); r.autoClear = wasAuto; scene.matrixWorldAutoUpdate = auto; for (const o of hide) o.visible = true; }
   }
   dispose() {
+    this.waves?.gpu?.dispose();
     for (const p of this.hidden) showPart(p);
     this.hidden = [];
     if (!this.group) return;

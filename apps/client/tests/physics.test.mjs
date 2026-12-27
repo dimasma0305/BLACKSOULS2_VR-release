@@ -148,6 +148,27 @@ test('many at once: the small ones crumble, and there is an end to breaking', t 
   assert.ok(slabs.all.length <= 64 && loose.length > 20, `${slabs.all.length} ${loose.length}`); for (let i = 0; i < 700; i++) { slabs.ready(); s.update(1 / 60); slabs.update(1 / 60); } assert.equal(slabs.moving, false);
 });
 
+test('distant ground pieces fly immediately while their colliders are built in batches', t => {
+  const previous = G.combat;
+  t.after(() => { G.combat = previous; });
+  G.combat = { destruction: { eye: V(0, 0, 0) } };
+  const s = field(t), chunks = new Chunks(new THREE.Group(), { solids: s });
+  const add = x => chunks.add({ geometry: new THREE.BoxGeometry(0.5, 0.5, 0.5), half: [0.25,0.25,0.25] },
+    V(x, 4, 0), { plate: true, v: V(0, 2, 0), w: V(0, 0, 0) });
+  const far = Array.from({ length: 12 }, (_, i) => add(28 + i));
+  const near = add(1);
+  const update = () => chunks.update(1 / 60, () => 0, () => -Infinity);
+  update();
+  assert.equal(far.filter(c => c.body).length, 6);
+  assert.ok(near.body);
+  assert.ok(far.slice(6).every(c => c.p.y > 4));
+  update();
+  assert.ok(far.every(c => c.body));
+  chunks.dispose();
+  assert.equal(s.all.size, 0);
+  assert.equal(s.frozen.size, 0);
+});
+
 test('parts of trees and barrels are bodies among the others; in the grip of a hole they are not', t => {
   const s = field(t), group = new THREE.Group(), chunks = new Chunks(group, { solids: s }); assert.equal(chunks.solids, s);
   const c = { ...thing(0, 2, 0), kind: 'rock', mesh: new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4)), half: [0.2, 0.2, 0.2], scale: 1, r: 0.35, tough: 99, age: 0 };
@@ -194,4 +215,24 @@ test('a piece taken away while the heap is being looked over stops nothing', t =
   assert.ok([...s.all].every(b => b.frozen)); s.round = null; s.audit(4); const first = s.round.list.slice(0, 3); assert.ok(first.every(b => b.on));
   for (const b of first) { b.on = new Set([{ frozen: true }]); s.remove(b); }
   s.audit(9); run(s, 5); assert.equal(s.all.size, 3); assert.ok(all.slice(3).every(o => Math.abs(o.p.y - 0.3) < 0.04));
+});
+
+test('chess bases fail only below the dug feet, fall into the crater and rewind', t => {
+  const { works, go } = yard(t, 'chess'), f = works.field;
+  const n = f.standing(), at = { x: 0.75, y: 0, z: 0.75 }, bases = [[0, 0], [2, 0]];
+  const land = { tile: () => ({ floor: 0 }), at: () => -0.2 };
+  assert.equal(works.undermine(land, bases, at, 4), 0);
+  assert.equal(f.standing(), n);
+  G.floorAt = x => x < 1 ? -3 : 0;
+  land.at = x => x < 1.5 ? -3 : 0;
+  assert.ok(works.undermine(land, bases, at, 4) > 9);
+  assert.equal(f.stands(0, 0), false);
+  assert.equal(f.stands(2, 0), true);
+  assert.equal(works.undermine(land, bases, at, 4), 0);
+  const [falling] = works.slabs.all, start = falling.p.y;
+  go(0.5);
+  assert.ok(falling.p.y < start - 0.3);
+  works.restore(-Infinity);
+  assert.equal(f.standing(), n);
+  assert.equal(works.slabs.all.length, 0);
 });

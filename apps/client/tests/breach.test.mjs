@@ -434,6 +434,78 @@ test('a shock front reaches near masonry first, launches the rim and excavates t
   assert.ok(!c.cells.size && !breach.chunks.all.some(h => h.building));
 });
 
+test('a mixed impact digs deeper into sand, respects an exit and leaves stone alone', t => {
+  const { breach, map } = place(t, Array(32).fill('.'.repeat(32)));
+  const ground = map.grid.tile.bind(map.grid);
+  map.grid.tile = (x, y, z) => z === 0 && x >= 16 ? 3584 : ground(x, y, z);
+  breach.palette = x => x >= 16 ? [[230, 207, 125]] : [[120, 110, 100]];
+  const at = { x: 24, z: 24.75, y: 0 };
+  G.view.analysis.exits.push({ x: 18, y: 16 });
+  const c = breach.openGround(at, 8, null, { great: true });
+  const same = { ...c, sand: null };
+  assert.ok(c.sand);
+  assert.equal(dipOf(c, 22, at.z), dipOf(same, 22, at.z));
+  assert.ok(dipOf(c, 25, at.z) < dipOf(same, 25, at.z) - 0.5);
+  assert.equal(Math.abs(dipOf(c, 18.5 * T, at.z)), 0);
+  breach.cancelContacts();
+  const cut = { way: 0, half: 2, depth: 0.8 };
+  const blade = breach.openGround({ ...at, x: 25 }, 0.55, cut);
+  assert.ok(dipOf(blade, 25, at.z) < -1);
+  breach.cancelContacts();
+});
+
+test('the bank mesh follows preview and cancellation, and flooded sand accepts another blast', async t => {
+  const { Water } = await import('../src/world/water.js');
+  const rows = Array.from({ length: 32 }, (_, y) => (y < 16 ? '.' : '~').repeat(32));
+  const { breach } = place(t, rows);
+  breach.palette = () => [[230, 207, 125]];
+  const at = { x: 24.75, y: 0, z: 23.25 }, id = 16 + 16 * 32;
+  const water = Object.assign(Object.create(Water.prototype), {
+    group: {}, parts: 2, w: 32, h: 32, byCell: new Map(), spots: new Map(), sunk: new Map(),
+    open: [], strikes: [], craters: [], waves: { on: false }, strike() {}, stir() {},
+    tops: new Map([['c', { murky: false }]]), topMats: new Map(),
+    built: b => ({ ...b, dispose() {} }), add: geometry => ({ geometry, removeFromParent() {} }),
+  });
+  const y = Array(9).fill(-0.2), near = Array(9).fill(0);
+  for (let j = 16; j < 32; j++) for (let i = 0; i < 32; i++) {
+    water.byCell.set(i + j * 32, { level: -0.09 });
+    if (j < 18) water.spots.set(i + j * 32, { level: -0.09, y, near, kind: 'c', tone: [0.1, 0.3, 0.5], first: water.spots.size * 9 });
+  }
+  const pos = new THREE.BufferAttribute(new Float32Array(water.spots.size * 27).fill(-0.2), 3);
+  water.bedMesh = { geometry: { attributes: { position: pos } } };
+  G.scenery = { water };
+  const bed = () => pos.getY(water.spots.get(id).first + 4);
+  const base = bed();
+  const small = breach.openGround(at, 2);
+  assert.equal(small.r, 2);
+  breach.showContacts();
+  assert.ok(bed() < base && G.floorAt(16, 15) < -1);
+  breach.cancelContacts();
+  assert.equal(bed(), base);
+  assert.equal(G.floorAt(16, 15), 0);
+  const fire = () => breach.craterSoon(at, 8, null, { great: true, quiet: true, scale: 1 });
+  fire(); breach.showContacts();
+  assert.equal([...breach.contacts][0].r, 8);
+  assert.ok(bed() < -1);
+  assert.ok(Math.abs(bed() - water.still(at.x, 24.75).y) < 1e-5);
+  breach.works.finish();
+  const first = G.floorAt(16, 15);
+  assert.ok(first < -2);
+  assert.ok(water.open.length && water.pools[0].geometry.idx.length);
+  assert.ok(water.flooded.has(16 + 15 * 32));
+  assert.ok(breach.wet(at));
+  fire(); breach.showContacts();
+  assert.ok(G.floorAt(16, 15) < first);
+  breach.works.finish();
+  assert.equal(breach.craters.length, 2);
+  assert.ok(G.floorAt(16, 15) < first);
+  breach.undo(-Infinity, []);
+  assert.equal(bed(), base);
+  assert.equal(G.floorAt(16, 15), 0);
+  assert.equal(water.open.length, 0);
+  assert.equal(water.bankLand, null);
+});
+
 test('the first playable cut opens before queued terrain finishes and vanishes on rewind', t => {
   const { breach } = place(t, Array(28).fill('.'.repeat(28)));
   const at = { x: 20.25, z: 20.25, y: 0 };
@@ -512,6 +584,18 @@ test('a capped shock publishes its walkable bowl and GPU heights before the firs
   assert.equal(sample(32, 40), 0);
   assert.equal(sample(24, 32), 0);
   assert.equal(breach.contactLand, null);
+  const plots = () => [...breach.earth.userData.plots.values()];
+  assert.ok(plots().length > 0);
+  assert.ok(plots().every(m => m.geometry.isInstancedBufferGeometry && m.material === breach.impactSoil));
+  const depth = sample(32, 32);
+  G.three = { renderer: { capabilities: { maxVertexTextures: 0 } } };
+  breach.layEarth();
+  assert.ok(plots().every(m => !m.geometry.isInstancedBufferGeometry && m.material === breach.soil));
+  assert.equal(sample(32, 32), depth);
+  G.three.renderer.capabilities.maxVertexTextures = 8;
+  breach.layEarth();
+  assert.ok(plots().every(m => m.geometry.isInstancedBufferGeometry));
+  assert.equal(sample(32, 32), depth);
   breach.clear();
   assert.equal(DUG.dugOn.value, 0);
 });
@@ -598,8 +682,11 @@ test('a large shock shares time with masonry and paints one scar over its bowl a
   breach.trenchesSoon([[{ x: 40, z: 24 }, { way: 0, half: 2, split: true }]]);
   const go = t.mock.method(breach.works, 'go', () => {});
   breach.advanceGround(1);
+  assert.ok(breach.contactLand, 'the crater must be live even when background work waits');
+  assert.equal(go.mock.callCount(), 0);
   breach.advanceGround(7);
-  assert.deepEqual(go.mock.calls.map(call => call.arguments[0]), [8, 4]);
+  breach.advanceGround(0);
+  assert.deepEqual(go.mock.calls.map(call => call.arguments[0]), [2, 4]);
   breach.works.finish();
   assert.ok(breach.floorAt(15.5, 15.5) < -4);
   assert.equal(breach.craters.length, 2);
@@ -786,6 +873,24 @@ test('blast removes a shore barrier without draining water or disabling a transf
   assert.equal(ev.starts, 1);
   breach.undo(-Infinity, []);
   assert.ok(!c.passes(ev));
+  breach.clear();
+});
+
+test('rewind waits for a scripted barrier to be clear and closes it without running the event', t => {
+  const ev = barrier(0);
+  const { breach, map, blow } = place(t, ['.......', '...#...', '.......'], { events: [ev] });
+  map.playerChar.moveto(2, 1);
+  breach.startChaos();
+  assert.ok(blow(2, 1, 6, 5));
+  const c = breach.chaos;
+  map.playerChar.moveto(3, 1);
+  breach.rewind(0);
+  assert.ok(c.passes(ev));
+  map.playerChar.moveto(2, 1);
+  c.update();
+  assert.ok(!c.passes(ev));
+  assert.equal(c.cell(3, 1), null);
+  assert.equal(ev.starts, 0);
   breach.clear();
 });
 
@@ -1293,4 +1398,40 @@ test('stair damage preserves the incline and both landings on a non-loop map', t
   breach.undo(-Infinity, []);
   assert.deepEqual(geometry.index.array, original);
   breach.clear(); geometry.dispose();
+});
+
+test('craters release foundation tiles but preserve event and exit platforms', t => {
+  const { breach } = place(t, Array(18).fill('.'.repeat(18)), { events: [{ x: 10, y: 8, page: {} }] });
+  G.view.analysis.exits.push({ x: 8, y: 10 });
+  const seen = [];
+  G.sandbox = { active: true, works: {
+    field: { stands: (x, y) => x === 8 && y === 8 || x === 10 && y === 8 || x === 8 && y === 10 },
+    undermine(land, cells) { seen.push(...cells); assert.ok(land.at(8.5 * T, 8.5 * T) < -0.3); },
+  } };
+  const at = { x: 8.5 * T, y: 0, z: 8.5 * T };
+  const opts = { great: true, shock: true, quiet: true, scale: 1 };
+  const contact = breach.openGround(at, 8, null, opts);
+  assert.ok(contact);
+  assert.deepEqual(seen, []);
+  breach.crater(at, 8, true, null, { ...opts, contact });
+  assert.deepEqual(seen, [[8, 8]]);
+  assert.ok(G.floorAt(8, 8) < -0.3);
+  assert.equal(G.floorAt(10, 8), 0);
+  assert.equal(G.floorAt(8, 10), 0);
+  breach.undo(-Infinity, []);
+  assert.equal(G.floorAt(8, 8), 0);
+});
+
+test('the last overlapping blast drops the isolated turf and rewinding it brings the patch back', t => {
+  const { breach } = place(t, Array(20).fill('.'.repeat(20)));
+  const x = 10.5 * T, z = x;
+  for (let i = 0; i < 6; i++) {
+    breach.time = i + 1;
+    const a = i * Math.PI / 3;
+    breach.crater({ x: x + 2.6 * Math.cos(a), z: z + 2.6 * Math.sin(a) }, 2.55, true, null, { quiet: true, scale: 1 });
+  }
+  assert.ok(G.floorAt(10, 10) < -0.3, String(G.floorAt(10, 10)));
+  assert.ok(breach.craters.some(p => p.points && p.born === 6));
+  breach.undo(5.5, []);
+  assert.ok(G.floorAt(10, 10) > -0.3);
 });

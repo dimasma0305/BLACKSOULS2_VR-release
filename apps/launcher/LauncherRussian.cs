@@ -8,6 +8,8 @@ namespace BlacksoulsCommunity
         private static readonly Dictionary<string, string> Messages = new Dictionary<string, string>
         {
             { "Saves and exported files are kept in this app's saves folder.", "Сохранения и экспортированные файлы хранятся в папке saves этого приложения." },
+            { "Auto", "Авто" },
+            { "Electrobun opens a built-in game window. Choose Chrome or Edge in Advanced options to use a browser.", "Electrobun открывает встроенное окно игры. Для браузера выберите Chrome или Edge в дополнительных настройках." },
             { "Game folder", "Папка игры" },
             { "Choose game folder", "Выбрать папку игры" },
             { "Language", "Язык" },

@@ -1,0 +1,5 @@
+.hutch/
+build/
+artifacts/
+.cottontail-tmp/
+native/engine/target/

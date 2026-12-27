@@ -34,6 +34,7 @@ jobs:
             apps/launcher/dist/BlacksoulsVR.Engine.exe
             apps/launcher/dist/engine-build.json
             apps/launcher/dist/SteamAchievements.exe
+            apps/launcher/dist/SoulsServer.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -80,8 +81,26 @@ jobs:
         run: python -m unittest discover -s packages/coop-server/tests -p "test_*.py" -v
       - name: Packaging and portable launcher tests
         run: python -m unittest discover -s tests/packaging -p "test_*.py" -v
-      - name: Build distribution and checksum
-        run: python tooling/release/package_release.py
+      - name: Install pinned desktop build tools
+        run: npm --prefix apps/desktop ci --ignore-scripts
+      - name: Package Windows desktop with WebView2
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm --prefix apps/desktop run build
+          if ($LASTEXITCODE -ne 0) { throw 'Electrobun build failed' }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          python tooling/release/package_release.py --desktop --output "dist/BLACKSOULS_VR_$version.zip"
+      - name: Package Linux x64 preview with Chromium
+        if: runner.os == 'Linux'
+        run: |
+          npm --prefix apps/desktop run build:linux
+          npm --prefix apps/desktop run package:linux
+          version=$(node -p "require('./package.json').version")
+          mkdir -p dist
+          cp apps/desktop/artifacts/SoulsDesktop-linux-x64.tar.gz "dist/BLACKSOULS_VR_Linux_x64_$version.tar.gz"
+          cd dist
+          sha256sum *.tar.gz > "BLACKSOULS_VR_Linux_x64_$version.tar.gz.sha256"
       - name: Build installable Python wheel
         run: python -m pip wheel --no-deps --wheel-dir dist ./packages/coop-server
       - name: Build Windows setup EXE from verified distribution

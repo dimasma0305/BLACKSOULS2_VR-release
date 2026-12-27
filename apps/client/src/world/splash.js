@@ -60,6 +60,7 @@ export class Splashes {
     this.drops.count = 0; this.drops.frustumCulled = false; this.drops.renderOrder = 5;
     this.group.add(this.drops);
     this.seed = 1;
+    this.time = 0; this.launches = [];
   }
   // something struck the water at (x, level, z) (m)
   add(x, z, level, power, wide) {
@@ -72,22 +73,49 @@ export class Splashes {
         this.crowns.push(c); this.group.add(c.mesh);
       }
       c ||= this.crowns.reduce((a, b) => a.t > b.t ? a : b);                 // (all in use: the oldest)
-      Object.assign(c, { t: 0, power, wide, seed: this.seed }); c.mesh.position.set(x, level, z); c.mesh.visible = true;
+      Object.assign(c, { t: 0, born: this.time, power, wide, seed: this.seed }); c.mesh.position.set(x, level, z); c.mesh.visible = true;
       shapeCrown(c.mesh.geometry, 0, power, wide, c.seed);
     }
     const n = Math.round(4 + 80 * Math.min(5, power));
     for (let i = 0; i < n && this.live.length < SPLASH.drops; i++) {
       const a = Math.random() * TAU, up = (1.6 + 3.4 * power) * (0.55 + 0.75 * Math.random()), out = (0.35 + 1.5 * Math.random()) * (0.5 + power * 0.9);
-      this.live.push({ x: x + Math.cos(a) * wide, y: level + 0.02, z: z + Math.sin(a) * wide, vx: Math.cos(a) * out, vy: up, vz: Math.sin(a) * out, r: (0.006 + 0.016 * Math.random() ** 3) * (0.8 + 0.5 * Math.min(1.7, power)), level });
+      const d = { born: this.time, x0: x + Math.cos(a) * wide, z0: z + Math.sin(a) * wide, vx: Math.cos(a) * out, up, vz: Math.sin(a) * out, r: (0.006 + 0.016 * Math.random() ** 3) * (0.8 + 0.5 * Math.min(1.7, power)), level };
+      this.live.push(d); this.launches.push(d);
     }
+    if (this.launches.length > 2 * SPLASH.drops) this.launches.splice(0, this.launches.length - 2 * SPLASH.drops);
+  }
+  rewind(back) {
+    this.stop ??= this.time;
+    this.time = this.stop - back;
+    this.live = this.launches.length ? this.launches : [];
+    this.update(0);
+  }
+  resume() {
+    if (this.stop == null) return;
+    this.stop = null;
+    this.launches = this.launches.filter(d => d.born <= this.time);
+    for (const c of this.crowns) if (c.born > this.time) c.born = -Infinity;
   }
   update(dt) {
-    for (const c of this.crowns) if (c.mesh.visible) {
-      c.t += dt;
+    this.time += dt;
+    for (const c of this.crowns) if (c.mesh.visible || this.stop != null) {
+      c.t = this.time - c.born;
+      c.mesh.visible = c.t >= 0;
+      if (!c.mesh.visible) continue;
       if (c.t > Math.max(SPLASH.long, 0.6 + 0.75 * c.power)) c.mesh.visible = false; else shapeCrown(c.mesh.geometry, c.t, c.power, c.wide, c.seed);
     }
     if (!this.live.length && !this.drops.count) return;
-    this.live = this.live.filter(d => { d.vy -= SPLASH.pull * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt; return d.y > d.level; });
+    // Evaluate the same ballistic arc in either direction. The launch
+    // record survives the drop landing, without per-frame snapshots.
+    this.live = this.live.filter(d => {
+      const t = this.time - d.born;
+      if (t < 0) return false;
+      d.vy = d.up - SPLASH.pull * t;
+      d.x = d.x0 + d.vx * t; d.z = d.z0 + d.vz * t;
+      d.y = d.level + 0.02 + (d.up - 0.5 * SPLASH.pull * t) * t;
+      return d.y > d.level;
+    });
+    if (this.live.length > SPLASH.drops) this.live.length = SPLASH.drops;
     // (each as long as it is fast, along its way)
     this.live.forEach((d, i) => {
       WAY.set(d.vx, d.vy, d.vz); const fast = WAY.length() || 1;
@@ -99,7 +127,7 @@ export class Splashes {
   dispose() {
     this.group.removeFromParent(); this.skin.dispose(); this.drops.geometry.dispose(); this.drops.material.dispose(); this.drops.dispose();
     for (const c of this.crowns) c.mesh.geometry.dispose();
-    this.crowns = []; this.live = [];
+    this.crowns = []; this.live = []; this.launches = [];
   }
 }
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), WAY = new THREE.Vector3(), AT = new THREE.Vector3(), SIZE = new THREE.Vector3();

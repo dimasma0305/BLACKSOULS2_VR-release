@@ -7,6 +7,8 @@ import { initAssets } from '../src/data/assets.js';
 import { hidePart, showPart, quadRuns, plugsWay, materialOf, uprightBreaks } from '../src/world/breakables.js';
 import { FALL, coarse, lean } from '../src/world/felling.js';
 import { Debris, blocksOf, stumpPixels } from '../src/world/debris.js';
+import { fracture } from '../src/world/chunks.js';
+import { BloodSpray } from '../src/combat/enemy-death.js';
 import { ordinaryGeometryChunks } from '../src/world/map-geometry.js';
 
 globalThis.addEventListener ||= () => {};
@@ -67,6 +69,23 @@ async function room(t, rows, { events = [], loop = false } = {}) {
   const hit = (x, y, power = 3.9) => { b.time += 1; return b.strike(prop(x, y), power, new THREE.Vector3((x + 0.5) * T, 1, (y + 2) * T)); };
   return { b, combat, mesh, grid, prop, hit, at, sounds, broken: (x, y) => !!b.state.get(b.key(prop(x, y)))?.broken };
 }
+test('rewound props wait for occupants and then restore without casting again', async t => {
+  const { b, hit, at, broken } = await room(t, ['.....', '.c...', '.....']);
+  assert.ok(hit(1, 1, 10));
+  assert.ok(broken(1, 1));
+  const { Chaos } = await import('../src/combat/chaos.js');
+  b.combat.breach = { chaos: { on: true, combat: b.combat, occupied: Chaos.prototype.occupied } };
+  at.fx = at.fy = 1;
+  b.restore(0);
+  assert.ok(broken(1, 1));
+  b.update(0.01, false);
+  assert.ok(broken(1, 1));
+  at.fx = 0;
+  b.update(0.01, false);
+  assert.equal(broken(1, 1), false);
+  assert.equal(b.waitingRestore.size, 0);
+});
+
 test('large shock splinters still require enough wear and respect occupied props and restoration', async t => {
   const { b, prop, broken } = await room(t, ['.....', '.c.c.', '.....'], { events: [{ x: 3, y: 1, characterName: 'someone' }] });
   const from = new THREE.Vector3(0, 0, 0);
@@ -455,6 +474,60 @@ test('Chaos removes a real rail in either direction, and a broken table no longe
   assert.equal(G.map.playerEdgePassable(4, 1, 6), false);
 });
 
+test('indexed fracture keeps the topology and UVs of the expanded surface', () => {
+  const shape = new THREE.BoxGeometry(1, 1.8, 0.4, 5, 8, 2);
+  const expanded = shape.toNonIndexed();
+  const split = (g, flat, flesh) => {
+    let seed = 5;
+    return fracture(g, 7, { flat, flesh, rand: () => (seed = seed * 16807 % 2147483647) / 2147483647 });
+  };
+  for (const [flat, flesh] of [[false, false], [true, false], [false, true]]) {
+    const indexed = split(shape, flat, flesh), plain = split(expanded, flat, flesh);
+    assert.ok(indexed.length > 1);
+    assert.equal(indexed.length, plain.length);
+    indexed.forEach((part, i) => {
+      assert.deepEqual(part.centre, plain[i].centre);
+      for (const key of ['position', 'normal', 'color', 'uv']) {
+        assert.deepEqual(part.geometry.attributes[key].array, plain[i].geometry.attributes[key].array);
+      }
+      assert.equal(part.geometry.attributes.uv.array.some(u => u <= -2), flesh);
+      part.geometry.dispose(); plain[i].geometry.dispose();
+    });
+  }
+  expanded.dispose(); shape.dispose();
+});
+
+test('blood follows the stroke, spreads at contact and recycles its capped mesh', t => {
+  const root = new THREE.Group(), spray = new BloodSpray(root), body = new THREE.Object3D();
+  t.after(() => spray.dispose());
+  const cut = { x: 0, y: 1, z: 0, n: [0, 1, 0], u: [1, 0, 0] };
+  spray.burst(body, 2, [cut]);
+  const sum = spray.drops.reduce((v, d) => v.add(d.v), new THREE.Vector3());
+  assert.ok(sum.x > 20 && Math.abs(sum.y) < 8);
+  const first = spray.drops[0];
+  for (let i = 0; i < 90 && !first.landed; i++) spray.update(1 / 60, () => 0.3);
+  assert.ok(first.landed);
+  assert.ok(Math.abs(first.p.y - 0.306) < 1e-6);
+  const width = () => new THREE.Vector3().fromArray(spray.mesh.instanceMatrix.array).length();
+  const initial = width();
+  spray.update(0.12, () => 0.3);
+  assert.ok(width() > initial);
+  for (let i = 0; i < 8; i++) spray.burst(body, 2, [cut]);
+  const pool = new Set(spray.drops);
+  assert.equal(pool.size, 192);
+  assert.ok(spray.mesh.geometry.index.count / 3 <= 36);
+  for (let i = 0; i < 40; i++) {
+    spray.burst(body, 2, [cut]);
+    spray.update(0.04, () => 0);
+  }
+  assert.ok(spray.drops.every(d => pool.has(d)));
+  assert.equal(root.children.length, 1);
+  assert.ok(spray.mesh.instanceMatrix.array.every(Number.isFinite));
+  spray.clear();
+  spray.burst(body, 2, [cut]);
+  assert.ok(spray.drops.every(d => pool.has(d)));
+});
+
 test('Cleave splits a turned, hovering enemy on both drawn planes and the pieces can be cut again', async t => {
   const { b } = await chaosRoom(t, ['.....', '.....', '.....']);
   const g = new THREE.BoxGeometry(1.4, 2, 0.8).translate(0, 1, 0), original = g.attributes.position.array.slice();
@@ -508,6 +581,13 @@ test('a defeated creature breaks into textured physics fragments with independen
   assert.ok(b.chunks.all.length >= 5);
   const part = b.chunks.all[0], texture = part.mesh.material.map;
   assert.notEqual(texture, map);
+  assert.ok(b.chunks.all.every(c => c.own.flesh));
+  assert.ok(b.chunks.all.some(c => c.mesh.geometry.attributes.uv.array.some(u => u <= -2)));
+  // A soft piece should lose nearly all of its vertical speed on contact.
+  part.p.y = 0.02;
+  part.v.set(0, -5, 0);
+  b.chunks.update(0.02, () => 0, () => -Infinity);
+  assert.ok(part.v.y >= 0 && part.v.y < 0.3);
   let disposed = 0;
   texture.addEventListener('dispose', () => disposed++);
   b.chunks.clear();
@@ -530,4 +610,35 @@ test('Chaos breaks props under live event art without erasing an actor or openin
   b.restore(-Infinity);
   assert.equal(broken(1, 1), false);
   assert.equal(broken(3, 1), false);
+});
+
+test('a crater takes a freestanding crate off the map until rewind', async t => {
+  const rows = Array(13).fill('.'.repeat(13));
+  rows[6] = '......c......';
+  const { b, breach, combat, broken } = await chaosRoom(t, rows);
+  combat.breakables = b;
+  b.time = breach.time = 1;
+  breach.crater({ x: 6.5 * T, z: 6.5 * T }, 3, true, null, { quiet: true, scale: 1 });
+  assert.ok(G.floorAt(6, 6) < -0.3);
+  assert.ok(broken(6, 6));
+  assert.equal(breach.craters.length, 1);
+  breach.undo(0, []);
+  b.restore(0);
+  assert.equal(broken(6, 6), false);
+});
+
+test('a falling section can break an ordinary sandbox prop once and spares a marked exit', async t => {
+  const { b, broken } = await chaosRoom(t, ['.......', '..c.c..', '.......']);
+  G.sandbox = { active: true };
+  G.view.analysis = { exits: [{ x: 4, y: 1 }] };
+  const hit = () => b.landOn({ x: 3.5 * T, y: 0.3, z: 1.5 * T }, 2.2, 11, 8);
+  b.time = 3;
+  hit();
+  assert.ok(broken(2, 1));
+  assert.equal(broken(4, 1), false);
+  const used = b.debris.thrown;
+  hit();
+  assert.equal(b.debris.thrown, used);
+  b.restore(0);
+  assert.equal(broken(2, 1), false);
 });

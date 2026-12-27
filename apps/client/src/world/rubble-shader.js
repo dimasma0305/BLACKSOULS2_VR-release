@@ -71,12 +71,14 @@ fn step(@builtin(global_invocation_id) id: vec3u) {
     p.y = floorY;
     if (v.y < 0.0) {
       let hard = v.y < -1.2;
-      v *= select(vec3f(0.88, 0, 0.88), vec3f(0.45, -0.28, 0.45), hard);
+      let grip = floor(b.shape.w) * 0.01;
+      let slide = 1.0 - select(min(0.12, grip * 0.24), grip, hard);
+      v *= vec3f(slide, select(0., -fract(abs(b.ground.y)), hard), slide);
       if (hard) { w += 3.0 * vec3f(v.z, 0, -v.x); }
     }
   }
   var wake = 0.0;
-  if (b.p.w >= ${small}) {
+  if (abs(b.ground.y) < 1.0 && b.p.w >= ${small}) {
     let cell = vec3i(floor(p / ${cell}));
     // Bound the cost of many shards spawning inside a single block.
     var checks = 0;
@@ -126,11 +128,12 @@ fn step(@builtin(global_invocation_id) id: vec3u) {
       let axis = select(select(vec3f(0,0,1), vertical, best.y >= best.z), vec3f(1,0,0), best.x >= max(best.y, best.z));
       let up = rotate(q, axis);
       let off = acos(min(1.0, abs(up.y)));
-      if (off > b.shape.w + 0.01) {
+      let lean = fract(b.shape.w);
+      if (off > lean + 0.01) {
         let turn = normalize(cross(select(up, -up, up.y < 0.0), vertical));
-        q = spin(q, turn, min(off - b.shape.w, 9.0 * dt));
+        q = spin(q, turn, min(off - lean, 9.0 * dt));
       }
-      rest = low > 0.12 && abs(v.y) < 1.0 && fast < 0.3 && (off <= b.shape.w + 0.02 || low > 1.5);
+      rest = low > 0.12 && abs(v.y) < 1.0 && fast < 0.3 && (off <= lean + 0.02 || low > 1.5);
     }
     rest = rest || low > 4.0 || (b.water.w > 7.0 && fast < 1.5) || (b.water.z != 0.0 && b.water.w > 9.0);
   }

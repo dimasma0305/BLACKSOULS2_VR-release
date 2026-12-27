@@ -16,6 +16,26 @@ const { CHEAT_LOOKS } = await import('../src/world/cheat-view.js');
 const { LOOKS } = await import('../src/world/great-view.js');
 const { T } = await import('../src/world/mapmesh.js');
 
+test('a crowded rewind capture is staggered but a time stop still captures everything immediately', () => {
+  const blocks = Array.from({ length: 1200 }, (_, i) => ({ i, size: 0.12 }));
+  const owner = { time: 0, debris: { blocks } };
+  const magic = new CheatMagic({ breakables: owner });
+  const seen = new Set();
+  magic.motion.record = o => seen.add(o.i);
+  for (let i = 1; i <= 4; i++) {
+    magic.recordMotion(1 / 60);
+    assert.equal(seen.size, 300 * i);
+  }
+  seen.clear();
+  magic.recordMotion(1 / 60);
+  assert.equal(seen.size, 300);
+  seen.clear();
+  magic.halt();
+  assert.equal(seen.size, 1200);
+  magic.rest();
+  assert.equal(magic.sampleGroups, 0);
+});
+
 const STEP = 0.05;
 function world(t, rows = HALL) {
   const w = base(t, rows), hand = { pressed: false, held: false, wheel: 0 }, drawn = [];
@@ -397,6 +417,56 @@ test('time: a press stops the world, held it winds back, a press lets go', t => 
   run(0.2); assert.equal(cheat.flow, 0, 'it stays stopped after');
   run(0.1, true); run(1);
   assert.equal(cheat.still, null); assert.equal(cheat.flow, 1);
+});
+
+test('Time retraces a live shot, then cancels it before launch without triggering a burst', t => {
+  const { cheat, run, combat } = world(t);
+  run(1);
+  const mesh = new THREE.Group();
+  let disposed = 0;
+  mesh.userData.dispose = () => disposed++;
+  combat.spawnProjectile(new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 0, 0), { mesh, speed: 5, life: 3, aoe: 2 });
+  const p = combat.projectiles[0];
+  run(0.5, false, () => { mesh.position.x += 0.25; p.life -= 0.05; p.vel.y -= 0.05; });
+  combat.groundMagic = { shotEnded() { assert.fail('rewind is not a hit'); } };
+  cheat.halt();
+  cheat.rewindFrame({ t: 0, down: 0.3 }, 0.2);
+  assert.ok(mesh.position.x > 1 && mesh.position.x < 3.5);
+  assert.ok(p.vel.y > -0.5 && p.life > 2.5);
+  cheat.rewindFrame({ t: 0.5, down: 0.8 }, 0.4);
+  assert.equal(combat.projectiles.length, 0);
+  assert.equal(disposed, 1);
+  assert.equal(mesh.parent, null);
+  cheat.letGo();
+});
+
+test('Time retraces living enemies and falling logs without changing battle results', t => {
+  const { cheat, run, combat, enemy } = world(t);
+  const foe = enemy(4, 3), boss = enemy(4, 3, { boss: true }), dead = enemy(4, 3);
+  const wanderer = enemy(3, 2, { battle: null });
+  combat.enemies.pop();
+  combat.symbols.set({}, { enemy: wanderer });
+  const log = { a: 0, w: 0, x: 3, y: 1, z: 7, down: false };
+  combat.breakables = { logs: [log], pose(o) { this.angle = o.a; }, time: 4 };
+  run(0.5);
+  foe.fx = boss.fx = dead.fx = wanderer.fx = 9;
+  foe.b.hp = 23; foe.knock.x = 0.3; foe.lift = 2;
+  dead.alive = false;
+  log.a = 1.5; log.down = true;
+  run(0.3);
+  cheat.take('time'); run(0.2); run(0.95, true);
+  assert.ok(cheat.still.back > 0.5);
+  assert.ok(foe.fx < 9 && foe.lift < 2 && wanderer.fx < 9);
+  assert.equal(foe.knock.x, 0);
+  assert.equal(foe.b.hp, 23);
+  assert.equal(boss.fx, 9);
+  assert.equal(dead.fx, 9);
+  assert.equal(dead.alive, false);
+  assert.ok(!log.down && combat.breakables.angle < 1.5);
+  run(0.2); const x = foe.fx;
+  run(0.1, true); run(0.3);
+  assert.equal(foe.fx, x);
+  assert.equal(cheat.still, null);
 });
 
 test('time runs on when another spell is cast', t => {

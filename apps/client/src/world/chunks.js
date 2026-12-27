@@ -2,8 +2,11 @@
 // in plates that fitted together, its own drawing on top and earth beneath. Each is one body that flies, tumbles, knocks,
 // comes to lie on a side and goes to pieces if it is struck again. Everything is made of what was there; no pictures of ours.
 import * as THREE from 'three';
+import { G } from '../core/globals.js';
+import { chipOf, detailAt, FULL, LIMITS, SURFACES, VISUAL } from '../game/destruction-library.js';
 import { whole } from '../core/bit-by-bit.js';
-import { smooth } from './normals.js';
+import { centred } from './fracture.js';
+export { centred, fracture, fracturing } from './fracture.js';
 import { worldFx } from './worldfx.js';
 import { TS } from './tiles.js';
 import { POND } from './debris.js';
@@ -15,125 +18,12 @@ const T = 1.5, GRAVITY = 14, TAU = Math.PI * 2;
 const v1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), ax = new THREE.Vector3(), up = new THREE.Vector3();
 const R = () => Math.random() - 0.5;
 
-// ---- a body in parts -------------------------------------------------------------------------------------
-// Its surface shared out among n places in it, each share given a thickness, dark within and torn at the edge.
-// flat: parts keep to one side of it each, as boards do. -> [{ geometry (about its own middle), centre, half: [x, y, z] }]. rand: 0-1
-export function fracture(source, n, how) { return whole(fracturing(source, n, how)); }
-// the same a little at a time: a large model takes several frames' worth
-export function* fracturing(source, n, { thick = 0.05, flat = false, rand = Math.random } = {}) {
-  const src = source.index ? source.toNonIndexed() : source, P = src.getAttribute('position'), N = src.getAttribute('normal'), C = src.getAttribute('color'), U = src.getAttribute('uv'), tris = P.count / 3;
-  if (!tris) return [];
-  const mid = new Float32Array(tris * 3);
-  for (let t = 0; t < tris; t++) for (let a = 0; a < 3; a++) mid[t * 3 + a] = (P.array[t * 9 + a] + P.array[t * 9 + 3 + a] + P.array[t * 9 + 6 + a]) / 3;
-  // (which way each bit faces counts as distance too, where boards are wanted)
-  if (flat) source.boundingSphere || source.computeBoundingSphere();
-  const aside = flat ? source.boundingSphere.radius * 0.75 : 0, face = new Float32Array(tris * 3);
-  if (flat) for (let t = 0; t < tris; t++) for (let a = 0; a < 3; a++) face[t * 3 + a] = N.array[t * 9 + a] * aside;
-  // (places far from one another, so that no part is a sliver; each bit goes with the nearest)
-  const far = new Float32Array(tris).fill(1e9), whose = new Int32Array(tris);
-  let seeds = 0;
-  yield;
-  for (let t = Math.floor(rand() * tris); seeds < Math.min(n, tris); seeds++) {
-    if (seeds % 4 === 3) yield;
-    const x = mid[t * 3], y = mid[t * 3 + 1], z = mid[t * 3 + 2], u = face[t * 3], v = face[t * 3 + 1], w = face[t * 3 + 2];
-    let most = -1;
-    for (let i = 0, j = 0; i < tris; i++, j += 3) {
-      const d = (mid[j] - x) ** 2 + (mid[j + 1] - y) ** 2 + (mid[j + 2] - z) ** 2 + (flat ? (face[j] - u) ** 2 + (face[j + 1] - v) ** 2 + (face[j + 2] - w) ** 2 : 0);
-      if (d < far[i]) { far[i] = d; whose[i] = seeds; }
-      const r = far[i] * (0.6 + 0.4 * rand());
-      if (r > most) { most = r; t = i; }
-    }
-    if (most < 1e-6) { seeds++; break; }
-  }
-  // the edges where two parts met, or where it was open: there they are closed
-  const pa = P.array, na = N.array, ca = C?.array, cn = C?.itemSize || 3, ids = new Map(), id = new Int32Array(P.count), pairs = new Map(), other = new Int32Array(P.count).fill(-1);
-  // (small whole numbers as names: many times faster to look up)
-  source.boundingBox || source.computeBoundingBox();
-  const lo = source.boundingBox.min, hi = source.boundingBox.max, fine = 1000 / (Math.max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z) || 1);
-  for (let i = 0, j = 0; i < P.count; i++, j += 3) {
-    if (i % 6000 === 0) yield;
-    const k = Math.round((pa[j] - lo.x) * fine) << 20 | Math.round((pa[j + 1] - lo.y) * fine) << 10 | Math.round((pa[j + 2] - lo.z) * fine), had = ids.get(k);
-    if (had === undefined) { id[i] = ids.size; ids.set(k, id[i]); } else id[i] = had;
-  }
-  for (let i = 0, many = ids.size; i < P.count; i++) {
-    if (i % 6000 === 0) yield;
-    const x = id[i], y = id[i % 3 === 2 ? i - 2 : i + 1], k = x < y ? x * many + y : y * many + x, had = pairs.get(k);
-    if (had === undefined) pairs.set(k, i); else { other[i] = had; other[had] = i; pairs.delete(k); }
-  }
-  // what hangs together, going only from bits to those that are `like` them: [[which, how many bits]], and of whom each bit is
-  const joined = like => {
-    const own = new Int32Array(tris).fill(-1), found = [], stack = [];
-    for (let s = 0; s < tris; s++) {
-      if (own[s] >= 0) continue;
-      let many = 0;
-      own[s] = found.length; stack.push(s);
-      while (stack.length) {
-        const t = stack.pop();
-        many++;
-        for (let i = t * 3; i < t * 3 + 3; i++) { const o = other[i] < 0 ? -1 : Math.floor(other[i] / 3); if (o >= 0 && own[o] < 0 && like(o, t)) { own[o] = own[s]; stack.push(o); } }
-      }
-      found.push([own[s], many]);
-    }
-    return { own, found };
-  };
-  // (a thing made of boards comes apart into its boards; only what is one large body is cut)
-  yield;
-  const made = joined(() => true);
-  yield;
-  if (made.found.length > 3) for (let t = 0; t < tris; t++) if (made.found[made.own[t]][1] < Math.max(80, tris * 0.2)) whose[t] = seeds + made.own[t];
-  const { own, found } = joined((o, t) => whose[o] === whose[t]);
-  const kept = new Map(found.sort((a, b) => b[1] - a[1]).slice(0, Math.max(34, Math.ceil(n * 1.5))).filter(([, many], i) => !i || many * 90 > tris).map(([k], i) => [k, i]));
-  for (let t = 0; t < tris; t++) whose[t] = kept.get(own[t]) ?? -1;
-  const shares = Array.from({ length: kept.size }, () => []), rims = shares.map(() => 0);
-  for (let t = 0; t < tris; t++) if (whose[t] >= 0) { shares[whose[t]].push(t); for (let i = t * 3; i < t * 3 + 3; i++) if (other[i] < 0 || whose[Math.floor(other[i] / 3)] !== whose[t]) rims[whose[t]]++; }
-  const out = [], n3 = [0, 0, 0];
-  for (let who = 0; who < shares.length; who++) {
-    const list = shares[who];
-    if (!list.length) continue;
-    if (who % 4 === 0) yield;
-    const whole = !rims[who], size = whole ? list.length * 3 : (list.length + rims[who]) * 6, pos = new Float32Array(size * 3), nor = new Float32Array(size * 3), col = new Float32Array(size * 3), uv = new Float32Array(size * 2);
-    let w = 0;
-    // corner i of it, `deep` within, as dark as k, facing `way` (its own: 1, turned: -1, 0: as n3 says)
-    const vert = (i, deep, k, way) => {
-      const j = i * 3, o = w * 3;
-      for (let a = 0; a < 3; a++) { pos[o + a] = pa[j + a] - na[j + a] * deep; nor[o + a] = way ? na[j + a] * way : n3[a]; col[o + a] = ca ? ca[i * cn + a] * k : k; }
-      if (U) { uv[w * 2] = U.getX(i); uv[w * 2 + 1] = U.getY(i); }
-      w++;
-    };
-    for (const t of list) {
-      const i = t * 3;
-      vert(i, 0, 1, 1); vert(i + 1, 0, 1, 1); vert(i + 2, 0, 1, 1);
-      if (whole) continue;
-      vert(i + 2, thick, 0.42, -1); vert(i + 1, thick, 0.42, -1); vert(i, thick, 0.42, -1);
-      for (let a = i; a < i + 3; a++) {
-        if (other[a] >= 0 && whose[Math.floor(other[a] / 3)] === who) continue;
-        const b = a === i + 2 ? i : a + 1, A = a * 3, B = b * 3, ex = pa[B] - pa[A], ey = pa[B + 1] - pa[A + 1], ez = pa[B + 2] - pa[A + 2];
-        n3[0] = ey * na[A + 2] - ez * na[A + 1]; n3[1] = ez * na[A] - ex * na[A + 2]; n3[2] = ex * na[A + 1] - ey * na[A];
-        const l = Math.hypot(...n3) || 1; n3[0] /= l; n3[1] /= l; n3[2] /= l;
-        vert(a, 0, 0.6, 0); vert(a, thick, 0.45, 0); vert(b, 0, 0.6, 0); vert(b, 0, 0.6, 0); vert(a, thick, 0.45, 0); vert(b, thick, 0.45, 0);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    out.push(centred(g));
-  }
-  return out;
-}
-export function centred(g) {
-  g.computeBoundingBox();
-  const centre = g.boundingBox.getCenter(new THREE.Vector3()), size = g.boundingBox.getSize(new THREE.Vector3()), at = g.getAttribute('position'), P = at.array;
-  let far = 0;
-  for (let i = 0; i < P.length; i += 3) { const x = P[i] -= centre.x, y = P[i + 1] -= centre.y, z = P[i + 2] -= centre.z; far = Math.max(far, x * x + y * y + z * z); }
-  at.needsUpdate = true; if (!g.getAttribute('normal')) smooth(g);
-  g.boundingBox.min.sub(centre); g.boundingBox.max.sub(centre); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.sqrt(far));
-  return { geometry: g, centre, half: [size.x / 2, size.y / 2, size.z / 2] };
-}
-
 // ---- the ground in plates --------------------------------------------------------------------------------
 // The ground from r0 to r1 m round (x, z), cut into plates that fit one another. picture: { u(x), v(z), blank: [u, v] } where a
 // place is in the drawing of the ground (blank: a white spot of it); ok(x, z); tone(x, z) [r, g, b] 0-255. lies(x, z): how high the
 // ground is there by now: where it was dug before there is no turf left on them.
-export function plates(x, z, r0, r1, picture, ok, tone, { seed = 1, most = 26, lies = null } = {}) {
+export function plates(...args) { return whole(plateBatch(...args)); }
+export function* plateBatch(x, z, r0, r1, picture, ok, tone, { seed = 1, most = 26, lies = null } = {}) {
   const hash = (i, j, k) => { const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + seed * 13.13) * 43758.5453; return n - Math.floor(n); };
   // (however great the blow, no plate is larger than a cart: of the many of a great one some are made, spread over it)
   const wide = Math.min(1.7, Math.max(0.55, r1 / 3.4)), rings = Math.max(1, Math.round((r1 - r0) / wide)), out = [], step = (r1 - r0) / rings, c = new THREE.Color();
@@ -166,6 +56,7 @@ export function plates(x, z, r0, r1, picture, ok, tone, { seed = 1, most = 26, l
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       const made = centred(g); made.centre.y += sunk;
       out.push({ ...made, rgb: bare ? SOILED : rgb, d: mid });
+      if (out.length % 4 === 0) yield;
     }
   }
   while (out.length > most) out.splice(Math.floor(hash(out.length, 1, 16) * out.length), 1)[0].geometry.dispose();
@@ -308,30 +199,39 @@ export class Chunks {
   constructor(parent, { most = 60, broke = () => {}, solids = null } = {}) {
     this.solids = solids;
     this.root = new THREE.Group(); this.root.name = 'chunks'; parent.add(this.root);
-    this.all = []; this.most = most; this.broke = broke; this.plain = chunkMaterial();
+    this.all = []; this.newPlates = 0; this.fading = new Set(); this.most = most; this.broke = broke; this.plain = chunkMaterial();
   }
   // at: its middle; own: a material that goes with the last chunk that has it ({ material, n })
-  add({ geometry, half }, at, { v, w, turn = null, material = this.plain, own = null, scale = 1, rgb = [120, 110, 100], tough = 7, kind = 'rock', sunk = 0.8, lean = 0.1 }) {
+  add({ geometry, half }, at, { v, w, turn = null, material = this.plain, own = null, scale = 1, rgb = [120, 110, 100], tough = 7, kind = 'rock', plate = false, sunk = 0.8, lean = 0.1 }) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = mesh.receiveShadow = true; mesh.scale.setScalar(scale);
     if (turn) mesh.quaternion.copy(turn);
     mesh.position.copy(at);
     this.root.add(mesh);
     if (own) own.n = (own.n || 0) + 1;
-    const h = half.map(k => Math.max(0.015, k * scale)), c = { mesh, p: mesh.position, q: mesh.quaternion, v: v.clone(), w: w.clone(), half: h, r: Math.hypot(...h), scale, size: 1, rest: false, low: 0, age: 0, own, rgb, tough, kind, sunk, lean, held: false, on: null };
+    const h = half.map(k => Math.max(0.015, k * scale)), c = { mesh, p: mesh.position, q: mesh.quaternion, v: v.clone(), w: w.clone(), half: h, r: Math.hypot(...h), scale, size: 1, rest: false, low: 0, age: 0, own, rgb, tough, kind, plate, sunk, lean, held: false, on: null };
     this.all.push(c);
     // (over the most: those that have lain longest sink away)
     // (of the longest there, the small ones: what is large can still be cut up)
-    for (let over = this.all.filter(o => !o.sink).length - this.most; over > 0; over--) {
-      const old = this.all.filter(o => !o.sink && !o.held && o !== c).slice(0, 12);
-      if (!old.length) break;
-      old.reduce((a, b) => (b.r < a.r * 0.7 ? b : a)).sink = 0.001;
+    while (this.all.length - this.fading.size > this.most) {
+      let old = null, seen = 0;
+      for (const o of this.all) {
+        if (o.sink || o.held || o === c) continue;
+        if (!old || o.r < old.r * 0.7) old = o;
+        if (++seen === 12) break;
+      }
+      if (!old) break;
+      old.sink = 0.001;
+      old.mesh.castShadow = false;
+      this.fading.add(old);
+      if (this.fading.size > LIMITS.fading) this.remove(this.fading.values().next().value);
     }
     return c;
   }
   remove(c) {
     const i = this.all.indexOf(c);
     if (i < 0) return;
+    this.fading.delete(c);
     this.all.splice(i, 1); this.solids?.remove(c.body); for (const o of this.all) if (o.on === c) { o.on = null; o.rest = false; o.low = 0; } c.mesh.removeFromParent(); c.mesh.traverse(m => m.geometry?.dispose());
     if (c.own && --c.own.n <= 0) { c.own.material.map?.dispose(); c.own.material.dispose(); }
   }
@@ -345,8 +245,19 @@ export class Chunks {
     if (!c.body) {
       if (c.rest || (c.free = (c.free || 0) - dt) > 0) return false;
       // (a little less than it seems, or those that were one body a moment ago would burst apart)
-      const how = { dense: c.kind === 'splinter' ? 0.7 : 2.2, reach: c.r, grip: 0.7 };
-      c.body = solids.add(c, [{ hull: hullOf(c.mesh.geometry, c.scale * 0.93) }], how) || solids.add(c, [{ box: c.half.map(h => h * 0.93) }], how);
+      // Terrain plates share an atlas, unlike a flesh or building cut.
+      // Spread the collider construction for a whole ejecta ring across
+      // steps. The regular floor/wall solver moves every piece meanwhile.
+      const plate = c.plate;
+      const detail = detailAt(c.p, !plate && (c.building || c.own || c.r >= 0.5));
+      const detailed = detail === FULL, stats = G.combat?.destruction;
+      if (plate && !detailed) {
+        if (stats?.busy && detail === VISUAL || ++this.newPlates > LIMITS.plateBodies || stats?.allowPlate?.() === false) return false;
+      }
+      const how = c.own?.flesh ? { dense: SURFACES.flesh.density, reach: c.r, grip: 0.92, bounce: 0.015 }
+        : { dense: SURFACES[c.kind]?.density ?? (c.kind === 'splinter' ? 0.7 : 2.2), reach: c.r, grip: chipOf(c.kind).grip };
+      c.body = detailed && solids.add(c, [{ hull: hullOf(c.mesh.geometry, c.scale * 0.93) }], how) ||
+        solids.add(c, [{ box: c.half.map(h => h * 0.93) }], how);
       if (!c.body) return false;
     }
     if (c.rest) return true;
@@ -358,9 +269,12 @@ export class Chunks {
     return true;
   }
   update(dt, floorAt, wallAt) {
+    this.newPlates = 0;
     for (const c of [...this.all]) {
+      if (!c.sink && c.plate) c.mesh.castShadow = !G.combat?.destruction?.busy || detailAt(c.p) === FULL;
       if (this.solids?.on && this.bodied(c, dt)) continue;
       if (c.sink) { c.sink += dt; c.p.y -= dt * 0.5; if (c.sink > 1.2) { this.remove(c); continue; } if (c.rest) continue; }
+      if (c.rest && c.on && (!c.on.rest || c.on.sink)) { c.rest = false; c.low = 0; }
       if (c.rest) continue;
       c.age += dt; c.held = false;
       c.v.y -= GRAVITY * dt;
@@ -383,7 +297,7 @@ export class Chunks {
       let floor = Math.max(pond ? pond.y : floorAt(c.p.x, c.p.z), top <= was + 0.05 ? top : -Infinity);
       // (on those that lie there already, one deep, and off them to the side: heaps spread, they do not grow into towers)
       c.on = null;
-      for (const o of this.all) if (o !== c && o.rest && !o.sink && !o.on) {
+      for (const o of this.all) if (o !== c && o.rest && !o.sink && !o.on && Math.abs(c.p.x - o.p.x) < (o.r + c.r) * 0.4) {
         const dx = c.p.x - o.p.x, dz = c.p.z - o.p.z, d = Math.hypot(dx, dz), h = o.p.y + Math.min(...o.half) * 0.7;
         if (d < (o.r + c.r) * 0.4 && o.p.y < was && h > floor) { floor = h; c.on = o; if (c.p.y < h + under) { const k = 2.2 * dt / (d || 1); c.v.x += (dx || R()) * k; c.v.z += (dz || R()) * k; } }
       }
@@ -392,8 +306,9 @@ export class Chunks {
       const hit = -c.v.y;
       c.p.y = floor;
       if (hit > c.tough && c.r > 0.25 && c.age > 0.15) { this.shatter(c, hit / c.tough); continue; }
-      if (hit > 0) c.v.y = hit > 1.4 ? hit * 0.24 : 0;
-      const k = hit > 1.4 ? 0.62 : Math.max(0, 1 - 7 * dt);
+      const soft = c.own?.flesh;
+      if (hit > 0) c.v.y = hit > 1.4 ? hit * (soft ? 0.04 : 0.24) : 0;
+      const k = hit > 1.4 ? (soft ? 0.35 : 0.62) : Math.max(0, 1 - (soft ? 11 : 7) * dt);
       c.v.x *= k; c.v.z *= k; c.low += dt;
       if (hit > 1.4) { c.w.x += c.v.z * 1.8; c.w.z -= c.v.x * 1.8; }
       c.w.multiplyScalar(Math.max(0, 1 - 9 * dt));
@@ -405,15 +320,16 @@ export class Chunks {
     }
   }
   // as Debris.spare
-  spare(eye, r, dt) {
+  spare(eye, r, dt, impact) {
     for (const c of this.all) {
       const dx = c.p.x - eye.x, dz = c.p.z - eye.z, d = c.p.distanceTo(eye), near = r + c.r * 0.8;
       if (d >= near || c.held) continue;
+      if (!c.rest && !c.sink && c.r >= 0.5 && (c.building || c.plate || c.kind === 'rock')) impact?.(c, c.p, eye);
       const flat = Math.hypot(dx, dz) || 1e-3, on = Math.min(near - d, 7 * dt);
       c.p.x += dx / flat * on; c.p.z += dz / flat * on; if (c.rest) { c.rest = false; c.low = 0; }
     }
   }
-  wake(x, z, r) { for (const c of this.all) if (c.rest && Math.hypot(c.p.x - x, c.p.z - z) < r) { c.rest = false; c.low = 0; } }
+  wake(x, z, r) { for (const c of this.all) if (c.rest && Math.hypot(c.p.x - x, c.p.z - z) < r + c.r) { c.rest = false; c.low = 0; } }
   // As Debris.pull. hold: within so many m of the middle they are not gone but held, small, till let go
   pull(at, reach, force, dt, { eat = 0, swirl = 0, up: rise = 0, hold = 0 } = {}) {
     let n = 0;

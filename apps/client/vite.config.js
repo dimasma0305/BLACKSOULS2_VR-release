@@ -13,6 +13,7 @@ const backend = process.env.BLACKSOULS_VR_BACKEND;
 const runtimeAssets = {
   'models/hands/left.glb': join(profilesRoot, 'dist/profiles/generic-hand/left.glb'),
   'models/hands/right.glb': join(profilesRoot, 'dist/profiles/generic-hand/right.glb'),
+  'licenses/shader-compiler.txt': new URL('./licenses/shader-compiler.txt', import.meta.url),
   'licenses/three.LICENSE': join(threeRoot, 'LICENSE'),
   'licenses/rapier3d.LICENSE': join(dirname(threeRoot), '@dimforge/rapier3d-compat/LICENSE'),
   'licenses/webxr-input-profiles-assets.LICENSE.md': join(profilesRoot, 'LICENSE.md'),

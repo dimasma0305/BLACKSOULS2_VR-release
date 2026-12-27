@@ -4,20 +4,22 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { RubbleGPU, CELL, HEADS, SMALL } from './rubble-gpu.js';
+import { G } from '../core/globals.js';
+import { chipDetail, chipOf, FULL, LIMITS, VISUAL } from '../game/destruction-library.js';
+import { VisualDebris } from './visual-debris.js';
 import { TS } from './tiles.js';
 
 export const T = 1.5;                                 // metres a tile (mapmesh.js)
 export const MAX_BLOCKS = 1200;
 // (how heavy loose pieces are: the sandbox can make them light - game/sandbox.js)
-export const WEIGHT = { k: 1 };
-// the water pieces may fall into (scenery.js): at(x, z): { level, y } - its surface and its bed (m) - or null; splash(x, z, level, size, fast)
-export const POND = { at: null, splash: null };
+import { WEIGHT, POND } from './medium.js';
+export { WEIGHT, POND };
 const GRAVITY = 14, BOUNCE = 0.28, GRIP = 0.55, STILL = 0.3;
-const SPLIT = 0.17;                                   // m: what a blade still cuts in two
+const SPLIT = LIMITS.fragment;                                   // m: what a blade still cuts in two
 const at3 = new THREE.Vector3(), go3 = new THREE.Vector3();
 const KINDS = 5;
 // how long a piece is each way, of its size: stone, wood, a roof's tile
-const FORMS = { rock: [[1, 0.78, 0.86], [1, 0.55, 0.8], [0.9, 0.86, 0.94], [1, 0.62, 0.66]], splinter: [[1.7, 0.2, 0.34], [1.35, 0.26, 0.26], [1.9, 0.16, 0.5]], tile: [[1, 0.2, 0.8], [0.8, 0.18, 0.62]] };
+const FORMS = { glass: [[1.3, 0.08, 0.72], [0.74, 0.06, 0.45]], metal: [[1.1, 0.16, 0.46], [0.81, 0.42, 0.25]], rock: [[1, 0.78, 0.86], [1, 0.55, 0.8], [0.9, 0.86, 0.94], [1, 0.62, 0.66]], splinter: [[1.7, 0.2, 0.34], [1.35, 0.26, 0.26], [1.9, 0.16, 0.5]], tile: [[1, 0.2, 0.8], [0.8, 0.18, 0.62]] };
 const m4 = new THREE.Matrix4(), s3 = new THREE.Vector3(), size3 = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), way = new THREE.Vector3();
 // how a piece lies: its three ways, kept beside it
 function frame(b) {
@@ -61,7 +63,7 @@ function rough(seed) {
 
 export class Debris {
   constructor(parent, max = MAX_BLOCKS) {
-    this.max = max; this.blocks = []; this.next = 0; this.watch = 0; this.turn = 0; this.dirty = false;
+    this.seed = 1561; this.max = max; this.blocks = []; this.next = 0; this.watch = 0; this.turn = 0; this.dirty = false;
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
     // (block n is drawn by mesh n % KINDS)
     this.meshes = Array.from({ length: KINDS }, (_, i) => {
@@ -79,24 +81,87 @@ export class Debris {
     parent.add(this.root);
   }
   get count() { return this.meshes.reduce((n, m) => n + m.count, 0); }
-  // (over the most there can be: the oldest blocks go first). kind: rock, splinter or tile
-  throwBlock(at, vel, size, color, spin = 6, kind = 'rock') {
+  // Cosmetic rotations have a separate sequence so cheaper chips consume
+  // no combat rolls and replay doesn't need to generate any new poses.
+  random() {
+    this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
+  }
+  motes(at, v, size, color, kind, gravity) {
+    const floor = G.floorAt?.(at.x / T - 0.5, at.z / T - 0.5);
+    if (!Number.isFinite(floor)) return;
+    (this.visual ||= new VisualDebris(this.root)).add(at, v, size, color, 6, kind, floor, gravity);
+  }
+  // Above capacity the oldest blocks go first.
+  throwBlock(at, vel, size, color, spin = 6, kind = 'rock', keep = false) {
+    const stats = G.combat?.destruction;
+    const detail = chipDetail(at, size, keep, stats, this);
+    const lake = G.scenery?.water;
+    if (detail === VISUAL && G.floorAt && (!POND.at?.(at.x, at.z) ||
+        size < 0.1 && lake?.waves?.on && lake.waves.at(at.x, at.z))) {
+      const floor = G.floorAt(at.x / T - 0.5, at.z / T - 0.5);
+      if (Number.isFinite(floor)) {
+        (this.visual ||= new VisualDebris(this.root)).add(at, vel, size, color, spin, kind, floor, GRAVITY * WEIGHT.k);
+        stats.visual++;
+        return;
+      }
+    }
+    if (stats) { if (detail === FULL) stats.full++; else stats.simple++; }
     const i = this.next; this.next = (i + 1) % this.max;
     // (what lay on the one it takes the place of: looked after)
     if (this.blocks[i]?.rest) this.watch = this.max * 2;
-    const forms = FORMS[kind] || FORMS.rock, form = forms[Math.floor(Math.random() * forms.length)], R = () => Math.random() - 0.5;
-    this.blocks[i] = { x: at.x, y: at.y, z: at.z, vx: vel.x, vy: vel.y, vz: vel.z, size, half: form.map(k => k * size / 2), r: size * (form[0] + form[1] + form[2]) / 6 * 0.92,
-      q: new THREE.Quaternion(R(), R(), R(), R() || 0.1).normalize(), w: new THREE.Vector3(R(), R(), R()).multiplyScalar(2 * spin), rest: false, set: false, low: 0, age: 0, floats: kind === 'splinter', lean: kind === 'rock' ? 0.04 + 0.4 * Math.random() ** 1.6 : 0.03 };
+    const forms = kind === 'ice' ? FORMS.glass : FORMS[kind] || FORMS.rock, form = forms[Math.floor(this.random() * forms.length)], R = () => this.random() - 0.5;
+    this.blocks[i] = { simple: detail !== FULL, grip: chipOf(kind).grip, bounce: chipOf(kind).bounce, x: at.x, y: at.y, z: at.z, vx: vel.x, vy: vel.y, vz: vel.z, size, half: form.map(k => k * size / 2), r: size * (form[0] + form[1] + form[2]) / 6 * 0.92,
+      q: new THREE.Quaternion(R(), R(), R(), R() || 0.1).normalize(), w: new THREE.Vector3(R(), R(), R()).multiplyScalar(2 * spin), rest: false, set: false, low: 0, age: 0, floats: kind === 'splinter', lean: kind === 'rock' ? 0.04 + 0.4 * this.random() ** 1.6 : 0.03 };
     const mesh = this.meshes[i % KINDS], n = Math.floor(i / KINDS);
     mesh.count = Math.max(mesh.count, n + 1);
     mesh.setColorAt(n, color); mesh.instanceColor.needsUpdate = true;
     frame(this.blocks[i]);
     const b = this.blocks[i]; b.big = Math.max(b.half[0], b.half[1], b.half[2]);
-    this.dirty = true; this.thrown = (this.thrown || 0) + 1;
+    this.dirty = true; this.launched = (this.launched || 0) + 1; this.thrown = (this.thrown || 0) + 1;
+  }
+  // Don't run a second forward pool scan, rebuild the spatial grid, or
+  // recompute a matrix from a quaternion we just expanded for collision.
+  playHistory(tracks,time) {
+    this.gpu?.cancel();
+    let changed=0;
+    for (let i=0;i<this.blocks.length;i++) {
+      const b=this.blocks[i];
+      if (!b.size) continue;
+      const track=tracks.get(b);
+      if (!track) continue;
+      const mesh=this.meshes[i%KINDS], a=mesh.instanceMatrix.array, j=Math.floor(i/KINDS)*16;
+      if (time<=track.born) {
+        b.size=0; b.rest=b.set=true;
+        a.fill(0,j,j+16); a[j+15]=1;
+      } else {
+        if (!track.play(b,time,true)) continue;
+        frame(b);
+        for (let k=0;k<3;k++) {
+          const d=j+k*4, s=b.half[k]*2, p=k*3;
+          a[d]=b.ax[p]*s; a[d+1]=b.ax[p+1]*s; a[d+2]=b.ax[p+2]*s; a[d+3]=0;
+        }
+        a[j+12]=b.x; a[j+13]=b.y; a[j+14]=b.z; a[j+15]=1;
+        b.set=b.rest;
+      }
+      changed|=1<<(i%KINDS);
+    }
+    if (changed) {
+      this.dirty=true; this.watch=this.max*2;
+      for (let k=0;k<KINDS;k++) if (changed & (1<<k)) {
+        const mesh=this.meshes[k], attr=mesh.instanceMatrix;
+        while (mesh.count && !this.blocks[(mesh.count-1)*KINDS+k]?.size) mesh.count--;
+        attr.clearUpdateRanges();
+        if (mesh.count) attr.addUpdateRange(0,mesh.count*16);
+        attr.needsUpdate=true;
+      }
+    }
   }
   repose(b) { frame(b); b.set = false; this.dirty = true; }
   // floorAt(x, z): the floor there in metres; wallAt(x, z, y): the top of a wall there, or -Infinity (y: how high the piece is)
   update(dt, floorAt, wallAt) {
+    this.launched = 0;
+    this.visual?.advance(dt);
     if (this.gpu) dt = this.gpu.receive(this, dt);
     const crowd = this.crowd = this.blocks.reduce((n, b) => n + !b.rest, 0), moving = crowd > 0;
     if (dt > 0 && moving) {
@@ -111,6 +176,7 @@ export class Debris {
     if (!moving && !this.dirty && !this.moving) return;
     const predict = this.gpu?.carry || 0;
     this.dirty = false;
+    let changed = 0;
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i];
       if (b.rest && b.set) continue;
@@ -118,8 +184,14 @@ export class Debris {
       if (predict && !b.rest) { s3.x += b.vx * predict; s3.y += b.vy * predict; s3.z += b.vz * predict; }
       m4.compose(s3, b.q, b.size ? size3.set(b.half[0] * 2, b.half[1] * 2, b.half[2] * 2) : size3.setScalar(0));
       const mesh = this.meshes[i % KINDS];
-      mesh.setMatrixAt(Math.floor(i / KINDS), m4); mesh.instanceMatrix.needsUpdate = true;
+      mesh.setMatrixAt(Math.floor(i / KINDS), m4); changed |= 1 << (i % KINDS);
       b.set = b.rest;
+    }
+    for (let k = 0; k < KINDS; k++) if (changed & (1<<k)) {
+      const m = this.meshes[k], a = m.instanceMatrix;
+      a.clearUpdateRanges();
+      if (m.count) a.addUpdateRange(0, m.count * 16);
+      a.needsUpdate = true;
     }
     // (none is drawn for those that are gone)
     if (!moving) this.meshes.forEach((mesh, k) => { while (mesh.count > 0 && !this.blocks[(mesh.count - 1) * KINDS + k]?.size) mesh.count--; });
@@ -172,7 +244,7 @@ export class Debris {
     heads.fill(-1); this.big = 0;
     for (let i = 0; i < all.length; i++) {
       const b = all[i];
-      if (b.size < SMALL) continue;
+      if (b.simple || b.size < SMALL) continue;
       if (b.big > this.big) this.big = b.big;
       const h = slot(Math.floor(b.x / CELL), Math.floor(b.y / CELL), Math.floor(b.z / CELL));
       links[i] = heads[h]; heads[h] = i;
@@ -216,7 +288,7 @@ export class Debris {
       const floor = Math.max(b.land, top <= was + 0.05 ? top : -Infinity) + under * 0.94;
       let held = false;
       if (b.y <= floor) { b.y = floor; held = true; this.land(b, 0, 1, 0, 0); }
-      if (b.size >= SMALL) { if (!crowded || (i & 1) === beat) b.held = this.meet(b, i); held = b.held || held; }
+      if (b.size >= SMALL && !b.simple) { if (!crowded || (i & 1) === beat) b.held = this.meet(b, i); held = b.held || held; }
       if (!held) { b.low = Math.max(0, b.low - dt); continue; }
       b.low += dt;
       // on something: it rolls while it is quick, then falls onto that side (few lie quite flat: lean)
@@ -236,9 +308,9 @@ export class Debris {
   land(b, nx, ny, nz, over) {
     const into = b.vx * nx + (b.vy - over) * ny + b.vz * nz;
     if (into >= 0) return;
-    const back = -into * (1 + (into < -1.2 ? BOUNCE : 0));
+    const back = -into * (1 + (into < -1.2 ? b.bounce ?? BOUNCE : 0));
     b.vx += nx * back; b.vy += ny * back; b.vz += nz * back;
-    const k = Math.min(1, into < -1.2 ? GRIP : 0.12);
+    const k = Math.min(1, into < -1.2 ? b.grip ?? GRIP : Math.min(0.12, (b.grip ?? GRIP) * 0.24));
     b.vx *= 1 - k * ny * ny; b.vz *= 1 - k * ny * ny;
     if (into < -1.2) { b.w.x += b.vz * 3; b.w.z -= b.vx * 3; }
   }
@@ -293,7 +365,7 @@ export class Debris {
       if (b.rest) this.stir(b);
       const x = b.ax[axis * 3], y = b.ax[axis * 3 + 1], z = b.ax[axis * 3 + 2], h = b.half[axis] / 2, half = b.half.slice(), size = b.size * 0.8, side = Math.sign(x * nx + y * ny + z * nz) || 1;
       half[axis] = h * 0.97;
-      this.throwBlock(at3.set(b.x - x * h, b.y - y * h, b.z - z * h), go3.set(b.vx - nx * side * 1.1, b.vy + 1, b.vz - nz * side * 1.1), size, col, 3);
+      this.throwBlock(at3.set(b.x - x * h, b.y - y * h, b.z - z * h), go3.set(b.vx - nx * side * 1.1, b.vy + 1, b.vz - nz * side * 1.1), size, col, 3, 'rock', true);
       const c = this.blocks[(this.next + this.max - 1) % this.max];
       if (c === b) continue;
       c.half = half.slice(); c.r = b.r * 0.8; c.big = Math.max(...half); c.q.copy(b.q); c.floats = b.floats; c.lean = b.lean; frame(c);
@@ -358,6 +430,7 @@ export class Debris {
   }
   removeStump(mesh) { this.stumps.remove(mesh); mesh.geometry.dispose(); for (const c of mesh.children) if (c.userData.own) c.geometry.dispose(); }
   dispose() {
+    this.visual?.dispose(); this.visual = null;
     this.gpu?.dispose(); this.gpu = null;
     this.root.parent?.remove(this.root);
     for (const s of [...this.stumps.children]) this.removeStump(s);

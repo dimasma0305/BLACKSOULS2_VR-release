@@ -175,6 +175,14 @@ internal static class UpdateTests
         var pc = Named<Button>(form, "playPcMode");
         var vr = Named<Button>(form, "playVrMode");
         var launch = Named<Button>(form, "launchGameButton");
+        Check(DesktopWindow.UseDesktop(0, false, false) && !DesktopWindow.UseDesktop(0, true, false)
+            && !DesktopWindow.UseDesktop(0, false, true) && !DesktopWindow.UseDesktop(1, false, false)
+            && !DesktopWindow.UseDesktop(2, false, false), "Embedded window is limited to automatic desktop launches");
+        var desktop = DesktopWindow.StartInfo(18317, "ru", true);
+        Check(desktop.EnvironmentVariables["SOULS_LANG"] == "ru" && desktop.EnvironmentVariables["SOULS_PORT"] == "18317"
+            && desktop.EnvironmentVariables["SOULS_PAGE"] == "editor" && !desktop.UseShellExecute
+            && DesktopWindow.StartInfo(8150, "ja", false).EnvironmentVariables["SOULS_PAGE"] == "game",
+            "Desktop shell follows server port, language and page without a shell command");
         var autoVr = (CheckBox)EngineHost.Field(form, "autoVrBox");
         var options = EngineHost.Field(form, "opt");
         Check(form.FormBorderStyle == FormBorderStyle.None && Named<Button>(form, "closeWindow").TabStop && !String.IsNullOrWhiteSpace(Named<Button>(form, "closeWindow").AccessibleName), "Launcher uses borderless chrome with accessible window actions");

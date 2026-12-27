@@ -18,7 +18,12 @@ import { showOriginalSaveExport } from '../ui/original-save-menu.js';
 import { GameMap } from '../world/gamemap.js';
 import { Player } from '../entities/player.js';
 import { Swim } from '../world/swim.js';
+import { prepareSurfaceCPU } from '../world/surface-cpu.js';
+import { prepareWaves } from '../world/wave-gpu.js';
+import { WAVES } from '../world/waves.js';
 import { loadRubbleGPU } from '../world/rubble-gpu.js';
+import { warmImpact } from '../world/land.js';
+
 import { loadPhysics } from '../world/physics.js';
 import { Input } from './input.js';
 import { UI, loadUiAssets, FONT } from '../ui/ui.js';
@@ -70,7 +75,12 @@ const setStatus = t => { if (statusEl) statusEl.textContent = t; };
 setStatus(tr('로딩 중...'));
 
 // ------------------------------------------------------------------ three.js setup
-const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
+// Only the PC host requests WebGPU. Browser launches stay WebXR-ready
+// even if a headset is connected after the initial title screen.
+const webgl = () => new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
+const gpuRequested = new URLSearchParams(location.search).get('renderer') === 'webgpu';
+const gpu = gpuRequested && navigator.gpu && await import('./gpu-renderer.js').then(m=>m.openGPU(webgl)).catch(e=>console.warn(e));
+const renderer = gpu || webgl();
 renderer.debug.checkShaderErrors = !!import.meta.env?.DEV;       // (asking after each new shader stops everything until it is made)
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -93,7 +103,7 @@ rig.add(camera);
 const atmosphere = new MapAtmosphere(scene);
 G.three = { renderer, scene, camera, rig };
 G.worldTone = new WorldTone(scene);
-const shaders = new ShaderGate(renderer);
+const shaders = gpu || new ShaderGate(renderer);
 G.shaders = shaders;
 const spectator = new Spectator(renderer, scene);
 G.spectator = spectator;
@@ -446,8 +456,12 @@ async function performTransfer() {
 // all that is to be seen here made ready behind the black screen. Not for ever: what is late then comes into the picture later
 async function shadersReady(most = 40000) {
   const until = performance.now() + most;
-  void loadRubbleGPU();
-  await loadPhysics();
+  void prepareSurfaceCPU();
+  void loadRubbleGPU().then(ok => { if (ok) { prepareWaves(WAVES); } });
+  const physics = loadPhysics();
+  warmImpact();
+  await physics;
+  G.combat.solids?.warm?.();
   G.combat.breach?.warmUp(9);
   loadingShaders = true;
   try {
@@ -483,7 +497,7 @@ async function saveVr(slot = 1, silent = false, kind = 'vr') {
   if ((kind === 'world') !== (G.coop.role === 'world')) return false;      // (never the one kind of save for the other)
   if (DEV_RUN) { if (!silent) G.ui.toast(tr('개발용 실행: 저장하지 않습니다')); return false; }
   const pc = G.map.playerChar;
-  const [startX, startY] = G.swim.swimming ? G.swim.outside(pc.x, pc.y) : G.cleared?.cell(pc.x, pc.y) ? G.cleared.outside(pc.x, pc.y) : G.breach ? G.breach.outside(pc.x, pc.y) : [pc.x, pc.y];     // (never saved inside a wall one has broken, where a thing stood, nor in the water)
+  const [startX, startY] = G.player?.footing?.home ?? (G.swim.swimming ? G.swim.outside(pc.x, pc.y) : G.cleared?.cell(pc.x, pc.y) ? G.cleared.outside(pc.x, pc.y) : G.breach ? G.breach.outside(pc.x, pc.y) : [pc.x, pc.y]);     // (never saved inside a wall one has broken, where a thing stood, nor in the water)
   G.state.start = { x: startX, y: startY, dir: pc.direction, moveSpeed: normalizeMoveSpeed(pc.moveSpeed) };
   G.state.mapId = G.map.mapId;
   const leader = G.state.party.leader();
@@ -916,10 +930,14 @@ function frameBody(xrFrame) {
       updatePlayerBalloon(head);
       refreshExitMarkers();
       if (markers.update(held ? 0 : dt, head)) refreshExitMarkers(true);
-      if (!G.combat.fracture.active) view.mesh.update(G.time);
+      const magic = G.combat.cheat;
+      // Animated tile water and parallax use the same reversible clock,
+      // including maps without a simulated lake.
+      if (!G.combat.fracture.active) view.mesh.update(magic?.on && magic.sceneMotion ?
+        Math.max(0, magic.sceneMotion.time - (magic.still?.back || 0)) : G.time);
       atmosphere.update(head);
       const fracture = G.combat.fracture;
-      G.scenery.update(fracture.active ? 0 : dt, head, { time: fracture.active ? fracture.startedAt : G.time, dim: (G.screen.weatherDimness || 0) / 255, walkers: grassWalkers(), field: G.combat.groundMagic?.field, flow: G.combat.cheat?.flow ?? 1 });
+      G.scenery.update(fracture.active ? 0 : dt, head, { time: fracture.active ? fracture.startedAt : G.time, dim: (G.screen.weatherDimness || 0) / 255, walkers: grassWalkers(), field: G.combat.groundMagic?.field, flow: away || held || worldMenuPaused() ? 0 : magic?.flow ?? 1 });
       G.environment.update(G.combat.fracture.active ? 0 : dt, head);
       G.chat.update(head);
       G.coop.update(dt, head);               // (last: a visit that ends here sends the player elsewhere at once)
@@ -942,7 +960,10 @@ function frameBody(xrFrame) {
   if (mode === 'game' && view.mesh) G.scenery.reflect(scene, camera, camera.getWorldPosition(reflectHead));
   // (drawn as ever - but for the flash of noise: screen-noise.js)
   renderWithXrStatus(renderer, scene, camera, xrFrame, session => vrButton.notifyPose(session),
-    () => G.noise.render(renderer, scene, camera));
+    () => {
+      if (gpu) gpu.disableIndirect = !!(G.combat?.cheat?.still || G.noise.holding());
+      G.noise.render(renderer,scene,camera);
+    });
   spectator.render();
   G.screen.endShake(G.three?.rig);
 }

@@ -10,15 +10,16 @@ import * as THREE from 'three';
 import { BitByBit, whole } from '../core/bit-by-bit.js';
 import { G, magicOn } from '../core/globals.js';
 import { Chaos, invisibleBarrier } from './chaos.js';
-import { footprint } from './impact.js';
+import { footprint, destructionOf, LIMITS, SUPPORT_DROP, workSlice } from '../game/destruction-library.js';
 import { TS } from '../world/tiles.js';
 import { worldFx } from '../world/worldfx.js';
 import { clearEdgeCache } from '../world/collision.js';
 import { crownGeometry, dropSkin, waterSkin } from '../world/splash.js';
 import { Debris, POND, blocksOf, T, PX } from '../world/debris.js';
 import { isVisible, isWater } from '../world/tiles.js';
-import { GREAT, PIT, along, cellOf, dig, dip, earthGeometry, earthMaterial, earthTiles, impactGrid, isGreat, isLoose, planCrater, planSlab, planTrench, reachOf, spanOf, underOf, widened } from '../world/craters.js';
-import { astray, freed, landOf, landing, showLand } from '../world/land.js';
+import { GREAT, PIT, along, cellOf, dig, dip, earthGeometry, earthMaterial, earthTiles, impactGrid, isGreat, isLoose, planCrater, planSlab, planTrench, reachOf, sandOf, spanOf, stuffOf, underOf, widened } from '../world/craters.js';
+import { EarthJobs } from '../world/earth-jobs.js';
+import { astray, freed, freeing, patchAllowed, rememberLand, landOf, landing, showLand, FINE, LAND } from '../world/land.js';
 import { bite, biteGeometry, planBite, setBites } from '../world/bites.js';
 import { setStains, stain, stainable } from '../world/stains.js';
 import { richSurface } from '../world/surface.js';
@@ -26,7 +27,7 @@ import { SCARS, pool, poolMesh, samples, scar, scarMaterial, scarSheet, scarOf, 
 import { boltOf, scorchAt } from '../world/bolt-marks.js';
 import { WATER } from '../world/water.js';
 import { shotStyle } from '../game/skilljudge.js';
-import { Chunks, block, chunkMaterial, groundDrawn, plates, sods } from '../world/chunks.js';
+import { Chunks, block, chunkMaterial, groundDrawn, plateBatch, sods } from '../world/chunks.js';
 import { tornPicture } from '../world/masonry.js';
 import { DIRS, HOLE, planBreach, canWalk, setHoles, tunnelGeometry, wallToughness } from '../world/tunnels.js';
 
@@ -36,8 +37,11 @@ const cellKey = (x, y) => `${x},${y}`;
 export function groundKind(obj) {
   if (!obj) return null;
   const kind = scarOf(shotStyle(obj));
-  return obj.hit_type === 1 && kind === 'water' ? null : kind;
+  return destructionOf(obj).type === 1 && kind === 'water' ? null : kind;
 }
+// Only ground flooded by a previous crater takes both a water and a soil hit.
+const floodedFloor = (env, at) => G.scenery?.water?.open?.length && env.floor(at.x, at.z) !== null;
+
 function shapeDepth(plan, like, deep) {
   const huge = isGreat(plan);
   if (like) plan.depth = huge ? plan.depth * (0.55 + 0.45 * Math.min(1, like.flat)) : Math.min(PIT.deepest, plan.depth * like.flat);
@@ -82,10 +86,36 @@ function crackTexture() {
 }
 
 export class Breach {
+  jobs = new EarthJobs();
+  surfaces = [];
+  // Prefix identity matters: healing can remove an earlier crater without
+  // changing the last one. Never use a cached floor for a different branch.
+  remember(list, land) {
+    if (!list.length || this.surfaces.at(-1)?.list === list) return;
+    this.surfaces.push({ list, land });
+    let tiles = 0;
+    for (let i = this.surfaces.length - 1; i >= 0; i--) {
+      tiles += this.surfaces[i].land.tiles.size;
+      if (tiles > 24000 || this.surfaces.length - i > 20) {
+        this.surfaces.splice(0, i + 1);
+        break;
+      }
+    }
+  }
+  reuse(list) {
+    for (let i = this.surfaces.length - 1; i >= 0; i--) {
+      const row = this.surfaces[i];
+      if (list.length === row.list.length && list.every((c, j) => c === row.list[j])) {
+        rememberLand(list, row.land);
+        return true;
+      }
+    }
+    return false;
+  }
   constructor(combat, { debris = parent => new Debris(parent), palette = null } = {}) {
     this.combat = combat; this.makeDebris = debris; this.palette = palette || ((x, y) => this.colours(x, y));
     this.worn = new Map(); this.holes = []; this.cells = new Map(); this.time = 0; this.since = 0; this.debris = null; this.group = null;
-    this.craters = []; this.contacts = new Set(); this.earth = null; this.tiles = new Map(); this.dugAt = -9; this.tones = new Map(); this.bites = []; this.bowls = new Map(); this.faces = new Map();
+    this.craters = []; this.yieldedForHit = false; this.contacts = new Set(); this.earth = null; this.tiles = new Map(); this.dugAt = -9; this.tones = new Map(); this.bites = []; this.bowls = new Map(); this.faces = new Map();
     this.kind = null; this.blood = false; this.scars = []; this.sheets = new Map(); this.chunks = null; this.stains = []; this.works = new BitByBit();
   }
   get on() { return !!this.chaos?.on && !this.chaos.loop || magicOn('breakWalls') && !G.coop?.active && !!G.map?.grid && !G.terrain?.set && !G.map.loopX && !G.map.loopY; }
@@ -123,6 +153,16 @@ export class Breach {
       const local = this.chaos.dentFloor(fx, fy);
       if (local !== null) return local;
       const water = G.scenery?.water;
+      // Exposing an old lake floor changes its support height, never the
+      // authored water tiles used for passage and event checks.
+      if (water?.lowered) {
+        const x=(G.map.wrapFX(fx)+.5)*T, z=(G.map.wrapFY(fy)+.5)*T;
+        const tile=water.byCell.get(cellOf(x)+cellOf(z)*water.w);
+        if(tile?.lake && tile.lake.surface<tile.level && !tile.wade) {
+          const bed=water.still(x,z);
+          if(bed) return Math.max(bed.y,bed.level);
+        }
+      }
       if (water?.shallows) {
         const x = (G.map.wrapFX(fx) + 0.5) * T, z = (G.map.wrapFY(fy) + 0.5) * T;
         const bed = water.hollow.get(cellOf(x) + cellOf(z) * water.w);
@@ -146,7 +186,16 @@ export class Breach {
   lay(x, z) { return G.scenery?.water?.lay?.(x, z) || null; }
   // (as the map has it, m)
   ground(fx, fy) { return G.view.mesh.floorAt(fx, fy) * T; }
-  groundEnv() {
+  groundEnv(digging = false) {
+    const works = digging && G.sandbox?.active && G.sandbox.works?.undermine ? G.sandbox.works : null;
+    const props = digging && this.chaos?.on ? this.combat.breakables : null;
+    const bases = [], feet = new Set();
+    // Collect only cells visited by this plan. Test them against the committed
+    // heightfield, never the preview or the nominal radius of the effect.
+    const collapse = (land, at, radius) => {
+      if (bases.length) works.undermine(land, bases, at, radius);
+      if (feet.size) props.undermine(land, feet, at);
+    };
     const m = G.map, mesh = G.view.mesh, g = m.grid, kept = new Set();
     for (const e of G.view?.analysis?.exits || []) kept.add(cellKey(e.x, e.y));
     const fights = new Set((this.combat.enemies || []).map(e => e.ev).filter(Boolean));
@@ -165,9 +214,17 @@ export class Breach {
       return Math.abs(this.ground(x, y) - floor) > 0.3 ? 'none' : 'keep';
     };
     const bare = (x, y) => !!this.combat.breakables?.gone?.(x, y) || this.chaos?.cell(x, y)?.wall === false;
-    const cell = (x, y) => m.validW(x, y) && !this.cells.has(cellKey(x, y)) && !G.sandbox?.works?.field.stands(x, y) && !kept.has(cellKey(x, y)) && (m.grid.anyPassable(x, y) || bare(x, y)) && !mesh.isSolid(x, y) && !mesh.isPit(x, y) &&
-      !mesh.isSlope?.(x, y) && (!mesh.isStackCell(x, y) || bare(x, y)) && !isWater(g.tile(x, y, 0)) && hasGround(x, y);
-    return { beside, exposed, floor: (x, z) => {
+    const cell = (x, y, k, under) => m.validW(x, y) && !this.cells.has(k) && (works || !G.sandbox?.works?.field.stands(x, y)) && !kept.has(k) && (m.grid.anyPassable(x, y) || bare(x, y) || under) && !mesh.isSolid(x, y) && !mesh.isPit(x, y) &&
+      !mesh.isSlope?.(x, y) && (!mesh.isStackCell(x, y) || bare(x, y) || under) && !isWater(g.tile(x, y, 0)) && hasGround(x, y);
+    // The far side of the bank belongs to the water solver. Mask it
+    // locally instead of shrinking a whole blast to fit the strip of sand.
+    const lake = (x, y, floor) => {
+      const water = G.scenery?.water;
+      const tile = m.validW(x, y) && water?.byCell?.get(x + y * water.w);
+      return tile && !tile.wade && Math.abs(tile.level + WATER.sunk - floor) < 0.1 &&
+        !kept.has(cellKey(x, y)) && !mesh.isPit(x, y) && !mesh.isSlope?.(x, y);
+    };
+    return { beside, lake, exposed, collapse, floor: (x, z) => {
       const cx = cellOf(x), cy = cellOf(z), k = cellKey(cx, cy);
       const ruin = this.chaos?.cell(cx, cy);
       if (ruin?.wall) {
@@ -175,9 +232,32 @@ export class Breach {
         if (!fine.has(k)) { exposed.push([cx, cy]); fine.set(k, true); }
         return ruin.floor;
       }
-      if (!fine.has(k)) fine.set(k, cell(cx, cy));
+      if (!fine.has(k)) {
+        const under = props?.supportsAt?.(cx, cy);
+        const open = cell(cx, cy, k, !!under);
+        fine.set(k, open);
+        if (open && works?.field.stands(cx, cy)) bases.push([cx, cy]);
+        if (open && under) for (const p of under) feet.add(p);
+      }
       return fine.get(k) ? this.ground(x / T - 0.5, z / T - 0.5) : null;
     } };
+  }
+  // The same two tile layers supply colours(). Reuse their material
+  // classification rather than reading a canvas for each point of a blast.
+  soilOf(plan) {
+    const m = G.map, g = m.grid, water = G.scenery?.water;
+    const kinds = this.sandTypes ??= new Map();
+    return sandOf(plan, (x, y) => {
+      if (!m.validW(x, y)) return false;
+      const base = g.tile(x, y, 0);
+      if (isWater(base)) {
+        const bank = water?.spots?.get(x + y * water.w);
+        return bank?.ground && stuffOf(bank.ground) === 'sand';
+      }
+      const key = base + 16384 * g.tile(x, y, 1);
+      if (!kinds.has(key)) kinds.set(key, stuffOf(this.tone((x + 0.5) * T, (y + 0.5) * T)) === 'sand');
+      return kinds.get(key);
+    });
   }
   // (a great blast on a wall or a tree: the nearest open ground it reaches, or null)
   nearest(at, far, env) {
@@ -232,15 +312,17 @@ export class Breach {
       const damaged = this.chaos.dent(cellOf(at.x), cellOf(at.z), r * 2);
       if (!great) return damaged;
     }
-    if (wet) {
+    const env = this.groundEnv(true);
+    // Flooding leaves the original ground underneath a second strike.
+    if (wet && !floodedFloor(env, at)) {
       // (in the shallows the shore beside it goes as well; a great blast tears all the shore it reaches)
-      if (great) { const o = this.nearest(at, r * 0.8, this.groundEnv()); if (!o) return false; r = Math.max(1.6, r - o.d * 0.8); at = o; } else {
+      if (great) { const o = this.nearest(at, r * 0.8, env); if (!o) return false; r = Math.max(1.6, r - o.d * 0.8); at = o; } else {
         if (!(this.lay(at.x, at.z)?.near < 1.4)) return false;
         const far = [0.4, 0.8, 1.2, 1.6].find(d => (at = this.ashore(at, d) || at).landed);
         if (!far) return false;
       }
     }
-    const like = SCARS[kind], env = this.groundEnv(); env.great = great; env.shock = shock;
+    const like = SCARS[kind]; env.great = great; env.shock = shock;
     // (at the foot of a thing, or a step beside what stays: the ground next to it gives)
     if (env.floor(at.x, at.z) === null) { const by = this.beside(at, 0.9, env); if (by) at = by; }
     let had = -dip(this.craters, at.x, at.z), plan = planCrater(at.x, at.z, great ? r : widened(r * (like?.dig || 1), had), env);
@@ -249,13 +331,37 @@ export class Breach {
     const defer = this.works.busy && (shock || this.works.list.at(-1)?.work.paint);
     if (!plan) { if (like) yield* this.marking(at, r * 0.9, kind, env, undefined, defer); return false; }
     shapeDepth(plan, like, deep);
+    this.soilOf(plan);
     if (env.exposed?.length) plan.exposed = env.exposed;
     plan.born = this.time;
     this.dugAt = this.time;
-    const before = landOf(this.craters), list = dig(this.craters, plan), dug = plan;
+    const before = landOf(this.craters), dug = plan, loose = [];
+    let list = dig(this.craters, plan), wake = plan.r * PIT.rim + 1;
     yield;
+    const islands = this.works.busy && huge ? yield* this.jobs.dig(before, plan, list, SUPPORT_DROP) : null;
+    // Overlapping blasts can close the last strip of ground around a patch.
+    // Only release newly enclosed ground on this floor, once per impact.
+    if (before.tiles.size) {
+      const after = yield* landing(list);
+      const open = (x, z) => {
+        const floor = env.floor(x, z);
+        return floor !== null && Math.abs(floor - plan.floor) < 0.02 && !after.tile(cellOf(x), cellOf(z))?.none;
+      };
+      const patches = islands || (yield* freeing(after, plan, open, { before, deep: SUPPORT_DROP }));
+      for (const p of patches) {
+        if (islands && !patchAllowed(p, open)) continue;
+        p.born = plan.born;
+        list = dig(list, p);
+        yield* landing(list);
+        wake = Math.max(wake, Math.hypot(p.x - at.x, p.z - at.z) + p.r + 1);
+        if (!quiet && loose.length < 4) loose.push([p, after, [at, { collapse: true }, { way: Math.atan2(at.z - p.z, at.x - p.x), floor: p.floor }]]);
+        yield;
+      }
+    }
     yield* this.laying(list, () => this.closeGround(contact));
-    this.wakeAll(at, plan.r * PIT.rim + 1);
+    env.collapse(landOf(list), at, plan.r);
+    this.wakeAll(at, wake);
+    if (loose.length) this.queueGround(this.sodding([], loose, env, before, landOf(list)));
     yield;
     // Throw the plates before baking a scorch sheet across the entire impact.
     if (like) yield* this.marking(dug, dug.r, kind, env, undefined, defer);
@@ -295,7 +401,7 @@ export class Breach {
       const a = Math.random() * 6.283, d = Math.random() * r * 0.8, skin = !sandy && i % 5 === 0, k = sandy ? colours[i % 3] : colours[skin ? 0 : 1 + i % 2], out = 1 + 2.6 * Math.random();
       p.set(spot.x + Math.cos(a) * d, spot.y + Math.random() * 0.3, spot.z + Math.sin(a) * d);
       v.set(Math.cos(a) * out, 2.2 + 3.4 * Math.random(), Math.sin(a) * out); if (huge) v.multiplyScalar(1.5 + 0.09 * r);
-      this.debris.throwBlock(p, v, sandy ? 0.025 + 0.07 * Math.random() ** 2 : PX * (skin ? 0.7 + 0.9 * Math.random() : 0.8 + (huge ? 9 : 3.2) * Math.random() ** 2), c.setRGB(k[0] / 255, k[1] / 255, k[2] / 255, THREE.SRGBColorSpace).multiplyScalar(0.75 + 0.45 * Math.random()), 6, kind === 'ice' ? 'tile' : 'rock');
+      this.debris.throwBlock(p, v, sandy ? 0.025 + 0.07 * Math.random() ** 2 : PX * (skin ? 0.7 + 0.9 * Math.random() : 0.8 + (huge ? 9 : 3.2) * Math.random() ** 2), c.setRGB(k[0] / 255, k[1] / 255, k[2] / 255, THREE.SRGBColorSpace).multiplyScalar(0.75 + 0.45 * Math.random()), 6, kind === 'ice' ? 'ice' : sandy ? 'earth' : 'rock');
     }
   }
   // The land comes away in slabs, each of them out of a hole of its own: n of them within r m of a place, `size` as large as they come,
@@ -307,7 +413,7 @@ export class Breach {
     if (!this.on || !G.view?.mesh) return 0;
     const scale = footprint(2);
     r *= scale; size *= Math.sqrt(scale); n = Math.max(1, Math.round(n * scale));
-    const env = this.groundEnv(), pc = G.map.playerChar, me = [((pc?.fx ?? -99) + 0.5) * T, ((pc?.fy ?? -99) + 0.5) * T], taken = [];
+    const env = this.groundEnv(true), pc = G.map.playerChar, me = [((pc?.fx ?? -99) + 0.5) * T, ((pc?.fy ?? -99) + 0.5) * T], taken = [];
     let all = this.craters;
     for (let i = 0; i < n * 5 && taken.length < n; i++) {
       const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * r, x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d, R = size * (0.75 + 1.25 * Math.random() ** 1.5), floor = env.floor(x, z), was = landOf(all);
@@ -320,6 +426,7 @@ export class Breach {
     }
     if (!taken.length) return 0;
     yield* this.laying(all);
+    env.collapse(landOf(all), at, r);
     for (const [p] of taken) this.wakeAll(p, p.r + 1);
     yield* this.scarring(env);
     if (typeof document === 'undefined' || !G.view.mesh.drawer) return taken.length;
@@ -376,14 +483,17 @@ export class Breach {
   *trenching(list, close = null, start = this.time) {
     if (close) this.works.list[0].work.started = true;
     if ((!this.on && !this.chaos?.on) || !G.view?.mesh) return 0;
-    const env = this.groundEnv(), cut = [];
+    const env = this.groundEnv(true), cut = [];
     let patches = 0;
     let all = this.craters; const first = landOf(all);
     for (const [at, spec] of list) {
       const scale = Math.sqrt(footprint(spec.type ?? 1));
       const how = { ...spec, half: spec.half * scale, r: (spec.r ?? 0.45) * scale, depth: spec.depth && spec.depth * scale };
       const { way, half, r = 0.45, bow = 0, lean = 0, depth, run = 0.12, whole: full = false } = how, deep = -dip(all, at.x, at.z);
-      if (this.wet(at)) { this.parts(at, { way, half, r, depth }); continue; }
+      if (this.wet(at)) {
+        this.parts(at, { way, half, r, depth });
+        if (!floodedFloor(env, at)) continue;
+      }
       if (this.chaos?.on) {
         const seen = new Set();
         for (let u = -half; u <= half; u += T / 3) {
@@ -397,6 +507,7 @@ export class Breach {
       }
       const c = planTrench(at.x, at.z, { way, half, r: widened(r, deep), bow, lean, depth, whole: full }, env);
       if (!c) continue;
+      this.soilOf(c);
       c.open = run > 0 ? 0 : 1; c.born = this.time; all = dig(all, c); yield* landing(all); cut.push([at, how, c]);
       yield;
     }
@@ -414,7 +525,10 @@ export class Breach {
         (this.rips ||= []).push(rip);
       }
     });
-    this.wakeAll(cut[0][0], Math.max(...cut.map(o => reachOf(o[2]))) + 1);
+    const origin = cut[0][0];
+    const reach = Math.max(...cut.map(([, , c]) => Math.hypot(c.x - origin.x, c.z - origin.z) + reachOf(c)));
+    env.collapse(landOf(all), origin, reach);
+    this.wakeAll(origin, reach + 1);
     if (this.works.busy && this.scars.length) this.paintSoon();
     else yield* this.scarring(env);
     // (the slices a moment later: a blow is not to hold the picture up)
@@ -459,7 +573,7 @@ export class Breach {
         const u = 2 * (from + (to - from) * Math.random()) - 1, [x, z] = along(c, u), s = i % 2 ? 1 : -1, wide = c.r * (1 - 0.6 * u * u), k = o.rgb[o.sandy ? i % 3 : i % 5 ? 1 + i % 2 : 0], on = o.fling * (0.4 + 0.9 * Math.random()), off = s * (0.7 + 1.6 * Math.random()) + o.side;
         p.set(x - b * s * wide * 0.5, c.floor + 0.08 + 0.15 * Math.random(), z + a * s * wide * 0.5);
         v.set(a * on - b * off + R(), 1.8 + 3.6 * Math.random() * Math.min(1.4, 0.6 + c.r), b * on + a * off + R());
-        this.debris.throwBlock(p, v, o.sandy ? 0.025 + 0.07 * Math.random() ** 2 : PX * (0.8 + (2.2 + 2.6 * c.r) * Math.random() ** 2), col.setRGB(k[0] / 255, k[1] / 255, k[2] / 255, THREE.SRGBColorSpace).multiplyScalar(0.75 + 0.45 * Math.random()), 7, 'rock');
+        this.debris.throwBlock(p, v, o.sandy ? 0.025 + 0.07 * Math.random() ** 2 : PX * (0.8 + (2.2 + 2.6 * c.r) * Math.random() ** 2), col.setRGB(k[0] / 255, k[1] / 255, k[2] / 255, THREE.SRGBColorSpace).multiplyScalar(0.75 + 0.45 * Math.random()), 7, o.sandy ? 'earth' : 'rock');
         if (i % 6 === 0) this.combat.spawnGlow?.(p, { color: o.sandy ? col.getHex() : 0x8a7760, size: 0.4 + c.r, life: 0.8, grow: 2.2, normal: true, grav: -0.3, opacity: 0.32, vel: new THREE.Vector3(v.x * 0.35, 0.5 + Math.random(), v.z * 0.35) });
       }
     }
@@ -492,7 +606,7 @@ export class Breach {
       const f = block(p, was, pic, tone);
       if (!f) continue;
       const a = Math.cos(c.way), b = Math.sin(c.way), k = 0.5 + 0.12 * (how.fling || 3);
-      this.loose.add(f, f.centre.clone().setY(f.centre.y + c.floor + 0.05), { v: new THREE.Vector3(a * k, 1.7 + 1.6 * p.depth, b * k), w: new THREE.Vector3(b * 0.7, (Math.random() - 0.5) * 0.6, -a * 0.7), material: own.material, own, rgb: f.rgb, tough: 9, sunk: 0.7, lean: 0.4 });
+      this.loose.add(f, f.centre.clone().setY(f.centre.y + c.floor + 0.05), { v: new THREE.Vector3(a * k, how.collapse ? -0.5 : 1.7 + 1.6 * p.depth, b * k), w: new THREE.Vector3(b * 0.7, (Math.random() - 0.5) * 0.6, -a * 0.7), material: own.material, own, rgb: f.rgb, tough: 9, sunk: 0.7, lean: 0.4 });
       yield;
     }
     if (!own.n) { own.material.map?.dispose(); own.material.dispose(); }
@@ -507,7 +621,7 @@ export class Breach {
   *upheave(c, before, env, kind, gentle) {
     if (typeof document === 'undefined' || !G.view.mesh.drawer) return;
     const out = c.r * 1.02, pic = yield* this.pictured(c.x - out - 0.3, c.z - out - 0.3, c.x + out + 0.3, c.z + out + 0.3);
-    const list = plates(c.x, c.z, out * 0.3, out, pic, (x, z) => env.floor(x, z) !== null && !isLoose(this.tone(x, z)), (x, z) => this.tone(x, z), { seed: Math.random() * 90, most: gentle ? 14 : isGreat(c) ? 28 : 12, lies: (x, z) => before.at(x, z) });
+    const list = yield* plateBatch(c.x, c.z, out * 0.3, out, pic, (x, z) => env.floor(x, z) !== null && !isLoose(this.tone(x, z)), (x, z) => this.tone(x, z), { seed: Math.random() * 90, most: gentle ? 14 : isGreat(c) ? 28 : 12, lies: (x, z) => before.at(x, z) });
     // (what was at its middle is crumbs: a blow leaves its hole open)
     if (!list.length) { pic.map.dispose(); return; }
     const own = { material: chunkMaterial(pic.map), n: 0, blank: pic.blank }, v = new THREE.Vector3(), w = new THREE.Vector3(), p = new THREE.Vector3(), R = () => Math.random() - 0.5;
@@ -518,7 +632,7 @@ export class Breach {
       v.set(Math.cos(a) * k + R(), gentle ? 1.8 + 1.4 * Math.random() : (2.6 + 3.2 * Math.random()) * huge * Math.min(1.45, 0.75 + 0.2 * c.r) * (1.25 - 0.45 * f.d / out), Math.sin(a) * k + R());
       // (its outer edge last: it turns over outward)
       w.set(Math.sin(a), 0, -Math.cos(a)).multiplyScalar(gentle ? 0.8 : 2 + 4 * Math.random()).add(new THREE.Vector3(R(), R(), R()).multiplyScalar(gentle ? 1 : 2.5));
-      this.loose.add(f, p, { v, w, material: own.material, own, rgb: f.rgb, tough: (2.7 + 3.4 * Math.random()) * huge, sunk: 0.42, lean: 0.12 + 0.5 * Math.random() });
+      this.loose.add(f, p, { v, w, plate: true, material: own.material, own, rgb: f.rgb, tough: (2.7 + 3.4 * Math.random()) * huge, sunk: 0.42, lean: 0.12 + 0.5 * Math.random() });
     }
   }
   // sand and snow: thrown up in a curtain that falls again, and trickling back down the sides for a while
@@ -716,6 +830,7 @@ export class Breach {
   warmUp(dt) {
     if ((this.settled = (this.settled || 0) + dt) < 1 || !G.shaders) return;
     this.warm = G.view?.mesh; this.settled = 0;
+    this.jobs.warm();
     if (!this.samples) {
       this.samples = samples();
       const map = new THREE.CanvasTexture(document.createElement('canvas'));
@@ -832,7 +947,7 @@ export class Breach {
       for (const p of sheet.parts) if (!left.includes(p)) {
         for (let i = p.from; i < p.to; i++) pos.setXYZ(i, p.x, s.floor - 1, p.z);
         for (let i = 0; i < 7; i++) this.debris.throwBlock(new THREE.Vector3(p.x + (Math.random() - 0.5) * p.r, p.y + 0.1 + 0.5 * Math.random(), p.z + (Math.random() - 0.5) * p.r), new THREE.Vector3((Math.random() - 0.5) * 3, 1 + 2 * Math.random(), (Math.random() - 0.5) * 3),
-          0.07 + 0.16 * Math.random() * Math.min(1.5, p.r * 2 + 0.4), c.setRGB(p.rgb[0] / 255, p.rgb[1] / 255, p.rgb[2] / 255, THREE.SRGBColorSpace), 6, s.kind === 'ice' ? 'tile' : 'rock');
+          0.07 + 0.16 * Math.random() * Math.min(1.5, p.r * 2 + 0.4), c.setRGB(p.rgb[0] / 255, p.rgb[1] / 255, p.rgb[2] / 255, THREE.SRGBColorSpace), 6, s.kind === 'ice' ? 'ice' : 'rock');
         if (n++ < 2) this.sound(new THREE.Vector3(p.x, p.y, p.z), s.kind === 'ice' ? 'Ice5' : 'Earth3', 45);
       }
       sheet.parts = left; pos.needsUpdate = true;
@@ -854,30 +969,33 @@ export class Breach {
       if (i % 4 === 0) this.combat.spawnGlow?.(p.clone(), { color: 0x6a5a48, size: 0.6, life: 0.7, grow: 2, normal: true, grav: -1.5, opacity: 0.3 });
     }
   }
+  bankTile(t) {
+    const water = G.scenery?.water;
+    return t.shore && water?.previewBanks && water.spots.has(t.cx + t.cy * water.w);
+  }
   // Publish the blast footprint before the detailed plots finish. The live
   // surface stays out of history so the blow is never applied twice.
   openGround(at, radius, cut = null, { great = false, shock = false, kind, deep = 0 } = {}) {
-    if (!this.on || this.repair || !G.view?.mesh || this.wet(at)) return null;
-    const env = this.groundEnv();
+    if (!this.on || this.repair || !G.view?.mesh) return null;
+    const env = this.groundEnv(true);
+    if (this.wet(at) && !floodedFloor(env, at)) return null;
     env.great = great; env.shock = shock;
-    // Banks need the water mesh to change too. Keep them intact until commit.
-    const beside = env.beside;
-    if (great) env.beside = (x, y, floor) => {
-      const as = beside(x, y, floor);
-      return as === 'shore' ? 'none' : as;
-    };
     // Use the same nearby floor as the queued edit for impacts on a wall.
     if (great && env.floor(at.x, at.z) === null) at = this.beside(at, 0.9, env) || at;
+    const sand = !great && env.floor(at.x, at.z) !== null && stuffOf(this.tone(at.x, at.z)) === 'sand';
+    const had = sand ? -dip(this.craters, at.x, at.z) : 0;
     let plan = cut ? planTrench(at.x, at.z, {
-      way: cut.way, half: Math.min(1.4, cut.half), r: Math.min(0.55, radius),
-      depth: Math.min(0.45, cut.depth ?? radius), bow: cut.bow, lean: cut.lean,
-    }, env) : planCrater(at.x, at.z, great ? radius : Math.min(1.65, radius), env);
+      way: cut.way, half: Math.min(sand ? 3 : 1.4, cut.half), r: sand ? Math.min(1, widened(radius, had)) : Math.min(0.55, radius),
+      depth: sand ? cut.depth : Math.min(0.45, cut.depth ?? radius), bow: cut.bow, lean: cut.lean,
+    }, env) : planCrater(at.x, at.z, great ? radius :
+      sand ? widened(radius * (SCARS[kind]?.dig || 1), had) : Math.min(1.65, radius), env);
     if (!plan && great) {
       const by = this.nearest(at, Math.min(radius, shock ? 28 : GREAT.most) * 0.75, env);
       if (by) plan = planCrater(by.x, by.z, Math.max(1.6, radius - by.d * 0.7), env);
     }
-    if (!plan || plan.shore) return null;
-    if (great && !cut) shapeDepth(plan, SCARS[kind], deep);
+    if (!plan) return null;
+    if (!cut && (great || sand)) shapeDepth(plan, SCARS[kind], deep);
+    this.soilOf(plan);
     if (env.exposed.length) plan.exposed = env.exposed;
     // Another blast can hit a crater that is already below ordinary bedrock.
     if (!cut && radius > PIT.most) plan.deepBed = true;
@@ -901,8 +1019,12 @@ export class Breach {
     this.contactChanged = true;
   }
   cancelContacts() {
-    this.contacts.clear();
-    if (this.contactLand) { this.removeContacts(); this.show(); }
+    this.contacts.clear(); this.yieldedForHit = false;
+    if (this.contactLand) {
+      this.removeContacts();
+      G.scenery?.water?.previewBanks?.(landOf(this.craters), this.contacts);
+      this.show();
+    }
     if (!this.craters.length) this.unearth();
   }
   showContacts() {
@@ -920,6 +1042,7 @@ export class Breach {
       if (applied?.has(plan)) continue;
       land = isGreat(plan) ? land.impact(plan) : whole(land.with(plan));
     }
+    G.scenery?.water?.previewBanks?.(land, this.contacts);
     this.ensureEarth();
     this.appliedContacts = new Set(this.contacts);
     this.contactLand = land; this.hiddenGround = []; this.contactMeshes = [];
@@ -931,19 +1054,19 @@ export class Breach {
       mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
       this.earth.add(mesh); this.contactMeshes.push(mesh);
     };
-    if (wide && G.three?.renderer?.capabilities?.maxVertexTextures !== 0) {
+    if ((wide || this.gridPlots) && G.three?.renderer?.capabilities?.maxVertexTextures !== 0) {
       // Include unchanged neighbours in a replaced plot, leaving distant
       // meshes alone. Vertex displacement puts these outside the unit grid.
       const touched = new Set();
       for (const [id, t] of land.tiles) if (base.tiles.get(id) !== t) touched.add(plot(t.cx, t.cy));
       for (const key of touched) hide(key);
       const tiles = [];
-      for (const t of land.tiles.values()) if (!t.none && touched.has(plot(t.cx, t.cy))) tiles.push(t);
+      for (const t of land.tiles.values()) if (!t.none && touched.has(plot(t.cx, t.cy)) && !this.bankTile(t)) tiles.push(t);
       const mesh = new THREE.Mesh(impactGrid(tiles, (x, z) => this.tone(x, z)), this.impactSoil ||= earthOf(true));
       mesh.frustumCulled = false;
       add(mesh);
     } else {
-      for (const [key, geometry] of whole(this.groundMeshes(land, new Map(this.tiles)))) {
+      for (const [key, geometry] of whole(this.groundMeshes(land, new Map(this.tiles), false))) {
         hide(key);
         if (geometry) add(new THREE.Mesh(geometry, this.soil));
       }
@@ -965,21 +1088,44 @@ export class Breach {
   *laying(list, then = null) {
     const tiles = this.works.busy ? new Map(this.tiles) : this.tiles;
     const land = yield* landing(list);
+    this.remember(list, land);
     if (this.waits) { this.craters = list; then?.(); this.waits.earth = true; return; }
+    const water = G.scenery?.water;
+    const flood = this.works.busy ? this.jobs.basin(water, land, list) : null;
     const made = yield* this.groundMeshes(land, tiles);
+    // Do not wait for connectivity. If the surface finished first, use the
+    // same flood fill locally. No frame can expose a hole in an open lake.
+    const edges = flood ? yield* this.jobs.result(flood, 0) : null;
     this.removeContacts();
     this.tiles = tiles; this.craters = list; then?.(); this.show();
-    G.scenery?.water?.dig?.(list);
+    G.scenery?.water?.dig?.(list, water === G.scenery?.water ? edges : null);
     this.installGround(made);
   }
-  *groundMeshes(land, tiles) {
-    const changed = yield* earthTiles(land, (x, z) => this.tone(x, z), (x, z) => this.lay(x, z), tiles);
+  *groundMeshes(land, tiles, allowGrid = true) {
+    const grid = G.map?.grid, tone = (x, z) => this.tone(x, z);
+    // The water mesh owns the bank. Dry tiles can stay on the displaced
+    // grid even when the same blast reaches a lake.
+    const instanced = allowGrid && land.tiles.size >= LIMITS.terrainTiles &&
+      (Math.max(grid?.w || 0, grid?.h || 0) + 1) * FINE < LAND.view &&
+      G.three?.renderer?.capabilities?.maxVertexTextures !== 0 &&
+      (!!G.scenery?.water?.previewBanks || !Array.from(land.tiles.values()).some(t => t.shore));
+    const changed = yield* earthTiles(land, tone, (x, z) => this.lay(x, z), tiles, instanced, t => this.bankTile(t));
     const plots = new Map(), made = [];
     for (const [x, y] of changed) plots.set(plot(x, y), []);
-    for (const t of tiles.values()) if (t.idx.length) plots.get(plot(t.cx, t.cy))?.push(t);
+    for (const t of tiles.values()) if (t.patch || t.idx.length) plots.get(plot(t.cx, t.cy))?.push(t.patch || t);
     // (each plot of it is a mesh of its own, so that a blow makes only what is about it anew)
     for (const [k, parts] of plots) {
-      made.push([k, parts.length ? earthGeometry(parts) : null]);
+      if (instanced && parts.length) {
+        const g = impactGrid(parts, tone);
+        // The local grid is displaced into world space in the vertex shader.
+        const bounds = new THREE.Box3(), p = new THREE.Vector3();
+        for (const { cx, cy, floor } of parts) {
+          bounds.expandByPoint(p.set(cx * T, floor - 20, cy * T));
+          bounds.expandByPoint(p.set((cx + 1) * T, floor + 3, (cy + 1) * T));
+        }
+        g.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+        made.push([k, g]);
+      } else made.push([k, parts.length ? earthGeometry(parts) : null]);
       yield;
     }
     return made;
@@ -994,15 +1140,17 @@ export class Breach {
     for (const [k, g] of made) {
       let m = had.get(k);
       if (!g) { if (m) { m.removeFromParent(); m.geometry.dispose(); had.delete(k); } continue; }
-      if (m) { m.geometry.dispose(); m.geometry = g; continue; }
-      had.set(k, m = new THREE.Mesh(g, this.soil)); m.receiveShadow = true; m.matrixAutoUpdate = false; this.earth.add(m);
+      this.gridPlots = !!g.isInstancedBufferGeometry;
+      const material = this.gridPlots ? this.impactSoil ||= earthOf(true) : this.soil;
+      if (m) { m.geometry.dispose(); m.geometry = g; m.material = material; continue; }
+      had.set(k, m = new THREE.Mesh(g, material)); m.receiveShadow = true; m.matrixAutoUpdate = false; this.earth.add(m);
     }
   }
   unearth() {
     if (!this.earth) return;
     this.earth.removeFromParent(); for (const m of this.earth.children) m.geometry.dispose();
     this.impactSoil?.dispose(); this.impactSoil = null;
-    this.soil?.dispose(); this.soil = null; this.earth = null;
+    this.soil?.dispose(); this.soil = null; this.earth = null; this.gridPlots = false;
   }
   // the map's own floor is left out where it is gone: as far as a blade that still goes through it has come
   show(land = this.contactLand || landOf(this.craters)) {
@@ -1075,7 +1223,7 @@ export class Breach {
     this.of(obj);
     if (obj && !line) this.stain(at, 0.45 + 0.2 * power);
     this.line = line;
-    const res = this.into(at, dir, power, reach, caster, obj?.hit_type);
+    const res = this.into(at, dir, power, reach, caster, destructionOf(obj).type);
     this.line = null;
     return res;
   }
@@ -1105,7 +1253,7 @@ export class Breach {
     if (f) return this.chaos?.on ? false : this.wear(f, at, power);
     // (none before it: into the ground, if that is where it went)
     if (!(dir.y < 0) || !G.floorAt || at.y - G.floorAt(at.x / T - 0.5, at.z / T - 0.5) > 0.3) return false;
-    return !!this.crater(at, 0.3 + 0.22 * power, false, this.kind, { caster, type: caster ? type : 0 });
+    return !!this.crater(at, 0.3 + 0.22 * power, false, this.kind, { caster, type });
   }
   // a charged blow on the screen's view: at the wall before one, or, looking down, into the ground there
   swing(head, look, reach) {
@@ -1129,15 +1277,15 @@ export class Breach {
     if (r > 0) this.stain(at, Math.min(3, r));
     if (r > 0) this.chunks?.blast(at, r, power);
     if (r > 0 && this.sheets?.size) this.crunch((x, z, y, w) => Math.hypot(x - at.x, z - at.z) < r + w * 0.5);
-    if (r > 0) G.sandbox?.works?.blast(at, r, power, caster, obj?.hit_type);
+    if (r > 0) G.sandbox?.works?.blast(at, r, power, caster, destructionOf(obj).type);
     if (!this.on || !(r > 0)) {
-      if (this.chaos?.on && this.chaos.loop) this.chaos.blast(at, r, power, obj?.hit_type || 0, caster);
+      if (this.chaos?.on && this.chaos.loop) this.chaos.blast(at, r, power, destructionOf(obj).type, caster);
       return;
     }
     const y = Math.max(at.y ?? 0, G.floorAt(at.x / T - 0.5, at.z / T - 0.5) + 0.8);
-    if (this.chaos?.on) this.chaos.blast(at, r, power, obj?.hit_type || 0, caster);
+    if (this.chaos?.on) this.chaos.blast(at, r, power, destructionOf(obj).type, caster);
     else for (const [dx, dy] of Object.values(DIRS)) this.level(at, [y], { x: dx, z: dy }, power, Math.min(r, 3 * T));
-    if ((at.y ?? 0) < y + 0.6) this.crater(at, 0.35 + r * 0.22 * power, false, this.kind, { caster, type: obj?.hit_type ?? 0 });
+    if ((at.y ?? 0) < y + 0.6) this.crater(at, 0.35 + r * 0.22 * power, false, this.kind, { caster, type: destructionOf(obj).type });
   }
   wear({ near, cell, d }, at, power) {
     const k = `${cellKey(...cell)}:${d}`;
@@ -1290,13 +1438,26 @@ export class Breach {
   colours(x, y) {
     const face = this.faces.get(cellKey(x, y));
     if (face) return face;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = TS;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
-    for (const z of [0, 1]) G.view.mesh.drawer.draw(ctx, G.map.grid.tile(x, y, z), 0, 0);
-    if (G.view.mesh.backing?.has(x, y)) ctx.drawImage(G.view.mesh.border.of(x, y).canvas, 0, 0);
+    // A large impact can touch thousands of identical tiles. Keep exact
+    // autotile IDs and never share location-specific backing or wall faces.
+    const mesh = G.view.mesh, grid = G.map.grid, base = grid.tile(x,y,0), top = grid.tile(x,y,1);
+    const backed = mesh.backing?.has(x,y), key = base + top * 65536;
+    const palettes = this.palettes ||= new Map();
+    if (!backed && palettes.has(key)) return palettes.get(key);
+    if (!this.paletteContext) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = TS;
+      this.paletteContext = cv.getContext('2d', { willReadFrequently: true });
+    }
+    const ctx = this.paletteContext;
+    ctx.clearRect(0,0,TS,TS);
+    mesh.drawer.draw(ctx, base, 0, 0);
+    mesh.drawer.draw(ctx, top, 0, 0);
+    if (backed) ctx.drawImage(mesh.border.of(x, y).canvas, 0, 0);
     const out = blocksOf(ctx.getImageData(0, 0, TS, TS).data, TS, TS, 4).map(b => [b.r, b.g, b.b]).filter(c => c[0] + c[1] + c[2] > 60);
-    return out.length ? out : [[112, 104, 96], [88, 82, 78]];
+    const result = out.length ? out : [[112, 104, 96], [88, 82, 78]];
+    if (!backed) palettes.set(key, result);
+    return result;
   }
   chips(cell, at, [ox, oz], count, force, colours = this.palette(...cell)) {
     this.debris ||= this.makeDebris(this.combat.root);
@@ -1335,6 +1496,8 @@ export class Breach {
         if (!list.length) {
           this.craters = []; this.show(); this.tiles.clear(); G.scenery?.water?.dig?.([]); this.unearth();
         } else {
+          if (!this.reuse(list)) yield* this.jobs.rebuild(list);
+          if (request.since < since && list.some(c => c.born >= request.since)) continue;
           const work = this.laying(list);
           while (!work.next().done) {
             yield;
@@ -1356,7 +1519,7 @@ export class Breach {
   undo(since, craters, playback = false) {
     if (this.chaos && since < Infinity) this.chaos.undo(since);
     // (what is all to be whole again is not dug to its end first)
-    if (since === -Infinity) { this.cancelContacts(); this.works.drop(); this.repair = null; } else if (!playback) this.works.finish();
+    if (since === -Infinity) { this.surfaces.length = 0; this.cancelContacts(); this.works.drop(); this.repair = null; } else if (!playback) this.works.finish();
     for (const [k, w] of this.worn) if (w.since >= since) { this.unmark(w); this.worn.delete(k); }
     const bodies = [G.map.playerChar, ...(this.combat.enemies || []).filter(e => e.alive)];
     const shut = this.holes.filter(h => h.since >= since && !bodies.some(b => this.cell(Math.round(b.fx), Math.round(b.fy)) === h));
@@ -1366,7 +1529,7 @@ export class Breach {
       this.changed();
     }
     this.heal(b => b.since >= since);
-    G.scenery?.water?.mend?.(since);
+    G.scenery?.water?.mend?.(since, null, 0, playback);
     this.stains = this.stains.filter(s => s.born < since);
     if (playback) return;
     const marks = this.scars.length;
@@ -1374,7 +1537,7 @@ export class Breach {
     if (this.craters === craters) { if (marks > this.scars.length) this.layScars(); return; }
     this.craters = craters;
     this.still();
-    if (craters.length) this.layEarth();
+    if (craters.length) { this.reuse(craters); this.layEarth(); }
     else { this.show(); this.tiles.clear(); G.scenery?.water?.dig?.([]); this.unearth(); }
     this.layScars();
   }
@@ -1393,6 +1556,7 @@ export class Breach {
     if (left.length < this.craters.length) this.undo(Infinity, left); else this.layScars();
   }
   clear({ step = false } = {}) {
+    this.jobs.close(); this.surfaces.length = 0;
     this.cancelContacts(); this.works.drop(); this.repair = null; this.steam = null;
     G.scenery?.water?.mend?.(-Infinity);
     if (step && (this.holes.length || this.chaos)) {
@@ -1412,7 +1576,7 @@ export class Breach {
     this.chunks?.dispose(); this.chunks = null;
     this.stains = setStains([], 0);
     this.scars = []; setMarks([]); for (const [s, sheet] of [...this.sheets]) this.lift(s, sheet);
-    this.tones.clear(); this.faces.clear(); this.tiles.clear();
+    this.sandTypes?.clear(); this.palettes?.clear(); this.tones.clear(); this.faces.clear(); this.tiles.clear();
     this.worn.clear(); this.holes = []; this.cells.clear();
     if (had) this.changed();
     this.group?.removeFromParent(); this.group = null;
@@ -1439,7 +1603,7 @@ export class Breach {
     if (!paused) {
       this.kick(dt);
       const eye = G.player?.headWorld?.(eyeAt), b = this.combat.breakables;
-      if (eye) for (const d of [this.debris, this.chunks, b?.debris, b?.chunks, G.sandbox?.works?.debris]) d?.spare?.(eye, CLEAR, dt);
+      if (eye) for (const d of [this.debris, this.chunks, b?.debris, b?.chunks, G.sandbox?.works?.debris]) d?.spare?.(eye, CLEAR, dt, G.player?.footing?.impact);
     }
     if (!this.on && !this.chaos?.on) { if ((this.holes.length || this.craters.length || this.worn.size || this.bites.length || this.scars.length || this.stains.length || this.debris) && !G.terrain?.set) this.clear({ step: true }); return; }
     if (paused) return;
@@ -1459,15 +1623,21 @@ export class Breach {
   }
   advanceGround(wallMs) {
     if (this.works.idle) { this.since = this.time; this.showContacts(); return; }
-    // A very wide shock needs its bowl while the wave is still visible. Share the existing
-    // 9 ms ceiling with masonry immediately instead of waiting 0.65 s to reach it.
-    const shock = this.works.list[0].work.shock;
-    const extra = shock ? Math.max(0, 5 - wallMs) : 5 * Math.min(1, Math.max(0, this.time - this.since - 0.15) * 2);
-    // A physics-heavy frame already spent part of the destruction budget.
-    // Always advance at least one slice, even during consecutive impacts.
-    const start = this.combat.effectsStart;
-    const available = start == null ? Infinity : Math.max(2, 11 - (performance.now() - start));
-    this.works.go(Math.min(available, this.tearing ? WORK * 0.7 : WORK + extra));
+    // Give an incoming wide hit the frame. Its contact surface already
+    // supplies both walking heights and rendering. Do not also start a
+    // second ground scan. Alternate under continuous fire to avoid starvation.
+    const hit = this.contactChanged && this.contacts.size && [...this.contacts].some(isGreat);
+    if (hit && !this.yieldedForHit) {
+      this.yieldedForHit = true;
+      this.showContacts();
+      return;
+    }
+    this.yieldedForHit = false;
+    const start = this.combat.effectsStart, pressure = this.combat.destruction?.pressure || 0;
+    const available = workSlice(WORK, 0.65, start);
+    const limit = this.tearing ? WORK * 0.7 : WORK;
+    const budget = hit ? 0.65 : Math.max(1, limit - Math.min(2, wallMs) - pressure * 1.5);
+    this.works.go(Math.min(available, budget));
     this.showContacts();
   }
 }

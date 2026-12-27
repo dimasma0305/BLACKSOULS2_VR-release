@@ -15,8 +15,7 @@ import { excavation, excavationHeight, ruinGeometry } from '../world/ruins.js';
 import { sections, splitSection } from '../world/building-cuts.js';
 import { PLAYER_BLOCK_REGIONS, SWITCH_PASS } from '../world/mapanalysis.js';
 import { cheatOf, enemyBlow } from '../game/skill-library.js';
-import { blastArrival } from '../world/cheat-forms.js';
-import { impact, radiusScale } from './impact.js';
+import { blastArrival, impact, radiusScale } from '../game/destruction-library.js';
 
 const key = (x, y) => x + y * G.map.grid.w;
 const plot = (x, y) => `${x >> 3},${y >> 3}`;
@@ -99,6 +98,7 @@ export class Chaos {
     }
   }
   removeBarrier(e, b) {
+    this.restore.delete(b);
     this.barriers.delete(e);
     if (b.sides) {
       this.routes.delete(key(b.x, b.y));
@@ -413,9 +413,13 @@ export class Chaos {
   }
   update() {
     for (const [e, b] of this.barriers) if (!this.current(e, b)) this.forget(e);
-    for (const tile of this.restore) if (!this.occupied(tile.x, tile.y)) {
-      this.restore.delete(tile);
-      this.undo(-Infinity, t => t === tile);
+    if (this.restore.size) {
+      const free = new Set();
+      for (const tile of this.restore) if (!this.occupied(tile.x, tile.y)) {
+        this.restore.delete(tile);
+        free.add(tile);
+      }
+      if (free.size) this.undo(-Infinity, t => free.has(t));
     }
     if (this.mesh !== G.view.mesh) this.rebind();
     for (const f of this.fronts) {
@@ -665,7 +669,10 @@ export class Chaos {
   undo(since, within = null) {
     if (!within) { this.work.drop(); this.pending.clear(); this.fronts.length = 0; }
     for (const [e, b] of this.barriers) {
-      if (b.since >= since && (!within || within(b)) && !this.occupied(b.x, b.y)) this.removeBarrier(e, b);
+      if (b.since < since || within && !within(b)) continue;
+      if (this.occupied(b.x, b.y)) { if (!within) this.restore.add(b); continue; }
+      this.restore.delete(b);
+      this.removeBarrier(e, b);
     }
     for (const [k, w] of this.breach.worn) if (w.since >= since && (!within || within(w))) {
       this.breach.unmark(w); this.breach.worn.delete(k);
@@ -680,7 +687,9 @@ export class Chaos {
       this.dents.delete(k);
     }
     for (const [k, t] of this.cells) {
-      if (t.since < since || !t.guarded && this.occupied(t.x, t.y) || within && !within(t)) continue;
+      if (t.since < since || within && !within(t)) continue;
+      if (!t.guarded && this.occupied(t.x, t.y)) { if (!within) this.restore.add(t); continue; }
+      this.restore.delete(t);
       removed.push(t);
       for (const p of t.parts) showPart(p);
       if (t.wall) for (const [dx, dy] of [[0, 0], ...steps]) this.dirty.add(plot(G.map.wrapX(t.x + dx), G.map.wrapY(t.y + dy)));
