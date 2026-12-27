@@ -1,3 +1,4 @@
+import { prepareDestruction, destructionStats } from './destruction-cpu.js';
 import { whole } from '../core/bit-by-bit.js';
 import { packLand, unpackLand } from './earth-buffers.js';
 import { freed, landOf } from './land.js';
@@ -5,6 +6,12 @@ import { connected } from './basin.js';
 import { stoneGeometry } from './masonry.js';
 import { packShape } from './fragment-buffers.js';
 import { supportNet } from './stones.js';
+import { shapes } from './severing.js';
+import { prepareSurfaceCPU } from './surface-cpu.js';
+
+// Give terrain jobs their own scratch. Until it loads the JS solver is exact.
+void prepareSurfaceCPU();
+void prepareDestruction();
 
 let field;
 globalThis.onmessage = ({ data: { id, input, plan, deep, stones, layout, network, basin, history } }) => {
@@ -24,6 +31,7 @@ globalThis.onmessage = ({ data: { id, input, plan, deep, stones, layout, network
       const value = supportNet(network);
       globalThis.postMessage({ id, value }, [value.beside.buffer, value.grip.buffer]);
     } else if (layout) {
+      const before = destructionStats.clip+destructionStats.triangles;
       const key = (x, y, z) => x + y * 512 + z * 262144;
       if (layout !== true) {
         field = new Map();
@@ -43,7 +51,12 @@ globalThis.onmessage = ({ data: { id, input, plan, deep, stones, layout, network
       value.attrs.look = [g.attributes.look.array, 1, false];
       value.groups = g.groups;
       value.sphere = [g.boundingSphere.center.toArray(), g.boundingSphere.radius];
-      globalThis.postMessage({ id, value }, Object.values(value.attrs).map(([a]) => a.buffer));
+      const transfer = Object.values(value.attrs).map(([a]) => a.buffer);
+      if (stones.home) {
+        value.colliders = shapes(list, stones.home);
+        for (const part of value.colliders) if (part.hull) transfer.push(part.hull.buffer);
+      }
+      globalThis.postMessage({ id, value, simd: destructionStats.clip+destructionStats.triangles > before }, transfer);
     } else {
       const before = unpackLand(input), land = whole(before.with(plan));
       const value = packLand(land, plan, before);

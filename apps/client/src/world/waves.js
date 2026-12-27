@@ -3,7 +3,7 @@
 // comes back; something that draws lifts it into a hill; a blade holds it apart; frost keeps it as it stood. The rules alone, no
 // picture: shallow water between nodes, each m² of it as deep as `h`, `q` what flows from a node to the next (m²/s).
 // Looks only: nothing here says where one can go.
-import { waveStep } from './surface-cpu.js';
+import { waveStep, paintSurface } from './surface-cpu.js';
 import { WaveGPU } from './wave-gpu.js';
 
 export const WAVES = {
@@ -33,9 +33,16 @@ export class Waves {
     if (this.on && Math.abs(i0 - this.x0) < half * 0.4 && Math.abs(j0 - this.z0) < half * 0.4) return false;
     if (this.on) {
       const di = i0 - this.x0, dj = j0 - this.z0;
+      const was = this.shiftBuffer ||= new Float32Array(n*n);
+      const start = Math.max(0, -di), end = Math.min(n, n-di);
       for (const k of ['h', 'qx', 'qz', 'foam', 'ice', 'rest']) {
-        const was = this[k].slice(), a = this[k].fill(k === 'h' ? NaN : 0);
-        for (let j = Math.max(0, -dj); j < Math.min(n, n - dj); j++) for (let i = Math.max(0, -di); i < Math.min(n, n - di); i++) a[j * n + i] = was[(j + dj) * n + i + di];
+        const a = this[k];
+        was.set(a);
+        a.fill(k === 'h' ? NaN : 0);
+        if (start < end) for (let j = Math.max(0, -dj); j < Math.min(n, n - dj); j++) {
+          const row = (j+dj)*n+di;
+          a.set(was.subarray(row+start, row+end), j*n+start);
+        }
       }
     } else { this.h.fill(NaN); for (const k of ['qx', 'qz', 'foam', 'ice']) this[k].fill(0); this.pulls = []; this.time = this.left = this.struck = 0; }
     this.x0 = i0; this.z0 = j0; this.on = true;
@@ -47,19 +54,31 @@ export class Waves {
     this.gpu?.invalidate();
     this.revision = (this.revision || 0) + 1;
     const { n, cell, bed, h, rest, block } = this, at = (v, o, up) => clamp(up ? Math.ceil(v / cell) - o : Math.floor(v / cell) - o, 0, n - 1);
+    const grid = cell === WAVES.cell && probe.grid;
     const i0 = box ? at(box.x - box.r, this.x0) : 0, i1 = box ? at(box.x + box.r, this.x0, 1) : n - 1, j0 = box ? at(box.z - box.r, this.z0) : 0, j1 = box ? at(box.z + box.r, this.z0, 1) : n - 1;
-    for (let j = j0; j <= j1; j++) for (let i = i0, k = j * n + i0; i <= i1; i++, k++) {
-      const o = probe((this.x0 + i) * cell, (this.z0 + j) * cell);
-      block[k] = o ? 0 : 1;
-      if (!o) { h[k] = rest[k] = 0; bed[k] = 0; continue; }
-      const previous = rest[k];
-      bed[k] = o.bed; rest[k] = o.level == null ? 0 : Math.max(0, o.level - o.bed);
-      // A connected crater gains only the newly opened volume. Preserve
-      // existing wave displacement, including troughs left by a blade.
-      if (!(h[k] >= 0)) h[k] = o.dry ? 0 : rest[k];
-      else if (this.conserve && !o.dry) h[k] = Math.max(0,h[k]+rest[k]-previous);
-      else if (o.flood && rest[k] > previous) h[k] += rest[k] - previous;
-      if (rest[k] > 0 && (i === 0 || j === 0 || i === n - 1 || j === n - 1)) h[k] = rest[k];
+    // Each grid sample depends only on its own previous depth. Finish
+    // each 4x4 tile while its shore, heights and flood state are cached.
+    // Ordinary probes retain row order. Conserve over the full edit once.
+    for (let row = j0; row <= j1;) {
+      const endY = grid ? Math.min(j1, row + 3 - ((this.z0+row) & 3)) : row;
+      for (let col = i0; col <= i1;) {
+        const endX = grid ? Math.min(i1, col + 3 - ((this.x0+col) & 3)) : i1;
+        for (let j = row; j <= endY; j++) for (let i = col, k = j * n + col; i <= endX; i++, k++) {
+          const o = grid ? grid(this.x0+i, this.z0+j) : probe((this.x0 + i) * cell, (this.z0 + j) * cell);
+          block[k] = o ? 0 : 1;
+          if (!o) { h[k] = rest[k] = 0; bed[k] = 0; continue; }
+          const previous = rest[k];
+          bed[k] = o.bed; rest[k] = o.level == null ? 0 : Math.max(0, o.level - o.bed);
+          // A connected crater gains only the newly opened volume. Preserve
+          // existing wave displacement, including troughs left by a blade.
+          if (!(h[k] >= 0)) h[k] = o.dry ? 0 : rest[k];
+          else if (this.conserve && !o.dry) h[k] = Math.max(0,h[k]+rest[k]-previous);
+          else if (o.flood && rest[k] > previous) h[k] += rest[k] - previous;
+          if (rest[k] > 0 && (i === 0 || j === 0 || i === n - 1 || j === n - 1)) h[k] = rest[k];
+        }
+        col = endX + 1;
+      }
+      row = endY + 1;
     }
     if(this.conserve) this.limitVolume();
   }
@@ -103,14 +122,45 @@ export class Waves {
   // the ice there bursts. How much of it there was (m²)
   crack(x, z, r) {
     this.gpu?.invalidate();
+    if (r > this.cell * 12) {
+      let i = 0;
+      while (i < this.ice.length && this.ice[i] <= 0.12) i++;
+      if (i === this.ice.length) return 0;
+    }
     let n = 0;
     this.each(x, z, r * 1.25, (k, d, a) => { if (this.ice[k] > 0.12 && d < r * (0.85 + 0.2 * Math.sin(a * 5 + z) + 0.15 * Math.sin(a * 9 + x))) { this.ice[k] = 0; n++; } });
     return n * this.cell ** 2;
   }
   // nodes within r m: (which, how far, at what angle)
-  each(x, z, r, fn) {
+  each(x, z, r, fn, angle = true) {
     const { n, cell } = this, i0 = Math.max(0, Math.ceil((x - r) / cell) - this.x0), i1 = Math.min(n - 1, Math.floor((x + r) / cell) - this.x0), j0 = Math.max(0, Math.ceil((z - r) / cell) - this.z0), j1 = Math.min(n - 1, Math.floor((z + r) / cell) - this.z0);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = (this.x0 + i) * cell - x, dz = (this.z0 + j) * cell - z, d = Math.hypot(dx, dz); if (d <= r) fn(j * n + i, d, Math.atan2(dz, dx), dx, dz); }
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = (this.x0 + i) * cell - x, dz = (this.z0 + j) * cell - z, d = Math.hypot(dx, dz); if (d <= r) fn(j * n + i, d, angle ? Math.atan2(dz, dx) : 0, dx, dz); }
+  }
+  // An explosion pushes on the same nodes over multiple fixed steps.
+  // Cache only the geometric weights, never the changing depth or foam.
+  // Keep scratch outside snapshots and retire it on recenter or branching.
+  pressure(p, reach, dt) {
+    const {n, cell, x0, z0, head, h, foam} = this;
+    const cache = this.pressures ||= new WeakMap();
+    let patch = cache.get(p);
+    if (!patch || patch.x0 !== x0 || patch.z0 !== z0) {
+      const span = Math.min(n, Math.ceil(2*reach/cell)+1);
+      const nodes = new Uint32Array(span*span), weights = new Float64Array(nodes.length);
+      let count = 0;
+      this.each(p.x, p.z, reach, (k, d) => {
+        const s = d/p.r;
+        nodes[count] = k;
+        weights[count++] = Math.exp(-s*s*(p.head < 0 ? 1 : 1.6));
+      }, false);
+      cache.set(p, patch = {x0, z0, nodes, weights, count});
+    }
+    const {nodes, weights, count} = patch;
+    for (let i = 0; i < count; i++) {
+      const k = nodes[i], w = weights[i];
+      head[k] += p.head*w;
+      if (p.eat) h[k] = Math.max(0, h[k]-p.eat*w*dt);
+      if (p.head > 1) foam[k] = Math.min(1.4, foam[k]+w*dt*1.6);
+    }
   }
   forces(dt) {
     const { head, h, qx, qz, foam } = this;
@@ -118,14 +168,15 @@ export class Waves {
     this.pressed = this.pulls.length > 0;
     for (const p of this.pulls) {
       const line = p.half > 0, a = line ? Math.cos(p.way) : 0, b = line ? Math.sin(p.way) : 0, reach = line ? p.half + p.r * 2 : p.r * (p.head < 0 ? 2.2 : 1.5);
-      this.each(p.x, p.z, reach, (k, d, turn, dx, dz) => {
+      if (!line && !p.swirl && !p.one && reach > this.cell*8) this.pressure(p, reach, dt);
+      else this.each(p.x, p.z, reach, (k, d, turn, dx, dz) => {
         if (line) { const u = Math.max(0, Math.abs(dx * a + dz * b) - p.half), v = -dx * b + dz * a; d = Math.hypot(u, v); }
         const s = d / p.r, w = Math.exp(-s * s * (p.head < 0 ? 1 : 1.6));
         head[k] += p.head * w;
         if (p.eat) h[k] = Math.max(0, h[k] - p.eat * w * dt);
         if (p.swirl) { const l = d || 1, m = p.swirl * h[k] * Math.exp(-((s - 0.8) ** 2) * 2) * dt; qx[k] -= dz / l * m; qz[k] += dx / l * m; }
         if (p.head > 1) foam[k] = Math.min(1.4, foam[k] + w * dt * 1.6);
-      });
+      }, false);
       p.left -= dt;
     }
     this.pulls = this.pulls.filter(p => p.left > 0);
@@ -236,6 +287,7 @@ export class Waves {
   }
   // how it is drawn. (where a node is dry its surface goes on level from its neighbours', into the ground)
   paint() {
+    if (this.useWasm !== false && paintSurface(this)) return;
     const { n, bed, h, block, foam, ice, data } = this;
     for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++, o++) {
       const q = o * 4, d = h[o];
@@ -275,8 +327,14 @@ export function scoop(c, x, z) {
   return k <= 0 ? 0 : k ** 0.8 * (0.88 + 0.24 * hash(Math.round(x * 2.7), Math.round(z * 2.7)));
 }
 // what is gone at a spot after all of them, m
-export function sunken(list, x, z) {
-  let y = 0;
-  for (const c of list) { const k = scoop(c, x, z); if (k > 0) y += c.depth * k * (1 - 0.75 * Math.min(1, y / BED.deepest)); }
-  return y < BED.least ? 0 : Math.min(BED.deepest, y);
+// Keep sub-threshold depths for subsequent blows. Clamp only the result
+// seen by the surface, never the prefix of an overlapping series.
+export function bedDepth(list, x, z, start = 0, y = 0) {
+  for (let i = start; i < list.length; i++) {
+    const c = list[i], k = scoop(c, x, z);
+    if (k > 0) y += c.depth * k * (1 - 0.75 * Math.min(1, y / BED.deepest));
+  }
+  return y;
 }
+export const visibleDepth = y => y < BED.least ? 0 : Math.min(BED.deepest, y);
+export function sunken(list, x, z) { return visibleDepth(bedDepth(list, x, z)); }

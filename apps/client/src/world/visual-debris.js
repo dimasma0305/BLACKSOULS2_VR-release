@@ -1,3 +1,4 @@
+import { bounce } from './bounce-light.js';
 import * as THREE from 'three';
 import { WAVES } from './waves.js';
 import { DUG, DUG_PARS } from './land.js';
@@ -70,9 +71,16 @@ const motion = `
   chip.xz = mat2(cs, sn, -sn, cs) * chip.xz;
   chip.yz = mat2(cs, sn, -sn, cs) * chip.yz;
   vec3 transformed = p + chip;
+  vColor.rgb *= mix(texture2D(bounceMap, p.xz / bounceExtent).rgb, vec3(1.0), smoothstep(0.0, 3.0, p.y - surface.x));
 `;
 
 export class VisualDebris {
+  // Compile with the live vertex layout without registering a drawing pool.
+  static sample(root) {
+    const pool = new VisualDebris(root, 1);
+    visualPools.delete(pool);
+    return pool.mesh;
+  }
   constructor(root, capacity = LIMITS.graphics) {
     this.capacity = capacity;
     this.clock = { value: 0 };
@@ -89,11 +97,11 @@ export class VisualDebris {
       const attr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * n), n);
       geometry.setAttribute(name, attr.setUsage(THREE.DynamicDrawUsage));
     }
-    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.FrontSide });
     mat.onBeforeCompile = shader => {
       shader.uniforms.clockDebris = this.clock;
-      Object.assign(shader.uniforms, DUG, { lakeGrid: this.lakeGrid, lakeAt: this.lakeAt, hasLake: this.hasLake });
-      shader.vertexShader = DUG_PARS + 'uniform sampler2D lakeGrid; uniform int hasLake; uniform vec2 lakeAt; attribute vec4 surface; uniform float clockDebris; attribute vec4 launch, flight, shape; attribute vec3 pigment;\n' +
+      Object.assign(shader.uniforms, DUG, { bounceMap: bounce.map, bounceExtent: bounce.extent, lakeGrid: this.lakeGrid, lakeAt: this.lakeAt, hasLake: this.hasLake });
+      shader.vertexShader = DUG_PARS + 'uniform sampler2D bounceMap; uniform vec2 bounceExtent; uniform sampler2D lakeGrid; uniform int hasLake; uniform vec2 lakeAt; attribute vec4 surface; uniform float clockDebris; attribute vec4 launch, flight, shape; attribute vec3 pigment;\n' +
         shader.vertexShader.replace('#include <begin_vertex>', motion)
           .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= pigment;');
     };
@@ -104,7 +112,7 @@ export class VisualDebris {
     for (const attr of this.attributes) attr.onUpload(() => attr.clearUpdateRanges());
     this.mesh.visible = false;
     root.add(this.mesh);
-    this.version=0;
+    this.version=0; this.generation=0;
     visualPools.add(this);
   }
   add(at, v, size, color, spin, kind, floor, gravity) {
@@ -135,12 +143,13 @@ export class VisualDebris {
     a.pigment.setXYZ(i, color.r, color.g, color.b);
     g.instanceCount = Math.max(g.instanceCount, i + 1);
     this.last = this.time;
+    this.earliest = Math.min(this.earliest ?? Infinity, a.launch.getW(i));
     this.mesh.visible = true;
   }
   seek(back) {
     this.water();
     this.clock.value = this.time - Math.max(0, back);
-    this.mesh.visible = this.clock.value >= 0 && this.clock.value < this.last + 4 && this.geometry.instanceCount > 0;
+    this.mesh.visible = this.clock.value >= (this.earliest ?? 0) && this.clock.value < this.last + 4 && this.geometry.instanceCount > 0;
   }
   branch() {
     if (this.clock.value < this.time) {
@@ -150,7 +159,7 @@ export class VisualDebris {
       for (let i = 0; i < this.geometry.instanceCount; i++) if (launch.getW(i) >= this.time) shape.setX(i, 0);
       shape.clearUpdateRanges(); shape.addUpdateRange(0, shape.array.length);
       shape.needsUpdate = true;
-      this.version++;
+      this.version++; this.generation++;
       this.last = Math.min(this.time, this.last);
     }
   }
@@ -170,6 +179,8 @@ export class VisualDebris {
     this.mesh.visible = this.geometry.instanceCount > 0 && this.time < this.last + 4;
   }
   clear() {
+    this.generation++; this.version++;
+    this.earliest = Infinity;
     this.next = this.geometry.instanceCount = 0;
     this.mesh.visible = false;
     this.clock.value = this.time;

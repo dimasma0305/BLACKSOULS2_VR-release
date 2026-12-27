@@ -529,6 +529,23 @@ test('the first playable cut opens before queued terrain finishes and vanishes o
   queue();
   breach.advanceGround(0);
   assert.ok(G.floorAt(13, 13) < first);
+  // A second hit with identical coverage only changes the displacement.
+  const depth = () => {
+    const { width, data } = DUG.dugMap.value.image;
+    return THREE.DataUtils.fromHalfFloat(data[((13 * 8 + 4) * width + 13 * 8 + 4) * 4]);
+  };
+  assert.ok(Math.abs(depth() - G.floorAt(13, 13)) < 0.01);
+  assert.equal(breach.hiddenGround.length, 0);
+  assert.equal(breach.contactMeshes.length, 0);
+  const plots = [...breach.earth.userData.plots.values()];
+  assert.ok(plots.length && plots.every(m => m.visible && m.geometry.isInstancedBufferGeometry));
+  breach.rewind(1);
+  breach.works.finish();
+  assert.ok(Math.abs(depth() - first) < 0.01);
+  // Extending the rim still needs a replacement and must unhide the
+  // original plot when that preview is undone.
+  breach.craterSoon({ ...at, x: at.x + 3 }, 16, 'fire', { great: true, shock: true, quiet: true, scale: 1 });
+  breach.advanceGround(0);
   const old = [...breach.hiddenGround];
   assert.ok(old.length && old.every(m => !m.visible));
   breach.rewind(1);
@@ -1066,7 +1083,7 @@ test('a rewind deep inside a demolished building cannot seal the player in', t =
   breach.clear();
 });
 
-test('one collapse strikes a nearby target only once, with a smaller share for bosses', t => {
+test('one collapse strikes each nearby target only once, including bosses at full strength', t => {
   const { breach } = place(t, SHUT);
   breach.startChaos();
   const enemy = { alive: true, worldPos: p => p.set(1, 0, 1), hr: 0.4, b: { mhp: 500 } };
@@ -1077,7 +1094,7 @@ test('one collapse strikes a nearby target only once, with a smaller share for b
   const combat = Object.create(CombatSystem.prototype);
   breach.combat.applyUsableToEnemy = (e, obj) => hits.push([e, combat.computeDamage(caster, target, obj)]);
   for (let i = 0; i < 4; i++) breach.chaos.crush(new THREE.Vector3(1, 1, 1), 2);
-  assert.deepEqual(hits, [[enemy, 48], [boss, 19]]);
+  assert.deepEqual(hits, [[enemy, 48], [boss, 48]]);
   breach.clear();
 });
 
@@ -1191,6 +1208,53 @@ test('held rewind coalesces terrain requests and commits the floor and mesh toge
   assert.equal(G.floorAt(5, 5), 0);
   boom(5, 5); breach.rewind(0); breach.clear();
   assert.ok(!breach.repair && breach.works.idle);
+});
+
+test('worker connectivity is reused only on the same immutable floor and water owner',t=>{
+  const {breach,boom}=place(t,OPEN);
+  boom(5,5);
+  const original=breach.craters;
+  const edges=new Int32Array([2,3]);
+  let starts=0;
+  const commits=[];
+  G.scenery={gust(){},water:{dig:(list,data)=>commits.push([list,data])}};
+  breach.jobs.basin=()=>{ starts++; return {done:true,value:edges}; };
+  const apply=list=>{ breach.works.add(breach.laying(list)); breach.works.finish(); };
+  apply(original);
+  apply(original);
+  assert.equal(starts,1);
+  assert.equal(commits[1][1],edges);
+  G.scenery.water={...G.scenery.water};
+  apply(original);
+  assert.equal(starts,2);
+  boom(6,5);
+  apply(breach.craters);
+  assert.equal(starts,3);
+  breach.clear();
+});
+
+test('a late basin result cannot publish a floor discarded by a deeper rewind',t=>{
+  const {breach,boom}=place(t,OPEN);
+  boom(5,5); boom(6,5);
+  const before=G.floorAt(6,5), commits=[];
+  G.scenery={water:{dig:list=>commits.push(list.length)}};
+  const job={id:1,done:false};
+  breach.jobs.basin=()=>job;
+  breach.rewind(2);
+  breach.works.go(10000);
+  assert.equal(G.floorAt(6,5),before);
+  assert.deepEqual(commits,[]);
+  breach.rewind(0);
+  job.done=true; job.value=new Int32Array([2,3]);
+  breach.works.finish();
+  assert.deepEqual(commits,[0]);
+  assert.equal(G.floorAt(6,5),0);
+  assert.equal(breach.earth,null);
+  G.scenery=null;
+  assert.ok(boom(6,5));
+  assert.equal(breach.craters.length,1);
+  assert.ok(G.floorAt(6,5)<0);
+  breach.clear();
 });
 
 test('rewind cancels unfinished digging without flushing a forward blast or spawning debris', t => {

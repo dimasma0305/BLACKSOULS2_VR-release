@@ -52,41 +52,78 @@ fn flux(
     v.max(-limit).min(limit) as f32
 }
 
+// Horizontal extents of nonempty water, including tiny films. A row
+// has two empty sentinels above and below the grid for neighbour reads.
+fn wet_rows(h: &Field) -> [(usize, usize); N + 2] {
+    use std::arch::wasm32::*;
+    let mut rows = [(N, 0); N + 2];
+    for (j, row) in h.chunks_exact(N).enumerate() {
+        let wet = |k| unsafe {
+            let v = v128_load(row.as_ptr().add(k).cast());
+            v128_any_true(f32x4_gt(v, f32x4_splat(0.)))
+        };
+        let mut start = 0;
+        while start < N && !wet(start) {
+            start += 4;
+        }
+        if start == N {
+            continue;
+        }
+        let mut end = N;
+        while end > start + 4 && !wet(end - 4) {
+            end -= 4;
+        }
+        rows[j + 1] = (start, end);
+    }
+    rows
+}
+
 #[no_mangle]
 pub extern "C" fn step(back: f64, late: f64, keep: f64) -> f64 {
     // JS copies in and out between calls. No imports, reentrancy or threads.
     let [bed, h, old_x, old_z, rest, foam, ice, calm, block, head, x, z, give] =
         unsafe { &mut *std::ptr::addr_of_mut!(GRID) };
-    for i in 0..S {
-        let inner = i % N != 0 && i % N != N - 1 && i >= N && i < S - N;
-        let open = block[i] == 0. && ice[i] as f64 <= 0.12;
-        x[i] = if open && i % N != N - 1 {
-            flux(i, i + 1, inner, old_x, bed, h, rest, head, ice, calm, block)
-        } else {
-            0.
-        };
-        z[i] = if open && i < S - N {
-            flux(i, i + N, inner, old_z, bed, h, rest, head, ice, calm, block)
-        } else {
-            0.
-        };
-        let out = x[i].max(0.) as f64
-            + z[i].max(0.) as f64
-            + if i % N > 0 {
-                (-x[i - 1]).max(0.) as f64
-            } else {
-                0.
-            }
-            + if i >= N {
-                (-z[i - N]).max(0.) as f64
+    // A wet neighbour can pull on a dry donor from any side. Clear stale
+    // velocities elsewhere, since the scratch also holds terrain and replay.
+    let rows = wet_rows(h);
+    x.fill(0.);
+    z.fill(0.);
+    give.fill(1.);
+    for row in 0..N {
+        let (lo, hi) = rows[row + 1];
+        let first = lo.saturating_sub(1).min(rows[row].0).min(rows[row + 2].0);
+        let last = (hi + 1).min(N).max(rows[row].1).max(rows[row + 2].1);
+        for i in row * N + first..row * N + last {
+            let inner = i % N != 0 && i % N != N - 1 && i >= N && i < S - N;
+            let open = block[i] == 0. && ice[i] as f64 <= 0.12;
+            x[i] = if open && i % N != N - 1 {
+                flux(i, i + 1, inner, old_x, bed, h, rest, head, ice, calm, block)
             } else {
                 0.
             };
-        give[i] = if out * M > h[i] as f64 {
-            (h[i] as f64 / (out * M)) as f32
-        } else {
-            1.
-        };
+            z[i] = if open && i < S - N {
+                flux(i, i + N, inner, old_z, bed, h, rest, head, ice, calm, block)
+            } else {
+                0.
+            };
+            let out = x[i].max(0.) as f64
+                + z[i].max(0.) as f64
+                + if i % N > 0 {
+                    (-x[i - 1]).max(0.) as f64
+                } else {
+                    0.
+                }
+                + if i >= N {
+                    (-z[i - N]).max(0.) as f64
+                } else {
+                    0.
+                };
+            give[i] = if out * M > h[i] as f64 {
+                (h[i] as f64 / (out * M)) as f32
+            } else {
+                1.
+            };
+        }
     }
     // SIMD applies the four independent donor limits in each vector.
     // The final row is scalar so the forward neighbour always exists.
@@ -230,6 +267,74 @@ pub extern "C" fn limit(w: usize, d: usize, s: f64) {
     }
 }
 
+// Borrow idle wave scratch for one synchronous preview. The first 11
+// fields hold packed tiles, the last two hold samples and tile flags.
+// No scratch view is retained by a history entry.
+#[no_mangle]
+pub extern "C" fn preview(cols: usize, rows: usize, bed: f64, slope: f64) -> bool {
+    if cols == 0 || rows == 0 || cols > 52 || rows > 52 {
+        return false;
+    }
+    let w = cols * 8;
+    let n = cols * 2 + 1;
+    let fields = unsafe { &mut *std::ptr::addr_of_mut!(GRID) };
+    let (packed, rest) = fields.split_at_mut(11);
+    let packed = packed.as_flattened_mut();
+    let down = &rest[0];
+    let flags = &rest[1];
+    {
+        let h = unsafe { &mut *std::ptr::addr_of_mut!(TERRAIN) };
+        for (id, &flag) in flags[..cols * rows].iter().enumerate() {
+            let (x, y) = (id % cols, id / cols);
+            let start = (y * w + x) * 8;
+            let k = (y * n + x) * 2;
+            for j in 0..8 {
+                let out = &mut h[start + j * w..][..8];
+                let prev = &packed[id * 64 + j * 8..][..8];
+                if flag == 0. {
+                    out.copy_from_slice(prev);
+                    continue;
+                }
+                let f = (j & 3) as f64 / 4.;
+                let mix = |i: usize| down[i] as f64 * (1. - f) + down[i + n] as f64 * f;
+                let a = k + (j >> 2) * n;
+                let mut left = mix(a);
+                for i in 0..2 {
+                    let right = mix(a + i + 1);
+                    for p in 0..4 {
+                        let v = left + (right - left) * (p as f64 / 4.);
+                        let had = prev[i * 4 + p] as f64;
+                        out[i * 4 + p] = if v == 0. {
+                            had
+                        } else if v < 0. {
+                            had + v * (1. + had.min(0.) / bed).max(0.)
+                        } else if had >= 0. {
+                            had.max(v)
+                        } else {
+                            had + v * (1. + had * 3.).max(0.)
+                        } as f32;
+                    }
+                    left = right;
+                }
+            }
+        }
+    }
+    limit(w, rows * 8, slope);
+    let h = unsafe { &*std::ptr::addr_of!(TERRAIN) };
+    let mut dest = 0;
+    for (id, &flag) in flags[..cols * rows].iter().enumerate() {
+        if flag == 0. {
+            continue;
+        }
+        let start = ((id / cols) * w + id % cols) * 8;
+        for j in 0..8 {
+            packed[dest..dest + 8].copy_from_slice(&h[start + j * w..][..8]);
+            dest += 8;
+        }
+    }
+    true
+}
+
 // Playback owns the same scratch as a forward step. No terrain or water
 // pointers survive a call. Match JS f64 interpolation and f32 storage.
 #[no_mangle]
@@ -237,49 +342,76 @@ pub extern "C" fn playback(f: f64) {
     let grid = unsafe { &mut *std::ptr::addr_of_mut!(GRID) };
     let image = unsafe { &mut *std::ptr::addr_of_mut!(TERRAIN) };
     if f > 0. {
+        use std::arch::wasm32::*;
         let (a, b) = grid.split_at_mut(5);
         for k in 0..5 {
-            for i in 0..S {
-                let start = a[k][i] as f64;
-                a[k][i] = (start + (b[k][i] as f64 - start) * f) as f32;
+            for i in (0..S).step_by(4) {
+                let mix = |j| {
+                    let from = f64x2(a[k][j] as f64, a[k][j + 1] as f64);
+                    let to = f64x2(b[k][j] as f64, b[k][j + 1] as f64);
+                    f32x4_demote_f64x2_zero(f64x2_add(
+                        from,
+                        f64x2_mul(f64x2_sub(to, from), f64x2_splat(f)),
+                    ))
+                };
+                let v = i32x4_shuffle::<0, 1, 4, 5>(mix(i), mix(i + 2));
+                unsafe {
+                    v128_store(a[k].as_mut_ptr().add(i).cast(), v);
+                }
             }
         }
     }
     let h = &grid[0];
     let bed = &grid[10];
     let block = &grid[11];
-    for i in 0..S {
-        let k = i * 4;
-        if h[i] as f64 > 0.012 && block[i] == 0. {
-            image[k] = bed[i] + h[i];
-            image[k + 1] = h[i];
-        } else {
-            let mut y = 0.;
-            let mut count = 0;
-            let x = i % N;
-            for r in (i / N).saturating_sub(1)..=(i / N + 1).min(N - 1) {
-                for c in x.saturating_sub(1)..=(x + 1).min(N - 1) {
-                    let j = r * N + c;
-                    if h[j] as f64 > 0.012 && block[j] == 0. {
-                        y += bed[j] as f64 + h[j] as f64;
-                        count += 1;
+    let rows = wet_rows(h);
+    for j in 0..N {
+        let lo = rows[j]
+            .0
+            .min(rows[j + 1].0)
+            .min(rows[j + 2].0)
+            .saturating_sub(1);
+        let hi = rows[j].1.max(rows[j + 1].1).max(rows[j + 2].1) + 1;
+        for i in j * N..(j + 1) * N {
+            let k = i * 4;
+            if h[i] as f64 > 0.012 && block[i] == 0. {
+                image[k] = bed[i] + h[i];
+                image[k + 1] = h[i];
+            } else if i % N < lo || i % N >= hi {
+                image[k] = if block[i] != 0. {
+                    0.
+                } else {
+                    (bed[i] as f64 - 0.02) as f32
+                };
+                image[k + 1] = -1.;
+            } else {
+                let mut y = 0.;
+                let mut count = 0;
+                let x = i % N;
+                for r in (i / N).saturating_sub(1)..=(i / N + 1).min(N - 1) {
+                    for c in x.saturating_sub(1)..=(x + 1).min(N - 1) {
+                        let j = r * N + c;
+                        if h[j] as f64 > 0.012 && block[j] == 0. {
+                            y += bed[j] as f64 + h[j] as f64;
+                            count += 1;
+                        }
                     }
                 }
+                let level = if count > 0 {
+                    y / count as f64
+                } else {
+                    f64::INFINITY
+                };
+                if block[i] != 0. {
+                    image[k] = if count > 0 { level as f32 } else { 0. };
+                    image[k + 1] = if count > 0 { 0.3 } else { -1. };
+                } else {
+                    image[k] = level.min(bed[i] as f64 - 0.02) as f32;
+                    image[k + 1] = if count > 0 { image[k] - bed[i] } else { -1. };
+                }
             }
-            let level = if count > 0 {
-                y / count as f64
-            } else {
-                f64::INFINITY
-            };
-            if block[i] != 0. {
-                image[k] = if count > 0 { level as f32 } else { 0. };
-                image[k + 1] = if count > 0 { 0.3 } else { -1. };
-            } else {
-                image[k] = level.min(bed[i] as f64 - 0.02) as f32;
-                image[k + 1] = if count > 0 { image[k] - bed[i] } else { -1. };
-            }
+            image[k + 2] = grid[3][i];
+            image[k + 3] = grid[4][i];
         }
-        image[k + 2] = grid[3][i];
-        image[k + 3] = grid[4][i];
     }
 }

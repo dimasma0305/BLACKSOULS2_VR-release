@@ -191,7 +191,7 @@ export const WONDERS = {
       for (const { e, d } of foes) me.after(d / 26 + 0.12, () => {
         if (s.gone || !hurtable(e)) return;
         me.hurt(s, e, c.share, s); if (!e.alive) return;
-        const p = me.great.feet(e); if (me.seize(s, e)) s.bound.push({ e, x: p.x, z: p.z, h: e.h || 1.8, t: s.t - s.let, next: s.t - s.let + 1 });
+        const p = me.great.feet(e); if (me.catchForDamage(s, e)) s.bound.push({ e, x: p.x, z: p.z, h: e.h || 1.8, t: s.t - s.let, next: s.t - s.let + 1 });
       });
       for (const q of list) me.after(q.t, () => {
         if (s.gone) return;
@@ -284,7 +284,7 @@ export const WONDERS = {
       if (every(s, 'creep', 0.15)) for (const o of m.breakables?.state?.values?.() || []) if (o.alight && o.fire && Math.hypot(o.fire.x - s.x, o.fire.z - s.z) < s.reach) { o.alight = null; o.heat = 0; }
       for (const { e, d } of me.great.foes(s, s.reach)) {
         if (d > s.reach || s.done.has(e) || !hurtable(e)) continue;
-        if (!me.seize(s, e)) continue;
+        if (!me.catchForDamage(s, e)) continue;
         const p = me.great.feet(e); s.done.add(e); s.ice.push({ e, at: s.t, x: p.x, y: p.y + (e.lift || 0), z: p.z, h: e.h || 1.8, r: Math.max(0.45, (e.hr || 0.3) * T) }); me.great.sound('Ice9', 80, 100, p);
       }
       for (const q of s.ice) if (q.e.alive) { const p = me.great.feet(q.e); q.x = p.x; q.z = p.z; } else q.gone = true;
@@ -410,7 +410,7 @@ export const WONDERS = {
       if (s.held) { s.go = grown(s); s.reach = between(c.reach, s.t, c.full) * size(c) * smooth(s.t / 0.5); me.tint(-8, -12, 16, 40, s.go * 0.8); if (every(s, 'hum', 1)) me.great.sound('Saint2', 40, 45, s); }
       if (still(me) || !(dt > 0) || s.spent) return;
       const fall = s.slam !== undefined, y = me.floor(s.x, s.z);
-      if (!fall) for (const { e } of me.great.foes(s, s.reach)) if (!s.up.has(e) && hurtable(e) && me.seize(s, e)) s.up.set(e, 1.4 + 1.8 * Math.random());
+      if (!fall) for (const { e } of me.great.foes(s, s.reach)) if (!s.up.has(e) && hurtable(e) && me.catchForDamage(s, e)) s.up.set(e, 1.4 + 1.8 * Math.random());
       for (const [e, high] of s.up) if (e.alive && e.swept === s) e.lift = fall ? Math.max(0, (e.lift || 0) - 24 * dt) : Math.min(high + 0.15 * Math.sin(s.t * 2 + high * 9), (e.lift || 0) + 1.6 * dt);
       if (fall) { if (s.t >= s.slam && !s.hit) { s.hit = true; WONDERS.drift.lands(me, s); } return; }
       if (!s.held) return;

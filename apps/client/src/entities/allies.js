@@ -6,7 +6,6 @@
 // shield) their face - follow the player, fight the enemies of the fight with their own skills and get hit.
 // One without auto-battle (Prickett) only walks along.
 import * as THREE from 'three';
-import { paintedArt } from './painted-art.js';
 import { nativeBlock } from '../game/skill-library.js';
 import { G } from '../core/globals.js';
 import { $data } from '../data/data.js';
@@ -15,11 +14,11 @@ import { T } from '../world/mapmesh.js';
 import { evalFormula } from '../game/rubyexpr.js';
 import { resolveCircle, lineOfSight } from '../world/collision.js';
 import { sheetInfo } from './sprites.js';
+import { frontOnly } from '../world/face-list.js';
 import { usableRepeats } from '../combat/usable-counts.js';
 import { builtinRules } from '../world/maphints.js';
 import { userCompanion, userCompanionIds } from '../game/userrules.js';
 import { worldFx } from '../world/worldfx.js';
-import { askBody, bodyKind, bodyReady, follow, paintingBody, solidArt, turnTo } from './solid-bodies.js';
 
 // how each looks. book: the picture(s) its summoning book shows (Graphics/Pictures) - [name, metres to the side,
 // metres back], a group laid out as the book lays it out; battler: a battle picture of the same one; chip: a
@@ -94,6 +93,25 @@ const MAX_ALLIES = 3;           // VX Ace fights with four: the leader and three
 const WINDUP = 0.38;            // s before a blow lands
 
 const tmpV = new THREE.Vector3();
+// Followers choose their own walk cycle. A sparse sheet can have only a single
+// pose, unlike a map event whose scripted frame (including a blank) is binding.
+function companionFrames(canvas, name, info, index) {
+  const bx = info.single ? 0 : index % 4 * 3, by = info.single ? 0 : Math.floor(index / 4) * 4;
+  const frames = Array.from({ length: 12 }, (_, n) => new THREE.Vector2(
+    (bx + n % 3) * info.fw / canvas.width, 1 - (by + Math.floor(n / 3) + 1) * info.fh / canvas.height));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const poses = frames.map((uv, n) => {
+    const pixels = ctx.getImageData((bx + n % 3) * info.fw, (by + Math.floor(n / 3)) * info.fh, info.fw, info.fh).data;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 102) return uv;
+    return null;
+  });
+  const still = poses[1] || poses.find(Boolean) || frames[1];
+  const directional = !frontOnly(name) && [1, 4, 7, 10].every(n => poses[n]);
+  return frames.map((_, n) => {
+    const pose = directional ? n : n % 3;
+    return poses[pose] || poses[pose - pose % 3 + 1] || still;
+  });
+}
 const pick = list => list[Math.floor(Math.random() * list.length)];
 const toEnemy = s => s.scope >= 1 && s.scope <= 6;
 const toFriend = s => s.scope >= 7 && s.scope <= 11;
@@ -196,7 +214,7 @@ class Ally {
   async rebuildLook() {
     this.look = lookOf(this.id) || autoLook(this.id);
     const old = this.parts;
-    this.chip?.tex.dispose(); this.parts = []; this.chip = null;
+    this.parts = []; this.chip = null;
     for (const { mesh, mat } of old) { mesh.parent?.remove(mesh); mat.map?.dispose(); mat.dispose(); mesh.geometry.dispose(); }
     await this.buildBody();
   }
@@ -209,8 +227,8 @@ class Ally {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    const own = solidArt() ? paintingBody(c, w, h) : null, geo = own || new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
-    const mat = worldFx(paintedArt(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: own ? 0.25 : 0.05, side: own ? THREE.FrontSide : THREE.DoubleSide, emissive: 0x000000 }), !!own, geo, true));
+    const geo = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide }));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(side, 0, -back);
     this.body().add(mesh);
@@ -226,11 +244,8 @@ class Ally {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.repeat.set(1 / cols, 1 / rows);
     tex.offset.set((index % cols) / cols, 1 - (Math.floor(index / cols) + 1) / rows);
-    // A face sheet contains close-ups only. Keep its selected crop on a thin portrait.
-    const solid = solidArt();
-    const geo = solid ? new THREE.BoxGeometry(size, size, size * 0.05) : new THREE.PlaneGeometry(size, size);
-    geo.translate(0, size / 2, 0);
-    const mat = worldFx(paintedArt(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 }), solid, geo));
+    const geo = new THREE.PlaneGeometry(size, size).translate(0, size / 2, 0);
+    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide }));
     const mesh = new THREE.Mesh(geo, mat);
     this.body().add(mesh);
     this.parts.push({ mesh, mat });
@@ -244,25 +259,16 @@ class Ally {
     const info = sheetInfo(name, c);
     const scale = info.object ? 1.0 : 1.25;
     const w = info.fw / 32 * T * scale, h = info.fh / 32 * T * scale;
-    // (a body of its four sides, the way it walks - solid-bodies.js)
-    const kind = solidArt() ? bodyKind(name, c, info, index) : null;
-    const own = kind && await bodyReady(name, c, info, index, { how: kind, row: 0, pattern: 1, w, h });
-    if (this.gone) return false;
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.NearestFilter;
     tex.repeat.set(info.fw / c.width, info.fh / c.height);
-    const geo = own || new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
-    const mat = worldFx(paintedArt(new THREE.MeshLambertMaterial({ map: own?.userData.skin || tex, alphaTest: 0.4,
-      side: THREE.DoubleSide, emissive: 0x000000 }), !!kind, geo));
+    const geo = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide }));
     const mesh = new THREE.Mesh(geo, mat);
     this.body().add(mesh);
-    this.chip = { info, tex, index, w: c.width, h: c.height };
-    if (kind) {
-      tex.repeat.set(1, 1); mat.side = THREE.FrontSide;
-      this.chip.body = (row, pattern) => askBody(name, c, info, index, { how: kind, row, pattern, w, h });
-      this.chip.person = kind === 'person'; this.chip.mesh = mesh;
-    }
+    this.chip = { tex, frames: companionFrames(c, name, info, index) };
+    tex.offset.copy(this.chip.frames[1]);
     this.parts.push({ mesh, mat });
     this.h = h;
     return true;
@@ -290,7 +296,6 @@ class Ally {
   }
   dispose() {
     this.gone = true;
-    this.chip?.tex.dispose();
     this.sys.root.remove(this.group);
     this.group.traverse(o => { if (o.isMesh || o.isSprite) { o.material.map?.dispose(); o.material.dispose(); if (o.isMesh) o.geometry.dispose(); } });
   }
@@ -724,8 +729,7 @@ class Ally {
     const op = this.appear * (1 - 0.7 * this.fallen);
     const body = this.bodyGroup;
     if (body) {
-      const facing = Math.atan2(viewer.x - wp.x, viewer.z - wp.z);
-      body.rotation.y = this.looks = this.chip || !solidArt() ? facing : follow(this.looks, facing, dt);
+      body.rotation.y = Math.atan2(viewer.x - wp.x, viewer.z - wp.z);
       // a blow: a lunge toward what it hits; a hurt: a shake; down: sunk a little; a dream spirit hovers
       const l = Math.sin(Math.min(1, this.lunge) * Math.PI) * 0.35;
       const bob = this.look.book ? Math.sin(G.time * 2 + this.id) * 0.03 : 0;
@@ -747,7 +751,7 @@ class Ally {
   }
   // the frame of its sheet: the side seen from the viewer (as the map's people turn), stepping while it walks
   chipFrame(viewer, wp, dt) {
-    const { info, tex, index, w, h } = this.chip;
+    const { tex, frames } = this.chip;
     let vx = viewer.x - wp.x, vz = viewer.z - wp.z;
     const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
     const fv = this.dir;
@@ -758,15 +762,7 @@ class Ally {
     else row = (vx * -fv[1] + vz * fv[0]) > 0 ? 2 : 1;
     if (this.moving) this.walk += dt * 6.5; else this.walk = 0;
     const pattern = this.moving ? [0, 1, 2, 1][Math.floor(this.walk) % 4] : 1;
-    if (this.chip.body) {
-      const { mesh, person } = this.chip, own = this.chip.body(person ? 0 : row, pattern), skin = own?.userData.skin || tex;
-      if (own) { if (mesh.geometry !== own) mesh.geometry = own; if (mesh.material.map !== skin) mesh.material.map = skin; }
-      this.turn = turnTo(this.turn, Math.atan2(fv[0], fv[1]), dt, 9);
-      mesh.rotation.y = person ? this.turn - (this.bodyGroup?.rotation.y || 0) : 0;
-      return;
-    }
-    const bx = info.single ? 0 : (index % 4) * 3, by = info.single ? 0 : Math.floor(index / 4) * 4;
-    tex.offset.set((bx + pattern) * info.fw / w, 1 - ((by + row + 1) * info.fh) / h);
+    tex.offset.copy(frames[row * 3 + pattern]);
   }
 }
 

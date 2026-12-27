@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { HALL, world as base } from './helpers/spell-world.mjs';
-import { BOSS, CHEATS, blowOf, cheatOf, cheatSkill, doomAt, furrow, sheetOf, slash, winding } from '../src/world/cheat-forms.js';
+import { CHEATS, blowOf, cheatOf, cheatSkill, doomAt, furrow, sheetOf, slash, winding } from '../src/world/cheat-forms.js';
 import { FORMS, inPlane } from '../src/world/great-forms.js';
 
 const { CheatMagic, DEEDS } = await import('../src/combat/cheat-magic.js');
@@ -196,6 +196,34 @@ test('book, quick slot, held hint and payment agree on equipment discounts and s
   assert.equal(player.mp, 0);
 });
 
+test('all book hits have boss parity, including finishers, while support stays harmless', t => {
+  const { cheat, enemy, player } = world(t);
+  const normal = enemy(9, 6), boss = enemy(9, 6, { boss: true });
+  Object.assign(player, { level: 1, atk: 45, mat: 10 });
+  for (const c of CHEATS) {
+    for (const share of [c.share, c.last, c.pass, c.squeeze, c.knock].filter(n => n !== undefined)) {
+      for (const e of [normal, boss]) {
+        e.b.hp = e.b.mhp;
+        cheat.hurt({ c }, e, share, { x: 0, y: 0, z: 0 });
+      }
+      assert.equal(normal.b.hp, boss.b.hp, c.id);
+      assert.equal(normal.b.hp < normal.b.mhp, share > 0, c.id);
+    }
+  }
+});
+
+test('direct casts retain the opening saw build damage budget without a boss discount', t => {
+  for (const [id, hold, expected, price] of [['lightning', 0.1, 134, 5], ['fire', 1.4, 372, 10], ['explosion', 3, 930, 32]]) {
+    const { player, enemy, cheat, run } = world(t);
+    Object.assign(player, { level: 1, atk: 45, mat: 10, mp: 100 });
+    const foes = [enemy(9, 6), enemy(9, 6, { boss: true })];
+    for (const e of foes) Object.assign(e.b, { def: 20, mdf: 20 });
+    cheat.take(id); run(0.2); run(hold, true); run(2);
+    for (const e of foes) assert.equal(e.b.mhp - e.b.hp, expected, id);
+    assert.equal(100 - player.mp, price, id);
+  }
+});
+
 test('every damaging book spell scales with the caster, respects defence and ignores target HP', t => {
   const { combat, player, enemy } = world(t), target = enemy(7, 6).b;
   for (const c of CHEATS.filter(c => c.share)) {
@@ -277,13 +305,13 @@ test('fire grows while held and strikes who it meets, never through a wall', t =
   assert.ok(near.b.hp < near.b.mhp); assert.equal(behind.b.hp, behind.b.mhp); assert.ok(cheat.live.every(s => s.form === 'cloud'), 'only its smoke is left'); run(6); assert.equal(cheat.live.length, 0);
 });
 
-test('a boss takes the lesser share and is never moved', t => {
+test('a boss takes equal direct damage and is never moved', t => {
   const { cheat, run, enemy, struck } = world(t), big = enemy(9, 6, { boss: true }), small = enemy(9, 7);
   cheat.take('nadir'); cheat.take('singularity'); run(0.2); run(2, true); run(1);
   assert.equal(big.fx, 9); assert.equal(big.fy, 6); assert.ok(!big.lift);
   const of = e => struck.filter(s => s.e === e).reduce((n, s) => n + s.v, 0);
   assert.ok(of(big) > 0 && of(small) > 0);
-  assert.ok(Math.abs(of(big) / of(small) - BOSS) < 0.02);
+  assert.equal(of(big), of(small));
   assert.equal(small.swept || null, null, 'let go of after');
 });
 
@@ -496,7 +524,7 @@ test('doom damages survivors without auto-killing them, cannot be put away, and 
   combat.breakables = { on: true, time: 0, near: () => [], blast() {}, state: new Map(), restore: v => back.push(v), pull() {}, settle() {} };
   cheat.take('doom'); run(0.2); run(0.1, true); combat.ready = null; run(8);
   assert.ok(small.alive && small.b.hp < small.b.mhp);
-  assert.ok(big.alive && big.b.hp < big.b.mhp && big.b.hp > small.b.hp);
+  assert.ok(big.alive); assert.equal(big.b.hp, small.b.hp);
   assert.equal(back.length, 0); run(6);
   assert.deepEqual(back, [-Infinity]); assert.equal(cheat.live.length, 0); assert.equal(G.screen.cheatTone, null); assert.ok(!G.player.air || G.player.air.phase === 'float', 'let down');
 });

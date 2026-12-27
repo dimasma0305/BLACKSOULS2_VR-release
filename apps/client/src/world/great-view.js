@@ -119,11 +119,11 @@ export const column = (v, a, b, fire = 0, order = 884) => v.mesh(v.pipe, paint(`
     float v = body * open * light * (1.0 + 0.6 * fire), k = min(1.0, body * open * mix(0.45, 0.85, fire)); vec3 c = mix(ca, cb, clamp(n2 * 1.3 - 0.25 + 0.5 * (1.0 - h), 0.0, 1.0)); c = mix(c, vec3(1.0, 0.97, 0.88), fire * 0.55 * smoothstep(0.55, 0.8, n) * (1.0 - h)); OUT; }`,
   { ca: a, cb: b, fire, seed: Math.random() * 20 }), order, THREE.DoubleSide);
 // a ring running out over the floor (go: 0-1), with the skill's arms in it
-export const wave = (v, s, size, a = s.ca, b = s.cb) => v.floorMark(paint(PLAIN, `varying vec2 at; void main() { float r = length(at), a = atan(at.y, at.x), n = fbm(vec3(at * 6.0, t)), ring = smoothstep(0.12, 0.0, abs(r - go)) * (0.6 + 0.8 * n);
+export const wave = (v, s, size, a = s.ca, b = s.cb) => v.floorMark(paint(PLAIN, `varying vec2 at; void main() { float r = length(at); if (r > min(1.0, go + 0.12)) discard; float a = atan(at.y, at.x), n = fbm(vec3(at * 6.0, t)), ring = smoothstep(0.12, 0.0, abs(r - go)) * (0.6 + 0.8 * n);
     float ray = pow(abs(cos(a * arms * 0.5 + turn * (r * 3.0 - t))), 14.0) * smoothstep(go, go * 0.25, r) * 0.7, v = (ring + ray + 0.25 * smoothstep(go, 0.0, r)) * (1.0 - go * go) * open * light * smoothstep(1.0, 0.9, r), k = v * 0.6; vec3 c = mix(ca, cb, clamp(ring * 0.7 + n * 0.4, 0.0, 1.0)); OUT; }`,
   { ca: a, cb: b, arms: s.arms, turn: s.turn, go: 0 }), size);
 // a thin bubble, brightest at its edge
-export const shell = (v, a, b, order = 885) => v.mesh(v.globe, paint(SHELL, `varying vec3 on; varying float rim; void main() { float n = fbm(on * 3.0 + vec3(0.0, -t * 0.8, 0.0)), cell = smoothstep(0.06, 0.0, abs(fbm(on * 4.5 + 3.0) - 0.5));
+export const shell = (v, a, b, order = 885) => v.mesh(v.globe, paint(SHELL, `varying vec3 on; varying float rim; void main() { if (on.y < -0.45) discard; float n = fbm(on * 3.0 + vec3(0.0, -t * 0.8, 0.0)), cell = smoothstep(0.06, 0.0, abs(fbm(on * 4.5 + 3.0) - 0.5));
     float v = (pow(rim, 2.2) * (0.6 + 0.8 * n) + cell * (0.07 + 0.35 * rim)) * open * light * smoothstep(-0.45, 0.0, on.y), k = v * 0.5; vec3 c = mix(ca, cb, clamp(n + pow(rim, 4.0) * 0.5, 0.0, 1.0)); OUT; }`, { ca: a, cb: b }), order, THREE.DoubleSide);
 export const glowing = (v, a, b, size, order = 883) => { const m = v.mesh(v.square, paint(FACING, 'varying vec2 at; void main() { float r = length(at), v = pow(max(0.0, 1.0 - r), 2.4) * 1.3 * light * open, k = v * 0.5; vec3 c = mix(ca, cb, v); OUT; }', { ca: a, cb: b }), order); m.scale.setScalar(size); return m; };
 // mist lying in soft heaps

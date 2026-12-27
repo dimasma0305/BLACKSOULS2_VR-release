@@ -6,9 +6,21 @@
 
 The following are design goals and evaluation methods. The [mechanics guide](game-mechanics.md) records the rules currently in the game.
 
+## Comparing the spell book to an ordinary swing
+
+Fast, cheap attacks can stay near a basic hit. Aim for roughly 0.5–1.5 swings for quick hits, 2–4 for standard casts or a second of sustained contact, 2–3 per Cleave stroke, 5–10 for heavy casts and 10–25 for finishers. These are tuning targets. Gear, charge, defense, area coverage and the number of contacts change their value. A single soldier strike or defensive shove can be weak. Check a whole summon or the protection bought with that MP before raising individual hits.
+
+[All 49 spell comparisons at levels 1, 30 and 99](benchmarks/spell-damage.csv) use the same weapon and a neutral target with 20 DEF and MDF. At level 1 with 45 ATK and 10 MAT an uncharged swing still deals 140. Full Explosion rose from 60 to 930 for 32 MP, one Cleave stroke from 76 to 346 for a 22 MP cast, and ten Final Light ticks from 40 to 400 for a 52 MP cast. Lightning still trades power for speed and range at 134 damage for 5 MP. A boss with the same defenses takes the same damage. Check a real boss with phase changes and an elemental resistance before drawing conclusions about kill times.
+
+Keep Free Magic off. Compare early releases, misses, held costs and a full 100 MP pool. Check for early one-shots and whether a second heavy cast leaves room for defense. These contact totals exclude extra damage from fires, falls and collapsing structures.
+
 ## Checking the renderer
 
 Compare WebGPU and WebGL 2 with the same view, display scale and character. Check the reticle against targets behind a wall, windup visibility through fragments, blood and Cleave edges, reflections at the bank, the transition into stopped time, and the first frame after release. Rewind across a collapsed building. Compare the restored stones and collision surface. Frame rate is useful only if geometry, lighting and spell timing are still present. Repeat on a headset before claiming VR parity.
+
+Check the same target behind a wall before a hit, through the new gap on impact and behind the restored wall during rewind. Turn away during a second hit and turn back at the rim. Look for missing tree parts, floating grass and mismatched collision. Repeat with the camera inside a sliced prop and with the reflection visible. Use [the culling benchmark](developer-notes.md#visibility-under-destruction-and-rewind) for stress testing with Free Magic. Keep ordinary combat tests separate.
+
+Walk toward a forest and back across both detail transitions. Fell trees at both distances, rewind half the cut and check that only restored trees reappear. Test a partial Cleave on a tower edge beside an untouched chunk and a full rewind. Look through the slit while a glow passes behind it. Check fine text, aiming marks, distant leaves and shallow banks while resolution changes. A faster frame that hides a threat or changes a playable silhouette is a failed test.
 
 ## Checking impacts and rewind
 
@@ -16,7 +28,7 @@ Compare the same camera and shoreline strikes in both orders. Record input-to-im
 
 ## Painted art checks
 
-Keep stage, equipment, distance and lighting fixed. With solid artwork both on and off, circle a living enemy and check its original drawing, windup, hit flash and break cue. Repeat with field sprites enabled. Check that a companion still turns and walks in 3D with solid artwork enabled.
+Keep stage, equipment, distance and lighting fixed. With solid artwork both on and off, circle a living enemy and check its original drawing, windup, hit flash and break cue. Repeat with field sprites enabled. Circle a talking NPC and a walking companion. Check the original front, side, back and step frames with both settings. A single-pose character should remain visible. Start a conversation, change the event page and summon an ally. Check that the face, dialogue target and health bar still line up. Doors, chests and other scenery should retain their depth with solid artwork enabled.
 
 Compare hits that remove 1%, 10% and 50% of maximum HP. The spray should grow with the wound while leaving the windup readable. Repeat on a boss with a larger health pool. Grit should limit the spray to HP actually lost. Automatic revival should skip it. A lethal strike or crossed Cleave should produce one death burst with fragments. Watch for a duplicate image on the kill frame and confirm one reward. Reverse a Cleave stroke and watch the main spray follow the new direction. Compare the first bounce of an enemy fragment with a piece of stone. Pause during the spray, rewind, then reset the sandbox. Check several simultaneous kills for frame time and readable enemy cues. Repeat in a headset to judge stereo depth.
 
@@ -55,6 +67,22 @@ Choose between a narrow, aimed cut and a broad, expensive shock. A large blast s
 3. Run three direct Explosion impacts in the isolated sandbox at ticks 0, 24 and 48 with level 99 and 100,000 ATK and MAT. Check the crater on the first simulation tick, the number of standing stones, valid poses, rewind through both later impacts and release into another cast. Include a shoreline and an overlapping small dig in separate runs.
 4. Step across the 8 m and 25 m boundaries. Check visible chips at the moment of impact, large pieces that remain cuttable and a clear view of enemy cues. Keep trails readable on a moving enemy, then remove a stained wall and rewind. Verify that drops, marks and trails leave together.
 5. Compare median and 95th-percentile CPU time under identical map, camera and hardware conditions. Include GPU render time and dropped headset frames in device tests. The [benchmark notes](developer-notes.md#destruction-library-and-performance) describe the limits of the automated measurements.
+
+### Repeatable CPU stress check
+
+For the [rendering and water comparison](developer-notes.md#shoreline-rendering-and-rewind), keep the impact frame, wave rate, shoreline and history length fixed. Check the first blast separately from sustained play. Count indirect debris draws during Time and confirm that they stop for unborn chips. Check a stationary view, turn the camera, lower the lake and rewind through the original waterline. Reflections may reuse a recent image, but the moving surface, lake level and collision must reflect the sampled time.
+
+For the [Rust comparison](developer-notes.md#rust-destruction-and-rewind), record the actual execution mode. Check private SIMD, shared SIMD and JS against the same inputs. Compare the stones hit and dropped in order, cut hulls and mesh attributes, terrain contacts, wave state and chip poses. Rewind across a partial cut, cast again and verify that a queued worker response cannot undo the branch. An isolated CPU timing cannot establish displayed FPS.
+
+For the [rewind comparison](developer-notes.md#rewind-and-shoreline-frame-times), compare against both the previous candidate and the installed game. Record typical and worst terrain queue calls separately from displayed frame intervals. Verify a second cast after a partial rewind, including a changing shoreline, a discarded worker reply and reuse of the same debris slot. Check for leftover geometry by comparing GPU visibility before the blast and after restoration.
+
+For [overlapping explosions](developer-notes.md#explosion-frame-pacing), record the work of each cast and the first crater preview independently. Compare frame intervals over the entire burst, including water and delayed collapse. An earlier return from a cast is only useful if support loss and the crater are still visible on impact. Verify the original lake volume and terrain again after releasing rewind with work still queued.
+
+For the [shoreline comparison](developer-notes.md#comparing-the-shoreline-runs), start rewinding at the same frame even if debris is still falling. Check the six slowest frames and the physics worker separately. Verify a partial rewind and a different follow-up cast, especially where two lakes connect. The earlier cut should stay, the discarded cut should disappear and newly connected ground should share the remaining water.
+
+For the [terrain and slab comparison](developer-notes.md#terrain-queue-and-detached-slab-spikes), count queue calls over 16.67 ms and record unbuilt slabs at the last blast frame. Check for unfinished jobs again after rewind and release. Compare the slowest frames alongside average FPS. A faster run should preserve the crater, shoreline and cut geometry.
+
+For the separate [999,999 ATK and MAT comparison](developer-notes.md#cpu-work-during-destruction-and-rewind), leave the camera facing the tower and check three overlapping Explosion impacts at the lake. Confirm the six terrain probes drop, all 10,686 stones disappear, and no rigid body has an invalid pose. Rewind 8.91 seconds, release and check that the lake, ground, standing stones and empty physics scene match their starting values. Repeat a partial rewind through a Cleave cut and hit the restored section again. A speedup that loses a support, changes a cut or makes a quest barrier passable fails the check.
 
 ### Preserve impact under load
 
@@ -139,7 +167,7 @@ After a large Explosion, rewind past several overlapping craters. Compare the lo
 
 Test the [shared skill rules](game-mechanics.md#shared-skill-rules) on every new entry. Record resources before preparing, immediately after committing and after the final hit. A multi-hit skill should charge once unless its declared rules include upkeep or repeat casts. For an armed Break, compare a miss, a hit and a hit with a discounted borrowed weapon. For a state-selected skill, remove the required state while aiming and verify that nothing fires or charges.
 
-Swap ATK and MAT while holding level and equipment fixed. At level 30, try 100 ATK with 10 MAT, then 10 ATK with 100 MAT. Use full MP for both Punch trials. A downward Punch should reach farther in the first build, Explosion in the second. Compare each wave to its own book preview on open ground. Equal offensive stats can hide a reversed scaling rule.
+Swap ATK and MAT while holding level and equipment fixed. At level 30, try 100 ATK with 10 MAT, then 10 ATK with 100 MAT. Repeat both Punch trials with 60 MP and a full bar at the normal cost rate. Damage and crater size should match for the same charge and stats. A downward Punch should reach farther in the first build, Explosion in the second. Compare each wave to its own book preview on open ground. Equal offensive stats can hide a reversed scaling rule.
 
 Use the book's spell details to check the favored stat, recovery and maximum shock radius after changing gear. Verify the price in the book and quick slot against the resources actually spent. Switch away and back after casting Tornado. Its two-second recovery should still be running, and an unpaused second should count the same with either spell equipped. Check a native skill that changes with a state as well. A sealed second stage must prevent use from either menu or slot.
 
@@ -182,27 +210,27 @@ A faster clear can be a good result if it came from better timing or a deliberat
 
 Each power needs a moment when it is the wrong choice.
 
-- **Punch** leaves you with no MP. It should end a fight, not open one.
+- **Serious Punch** costs 60 base MP. A 100 MP bar buys one punch with enough left for Cleave or Explosion. The player risks a weak hit if forced to release early. At the normal rate 59 MP must fail without spending anything. A full charge at 60 MP should hit as hard as one at 100 MP.
 - **Return** costs 40 MP before you know whether you need it, and one minute passes quickly. If players keep it up at all times, shorten the minute before raising the price.
 - **Infinity** deals little damage of its own. It is best against archers and casters and weak against a lone brute. Watch whether holding it through a whole boss fight is worth its upkeep.
 - **Illusion** needs two foes to be worth its MP. Against one it buys a few seconds with a false image.
 - **Arise** needs kills first. Compare time to clear a second group with and without it.
 - **Mind** is cheap because aim and swing speed do the work. A slow swing hurts no one.
 
-Measured in the sandbox with the starting sandbox build: four Card Knights under Illusion lost two of their number in seven seconds. Three shadows took a fourth knight from full to 46% in about nine seconds. Six returned shots took two knights to 4% and 51%. Story balance and boss fights still need play.
+**Before the spell damage update.** Measured in the sandbox with the starting sandbox build: four Card Knights under Illusion lost two of their number in seven seconds. Three shadows took a fourth knight from full to 46% in about nine seconds. Six returned shots took two knights to 4% and 51%. Story balance and boss fights still need play.
 
 ### The eight wonders
 
 - **Final Light** costs the most of the eight and turns slowly. Against one quick foe it wastes most of its ticks. It is best down a line of foes or through a building. At equal level and charge, swapping 120 ATK and 10 MAT for 10 ATK and 120 MAT should widen its trench and narrow a Cleave cut, unless both hit the radius cap.
 - **Great Tide** moves foes away from you. That is wrong when you want them in reach, and right when you are surrounded. Watch whether carrying foes away trivializes doors and narrow halls.
-- **Sea of Trees** buys time and deals little. It hides foes from you as well. Fire ends it, so it does not combine with fire spells.
+- **Sea of Trees** buys time and pays off over four squeezes. It hides foes from you as well. Fire ends it, so it does not combine with fire spells.
 - **Black Flame Dragon** needs you to hold still in attention, not in place. A tapped cast is a poor bargain.
 - **Absolute Zero** is centered on you, so it asks you to stand among foes. Letting go early gives up more than half its damage.
 - **Heaven's Sword** can miss entirely. A foe that steps two meters aside is safe.
 - **Thousand Petals** is the cheap one. If players hold it through whole fights, raise its upkeep before touching its damage.
-- **Weightless** throws away a full charge if the foes are bosses, which stay on the ground and take 60%.
+- **Weightless** rewards catching targets before release. A boss remains grounded but takes the full hit when caught early.
 
-Checked only with the sandbox build on foes with a large HP pool, where no blow took more than 2% of HP. Damage against story foes, and the value of each spell beside the older ones, still need play.
+**Before the spell damage update.** Checked only with the sandbox build on foes with a large HP pool, where no blow took more than 2% of HP. Damage against story foes, and the value of each spell beside the older ones, still need play.
 
 ### The ten legends
 
@@ -214,7 +242,7 @@ Checked only with the sandbox build on foes with a large HP pool, where no blow 
 - **Undying Black Fire** is slow. If players burn a foe and run in circles, shorten how long it clings.
 - **Stone Shaping** is three tools for one price. The fist should win against one foe, thorns against a line, the cannon against buildings.
 
-The shares are first guesses. In the sandbox each cast took 1-3% from foes with a very large HP pool. Story foes, bosses and long fights still need play.
+**Before the spell damage update.** The shares are first guesses. In the sandbox each cast took 1-3% from foes with a very large HP pool. Story foes, bosses and long fights still need play.
 
 ## Record the result
 

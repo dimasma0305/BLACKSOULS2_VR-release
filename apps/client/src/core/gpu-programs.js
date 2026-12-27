@@ -1,3 +1,4 @@
+import { streamOffset } from './gpu-visibility.js';
 import * as T from 'three';
 import { lower } from './gpu-compiler.js';
 import { materialSource } from './gpu-material.js';
@@ -34,11 +35,13 @@ export class Programs {
     this.d=renderer.device;
     this.cache=new WeakMap();
     this.shapes=new WeakMap();
+    this.layoutsByShape=new Map();
     this.stages=new Map();
     this.modules=new Map();
     this.layouts=new Map();
     this.pipelines=new Map();
     this.pending=new Set();
+    this.vertexBuffers=[];
     this.records=this.d.createBindGroupLayout({entries:[{binding:0,visibility:3,
       buffer:{type:'read-only-storage',hasDynamicOffset:true}}]});
   }
@@ -66,16 +69,31 @@ export class Programs {
     const flipped=o.matrixWorld.determinant()<0;
     let shape=this.shapes.get(g);
     if(!shape) {
-      shape=Object.keys(a).map(k=>k+':'+a[k].itemSize+(a[k].isInstancedBufferAttribute?'i':'')).join();
+      // Intern vertex layouts once. Avoid string construction and hashing
+      // for every chunk in each main, reflection and shadow pass.
+      const signature=Object.keys(a).map(k=>k+':'+a[k].itemSize+(a[k].isInstancedBufferAttribute?'i':'')).join();
+      shape=this.layoutsByShape.get(signature);
+      if(!shape) this.layoutsByShape.set(signature,shape=this.layoutsByShape.size+1);
       this.shapes.set(g,shape);
     }
     // Avoid rebuilding a long string key for every fragment of a house.
     const mask=+shade | +depth<<1 | +flipped<<2 | !!o.isInstancedMesh<<3 | !!o.instanceColor<<4 |
       !!o.isSprite<<5 | !!o.isPoints<<6 | !!o.isLine<<7 | !!m.map<<8 | !!m.alphaMap<<9 | m.side<<10 |
       +m.transparent<<12 | +m.depthTest<<13 | +m.depthWrite<<14 | +o.isLineSegments<<15 | (count===4?65536:0);
-    const key=shape+format+mask;
-    if(versions.has(key)) return versions.get(key);
-    const source=materialSource(o,m,this.renderer,shade);
+    const prepass=depth===2;
+    let variants=versions.get(format);
+    if(!variants) versions.set(format,variants=new Map());
+    // Bits 0..16 are the material/geometry mask, 17 and 18 distinguish
+    // early depth and alpha clipping. Keep shape arithmetic above 32 bits.
+    const key=shape*524288+mask+(prepass?131072:0)+(m.alphaTest>0?262144:0);
+    const cached=variants.get(key);
+    if(cached) return cached;
+    // Only the closed, opaque masonry material has no vertex deformation,
+    // texture cutouts or stage masks. Use the same position calculation.
+    const source=depth && m.userData.solidMasonry ? {
+      uniforms:{},vertex:'uniform mat4 modelViewMatrix,projectionMatrix; attribute vec3 position; void main(){vec4 mvPosition=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mvPosition;}',
+      fragment:'void main(){gl_FragColor=vec4(1.);}',
+    } : materialSource(o,m,this.renderer,shade);
     source.depth=depth;
     // Many cut fragments create fresh Three materials with identical code.
     // Cache the lowered stage, keeping live uniform references per material.
@@ -89,9 +107,9 @@ export class Programs {
     const {names,buffers}=inputs(o,stage.attrs);
     const topology=o.isLineSegments?'line-list':o.isLine?'line-strip':'triangle-list';
     const primitive={topology,frontFace:flipped?'cw':'ccw',
-      cullMode:m.side===T.DoubleSide||o.isLine||o.isPoints?'none':(m.side===T.BackSide)!==depth?'front':'back'};
+      cullMode:m.side===T.DoubleSide||o.isLine||o.isPoints?'none':(m.side===T.BackSide)!==(!!depth && !prepass)?'front':'back'};
     if(topology==='line-strip' && g.index) primitive.stripIndexFormat=g.index.array instanceof Uint32Array?'uint32':'uint16';
-    const target={format,blend:depth?undefined:blend(m),writeMask:m.colorWrite||depth?15:0};
+    const target={format,blend:depth?undefined:blend(m),writeMask:prepass?0:m.colorWrite||depth?15:0};
     const depthStencil={format:'depth24plus',depthWriteEnabled:depth||m.depthWrite,
       depthCompare:depth||m.depthTest?'less-equal':'always',
       depthBias:m.polygonOffset?Math.round(m.polygonOffsetUnits):0,depthBiasSlopeScale:m.polygonOffset?m.polygonOffsetFactor:0};
@@ -111,14 +129,29 @@ export class Programs {
     // one material in a pass. Copy the rest from its first packed record.
     program.fields=stage.fields.map(f=>({...f,uniform:source.uniforms[f.name]}));
     program.perDraw=program.fields.filter(f=>['modelMatrix','modelViewMatrix','normalMatrix','spriteInfo'].includes(f.name));
-    versions.set(key,program);
+    variants.set(key,program);
     return program;
   }
-  bind(pass,program,o,values) {
+  bind(pass,program,o,values,job) {
     const resources=this.renderer.resources;
+    // Adjacent draws often share a mesh. Bind each slot only when its
+    // buffer changes. Compacted streams carry their own byte offsets.
+    const buffers=this.vertexBuffers;
+    if(this.pass!==pass) {
+      this.pass=pass;
+      buffers.length=0;
+      this.index=null;
+    }
     for(let i=0;i<program.names.length;i++) {
+      const off=job && streamOffset(job,program.names[i]);
+      if(off!==undefined){
+        buffers[i]=null;
+        pass.setVertexBuffer(i,this.renderer.visibility.buffers[3],off);
+        continue;
+      }
       const a=attribute(o,program.names[i])||zero;
-      pass.setVertexBuffer(i,resources.buffer(a).buffer);
+      const buffer=resources.buffer(a).buffer;
+      if(buffers[i]!==buffer) pass.setVertexBuffer(i,buffers[i]=buffer);
     }
     if(program.passId!==this.renderer.passId) {
       this.bindTextures(program,values);

@@ -1,17 +1,17 @@
-BLACK SOULS II VR 0.2.58
+BLACK SOULS II VR 0.2.59
 
-- Closed lakes now drop as water flows into connected craters. Repeated
-  blasts share the lake's original water supply. Repairing the ground
-  or rewinding restores the corresponding water level. Open water can
-  still supply water from beyond the map.
-- Jump onto buildings and other solid surfaces. Unsupported ground and
-  debris collapse, and hits on living enemies show damage-scaled blood.
-- Destruction uses worker physics, GPU debris and local terrain updates.
-  Rewind restores water, enemies and damaged objects together.
-- Play on PC now includes an Electrobun window using WebView2. Select
-  Electrobun in Advanced options if your launcher remembers a browser.
-  Supported PCs can use WebGPU. WebGL 2 is available as a fallback.
-  Play in VR continues to use an external WebXR browser.
+- Map NPCs and companions now use their original 2D artwork. Buildings
+  and scenery stay three-dimensional and breakable.
+- Cheat magic hits harder as your stats grow. Bosses no longer receive
+  an extra damage reduction against cheat magic. Normal defenses,
+  resistances and scripted battle conditions still apply.
+- Serious Punch costs a fixed 60 MP. You can save the rest of your MP
+  for another spell.
+- Large blasts and rewinds use faster terrain, water and debris updates.
+  On supported PCs, WebGPU skips hidden objects and adjusts world
+  resolution under load while keeping menus sharp.
+- Heavy destruction can still cause brief pauses, especially on the
+  first explosion or when resuming after a rewind.
 
 Windows: download the setup EXE or the portable ZIP. Close the game and
 launcher before updating. Install over your existing mod to keep your

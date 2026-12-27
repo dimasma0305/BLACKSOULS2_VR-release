@@ -1,3 +1,4 @@
+import { WaterHistory } from '../src/world/water-history.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Water } from '../src/world/water.js';
@@ -125,4 +126,154 @@ test('a live patch debits exposed columns and keeps a cut without creating a sec
     w.update(WAVES.step);
     assert.ok(w.much<=32*16*2*w.cell**2+.001);
   }
+});
+
+test('wave grid samples match lake and flooded beds across a strike and rewind',t=>{
+  const w=pond(t);
+  const verify=()=>{
+    const probe=w.probe();
+    let samples=0;
+    for(let i=0;i<w.w*4;i++) for(let j=0;j<w.h*4;j++) {
+      const x=i*.375,z=j*.375,base=w.still(x,z);
+      if(!base) continue;
+      const got=probe(x,z);
+      close(got.bed,base.y,1e-7);
+      close(got.level,base.level,1e-7);
+      samples++;
+    }
+    return samples;
+  };
+  const start=verify();
+  dig(w);
+  w.strike(3,6,2,{depth:3,born:1});
+  assert.ok(verify()>start);
+  w.mend(-Infinity);
+  w.dig([]);
+  assert.equal(verify(),start);
+});
+
+test('fast grid reads agree with arbitrary probes across banks, seams, connected pools and recentering',t=>{
+  const water=pond(t,true);
+  const a=new Waves(),b=new Waves();
+  a.conserve=b.conserve=true;
+  function verify(x,z) {
+    const p=water.probe(), ref=water.probe();
+    assert.ok(p.grid);
+    if(!a.begin(x,z,p)) a.read(p);
+    if(!b.begin(x,z,(x,z)=>ref(x,z))) b.read((x,z)=>ref(x,z));
+    for(const k of ['bed','block','rest','h','qx','qz','foam','ice']) assert.deepEqual(a[k],b[k],k);
+  }
+  verify(0,0);
+  dig(water,13);
+  verify(17,5);
+  water.strike(3,6,3,{depth:3,born:1});
+  verify(17,5);
+  water.strike(6,6,3,{depth:5,born:2,shallows:true});
+  verify(4,4);
+  water.mend(2);
+  verify(4,4);
+  water.strike(3,7,2,{depth:1,born:2});
+  verify(4,4);
+  water.dig([]);
+  water.mend(-Infinity);
+  verify(90,5);
+});
+
+test('rewinding a lake preserves the sampled patch and coalesces bed changes before drawing',t=>{
+  const water=pond(t), history=new WaterHistory();
+  const hit=(x,born)=>water.strike(x,6,2,{depth:2,born});
+  hit(3,1);
+  water.flow(0);
+  history.capture(water,1,false);
+  const original=water.hole.geometry.attributes.position.array.slice();
+  const first=water.depthHistory[0].memo;
+  hit(4,2);
+  water.flow(0);
+  history.capture(water,2,true);
+  history.play(water,1,1);
+  const depth=water.waves.h.slice();
+  water.mend(2,null,0,true);
+  assert.equal(water.depthHistory[0].memo,first);
+  assert.ok(water.scooped);
+  water.flow(0);
+  assert.deepEqual(water.hole.geometry.attributes.position.array,original);
+  dig(water);
+  assert.deepEqual(water.waves.h,depth);
+  history.resume(water,1);
+  assert.equal(water.playingHistory,false);
+  assert.equal(water.scooped,false);
+  assert.equal(water.grown,null);
+  hit(2,2);
+  const fresh=pond(t);
+  fresh.strike(3,6,2,{depth:2,born:1});
+  fresh.strike(2,6,2,{depth:2,born:2});
+  for(let i=0;i<16;i++) for(let j=8;j<24;j++) close(water.memo(i,j),fresh.memo(i,j),1e-9);
+  water.mend(-Infinity);
+  assert.equal(water.depthHistory.length,0);
+});
+
+test('packed bed depths match full strike replay at nodes and volume centres through branching',t=>{
+  const lake=pond(t);
+  assert.ok(lake.depthSlots);
+  const verify=()=>{
+    for(let i=0;i<16;i++) for(let j=8;j<24;j++) for(const f of [0,.5]) {
+      const x=(i+f)*.375, z=(j+f)*.375;
+      assert.equal(lake.memo(i+f,j+f),lake.deeper(x,z));
+    }
+  };
+  for(let i=1;i<=4;i++) {
+    lake.strike(2+i*.35,6,2,{depth:1.3,born:i,shallows:i===2});
+    verify();
+  }
+  lake.mend(3); verify();
+  lake.strike(3,7,4,{depth:2,born:3,half:1,way:.7});
+  verify();
+  lake.mend(0,{x:3,z:7},.3);
+  verify();
+  lake.mend(-Infinity);
+  assert.equal(lake.depthHistory.length,0);
+});
+
+test('a dry preview above a flooded tile samples the committed floor until the bank commits',t=>{
+  const water=pond(t);
+  dig(water,10,4);
+  const tiles=new Map();
+  for(const p of water.flooded.values()) tiles.set(idOf(p.x,p.y),{cx:p.x,cy:p.y,floor:0,n:4,h:new Float32Array(64).fill(2)});
+  water.bankLand=new Land(tiles);
+  const probe=water.probe();
+  assert.ok(water.flooded.size);
+  for(const p of water.flooded.values()) for(let j=0;j<4;j++) for(let i=0;i<4;i++) {
+    const x=p.x*4+i,z=p.y*4+j;
+    assert.equal(probe.grid(x,z)?.bed,probe(x*.375,z*.375)?.bed);
+  }
+});
+
+test('lake geometry refills equal-sized buffers and releases a cut without retaining future colours',t=>{
+  const water=pond(t);
+  const cut=(born,depth)=>{
+    water.strike(3,6,4,{depth,born});
+    water.flow(0);
+  };
+  cut(1,2);
+  const g=water.hole.geometry;
+  const snapshot=()=>Object.values(water.hole.geometry.attributes).map(a=>a.array.slice());
+  const pristine=snapshot(),version=g.attributes.position.version;
+  g.computeBoundingSphere();
+  cut(2,4);
+  assert.equal(water.hole.geometry,g);
+  assert.ok(g.attributes.position.version>version);
+  assert.equal(g.boundingSphere,null);
+  assert.notDeepEqual(snapshot(),pristine);
+  water.mend(2);
+  assert.deepEqual(snapshot(),pristine);
+  cut(2,1);
+  const fresh=pond(t);
+  for(const [born,depth] of [[1,2],[2,1]]) fresh.strike(3,6,4,{depth,born});
+  fresh.flow(0);
+  assert.deepEqual(snapshot(),Object.values(fresh.hole.geometry.attributes).map(a=>a.array));
+  let disposed=false;
+  water.hole.geometry.addEventListener('dispose',()=>{disposed=true;});
+  water.mend(-Infinity);
+  assert.ok(disposed);
+  assert.equal(water.hole,null);
 });

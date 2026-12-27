@@ -3,6 +3,414 @@
 
 # Developer notes: BLACK SOULS II VR
 
+## Shoreline rendering and rewind
+
+### What changed
+
+The WebGPU loader now compiles examples of the live ground marker, glow batch, airborne chips, logs and chunk shaders. The samples cover the main view, planar reflection and selected shadow variants. A one-chip sample is excluded from the live pool registry. Consecutive draws can keep already bound vertex and index buffers. A new render pass resets the bindings, and indirect streams bind their own offsets.
+
+The indirect chip shader applies the world tint after fog and conversion to display RGB. Time can keep using the GPU launch buffers with a decreasing clock. A branch still invalidates future launches. Screen noise and the stage transition mask retain their direct paths. During rewind the capacity of a partially emptied debris pool no longer forces a multisample depth reduction. Large scenes retain the ordinary visibility thresholds. The optional wall depth prepass stops during rewind. Opaque draws still write depth and all visible pieces remain eligible to draw.
+
+The Rust surface solver finds wet extents four nodes at a time. Flux work retains a one-node border in all four directions so a dry donor cannot leak water. Integration still covers the whole grid. SIMD playback mixes four samples using double-precision pairs. The surface display skips neighbour searches only beyond the wet extent of all three affected rows. Repeated playback of the same discontinuous shoreline can reuse the texture while restoring the recorded physics fields and clocks. Rebuild with the existing [surface module procedure](#earlier-electrobun-desktop-performance-and-distribution).
+
+The lake can refill an equal-sized bed mesh and keep its index buffer, with new bounds and updated attributes. Dense normal stencils use up to 512 KiB of reusable scratch. Sparse cuts use a map. For lakes of up to 1,024 cells, fully exposed rock and clay colours can use up to 300 KiB per retained strike list, at most three lists. The cache never supplies the current bank height, silt admixture or waterline. The stationary reflection reuse interval changes from 78 to 90 ms under load and 105 ms in water playback. A changed waterline invalidates it. Waves, input, damage and physics continue on their previous clocks.
+
+### Comparing builds
+
+Use the [paired shoreline procedure](#how-to-repeat-the-test) with the Rust SIMD client (`index-CTJPcz7t.js`) preserved before edits. The [intermediate four pairs](benchmarks/shoreline-render-pairs.json) compared `index-D9UQhlH-.js` to that baseline. They gained 7.45% median paired FPS during blasts, with worst frames falling from 166.8 to 133.5 ms. Rewind was essentially flat in pooled FPS (91.33 → 91.32), with median paired change −1.72% and worst frame 41.7 → 49.8 ms. This motivated the extra changes to rewind passes, repeated uploads and clamped chip poses. Two other attempts timed out without a measurement file, one in each order. Fresh profiles supplied both replacements.
+
+The next client had two completed candidate-first sessions and two baseline-first timeouts. To avoid the unreliable reload, we switched to separate profiles for both sides. In [four fresh pairs](benchmarks/rewind-render-pairs.json), `index-QfPH4vEQ.js` gained 1.26% median paired blast FPS but lost 5.61% during rewind. Rewind terrain work took 120.65 → 204.75 ms per run at the median. The amount of pending work differed when playback began.
+
+The final version builds scorch sheets in independently growing typed arrays, uses a cheap cell lookup when only bank membership matters, and still samples the exact bank at each vertex. The WebGPU view collects lights, LOD and objects in one walk. Shadows keep their own layer checks. The last reduced-resolution world pass can discard the multisampled colour after resolving it. The scaler still receives depth and the full-size overlay keeps its attachments.
+
+### Final recorded comparison
+
+[Four alternating pairs](benchmarks/water-replay-pairs.json) compared `index-CTJPcz7t.js` with `index-DedaW_6E.js`. Each of the eight Windows sessions started a fresh Electrobun WebView2 159 profile. The machine used a Ryzen AI 9 HX 370 and Radeon 890M. Both clients used WebGPU at 1920 × 1080 with adaptive resolution and private SIMD. The host reported no shared buffers. The isolated map 9990 shoreline test set ATK and MAT to 999,999 with Free Magic. It drove three seeded Explosion impacts directly at frames 0, 24 and 48. The fixed view had 240 warm-up, 240 stationary, 180 destruction, 180 rewind (8.91 simulated seconds) and 30 resume frames. It did not exercise player aim or the MP menu.
+
+Use the [shoreline procedure](#how-to-repeat-the-test) with one `-Client` per launch, omitting `-Second`. Pass eight logs in chronological AB BA AB BA order to `python apps/client/bench/culling.py` with `--separate --cpu --in-flight --detail --diagnostic visibility.log --webgl gl.log --save results.json`. FPS pools frame counts and elapsed times. Paired changes use the median of four ratios. Percentiles use medians of per-run percentiles. Worst includes every measured frame. Overlapping CPU timers include submission and exclude GPU execution.
+
+| Phase | Pooled FPS | Median paired change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 137.48 → 138.47 | +6.07% | 8.15 → 6.30 | 8.80 → 8.70 | 14.55 → 16.55 | 128.80 → 141.60 |
+| Blast | 32.34 → 33.96 | +6.84% | 27.05 → 25.00 | 62.60 → 54.20 | 93.85 → 85.45 | 158.50 → 137.50 |
+| Rewind | 79.04 → 85.12 | +6.38% | 12.45 → 10.55 | 23.05 → 20.85 | 37.40 → 33.30 | 50.10 → 54.10 |
+| Resume | 116.56 → 103.57 | -5.91% | 8.40 → 10.20 | 12.75 → 12.80 | 20.75 → 18.65 | 20.90 → 24.80 |
+
+| CPU work | Median total ms | Median peak ms | Worst call ms |
+| --- | ---: | ---: | ---: |
+| Blast rendering | 1232.70 → 1147.05 | 20.75 → 14.90 | 21.90 → 15.20 |
+| Reflections | 208.85 → 178.05 | 12.00 → 8.40 | 13.90 → 10.30 |
+| Water strikes | 45.90 → 41.35 | 25.05 → 22.75 | 26.70 → 23.30 |
+| Wave updates | 336.90 → 234.55 | 7.25 → 5.75 | 7.90 → 6.10 |
+| Terrain queue | 517.35 → 475.05 | 32.95 → 30.40 | 34.60 → 31.70 |
+| Water flow | 395.70 → 279.45 | 17.85 → 15.85 | 18.70 → 16.60 |
+| Craters | 68.95 → 69.60 | 27.90 → 26.55 | 34.60 → 28.40 |
+| Rewind callback | 412.95 → 364.75 | 13.75 → 12.80 | 15.50 → 15.30 |
+| Rewind queue | 131.40 → 78.65 | 17.70 → 15.95 | 19.40 → 18.50 |
+| Body playback | 256.40 → 233.60 | 5.50 → 5.65 | 5.80 → 6.70 |
+| Rewind bed mesh | 29.50 → 19.05 | 10.65 → 7.35 | 11.40 → 10.20 |
+| Rewind rendering | 994.55 → 959.50 | 9.60 → 8.95 | 11.50 → 10.10 |
+| Rewind reflections | 133.60 → 125.90 | 5.85 → 5.20 | 7.20 → 6.60 |
+| Rewind water | 29.95 → 19.55 | 10.65 → 7.35 | 11.40 → 10.20 |
+| Rewind lake repair | 11.00 → 10.10 | 6.35 → 6.15 | 7.20 → 8.00 |
+
+The first impact's median cast fell from 52.2 to 46.1 ms, and new pipelines at impact dropped from four to one. The longest blast interval occurred at frame 2 in every run. Water flow calls over 16 ms fell from three to zero. The candidate made 97–112 indirect debris draws during rewind, up from zero. Three pairs gained FPS in both destruction and rewind. One pair lost 2.08% and 1.61% respectively. The worst rewind interval rose to 54.1 ms at reverse frame 46 in pair three. No single instrumented callback there accounts for that interval. Resume slowed in two pairs. Stationary FPS changes ranged from −16.29% to +9.24%. Restricting the comparison to the three pairs within 10% stationary FPS gives blast 32.13 → 33.74 and rewind 79.71 → 85.89 FPS.
+
+All eight runs removed and restored 10,686 stones, all six floor samples and the original lake center. Water volume drift stayed below 0.000007. At most one terrain job and 27 unfinished slabs were outstanding at rewind start. All release queues drained. The separate visibility diagnostic found no missing pixels, six small differences on the restored view and none on the other two views. The WebGL 2 smoke run passed. The existing empty-method host message persisted. No headset, installed build, Linux, Steam Deck or full quest run was tested.
+
+For the Node CPU fixtures, set `SOULS_BENCH_PREVIOUS` to the saved client src directory and `SOULS_TEST_PRIVATE=1` before using the preload below on both clients. Eleven water and physics snapshots, nine debris snapshots and 24 splash snapshots matched. Median wave work fell from 15.285 to 11.593 ms, lake repair from 6.104 to 4.251 ms and 180 frames of 2,000-chip playback from 19.75 to 18.35 ms. Masonry rose from 0.213 to 0.289 ms and the physics worker from 1.560 to 1.698 ms. These fixtures do not measure FPS.
+
+## Rust destruction and rewind
+
+### What runs where
+
+The playable client loads [destruction.rs](../apps/client/src/world/destruction.rs) through [destruction-cpu.js](../apps/client/src/world/destruction-cpu.js). Rebuild both checked-in binaries with `python apps/client/bench/build-destruction.py` after installing the `wasm32-unknown-unknown` target. The build used Rust 1.100.1 and fat LTO. That compiler warns that the shared module's atomics target feature is unstable. No native desktop prototype is required.
+
+- Rust builds support links and propagates support through masonry, using the existing material mass, reach and overload rules. JS still applies loss in order, resolves contact across partial cuts, updates collision and owns permissions and effects.
+- Rust selects the worker queue, places urgent terrain work and decides when to stop waiting. JS owns the generator, its frame budget, cancellation and worker lifecycle. An obsolete reply cannot replace a more recent world.
+- Rust emits grouped uncut masonry triangles, clips polygon batches against each blade plane and computes surface normals. JS retains the shared corner lattice, seam sorting, cut-face material handling and Three.js geometry. Small jobs, oversized inputs and unsupported attribute layouts retain the JS path.
+- SIMD handles broad blast queries and swept collision patch lookups before Rapier steps. Near-boundary hits use the original distance comparison. JS still samples the live floor and dispatches physics.
+- Rewind pages store 64 tracks of up to 128 poses each. Rust packs chip quaternions, rewrites the history cursor, and interpolates translation, velocities and age. The 56-byte chip and 64-byte body formats are unchanged. Quaternion interpolation stays in Three.js. A page reserves 448 KiB for chip samples or 512 KiB for body samples plus module overhead. Unlike JS tracks that grow gradually, a page reserves full-length history immediately.
+
+The local service requests isolation for the WebGPU game document and sets the worker embedder policy. The normal external browser and VR document retain their existing headers. A runtime reporting cross-origin isolation and shared buffers can use shared SIMD. Physics sends the worker a reference to its state page on the first tick and after each resize. Later ticks reuse that reference. Swept contacts have their own scratch range. The main thread waits for the reply before reusing the page, even if a rewind invalidates the result. Large terrain and slab job inputs are immutable snapshots. They are never detached or written back into live history. Fresh job outputs still transfer. A client without shared memory loads private SIMD and transfers physics buffers. If the module is unavailable, existing JS paths remain.
+
+### Measurement procedure
+
+Use the [shoreline procedure](#how-to-repeat-the-test) with four alternating pairs. Both pages use the same rebuilt service. Save the old client source separately before editing. For CPU fixtures, run `node --import ./apps/client/bench/load-destruction.mjs apps/client/bench/cpu-destruction.mjs <previous-src>` and repeat for `terrain-slabs.mjs`, `water-physics.mjs` and `rewind-debris.mjs`. The preload initializes the new module only. Set `SOULS_TEST_PRIVATE=1` to test private SIMD. Run `node apps/client/bench/physics-mailbox.mjs <previous-src>` to time shared and transferred Rapier packets on real worker threads. The scripts use isolated fixtures and never load a player save.
+
+### Desktop results for Rust SIMD
+
+The [final four pairs](benchmarks/rust-destruction-pairs.json) compare the pre-migration client (`index-oyUUKezK.js`) with `index-CTJPcz7t.js` on Windows, Electrobun, WebView2 159, Ryzen AI 9 HX 370 and Radeon 890M. Both used WebGPU at 1920 × 1080 with adaptive resolution. Sandbox 9990 used the fixed shoreline tower view, ATK and MAT of 999,999, Free Magic, seeded direct Explosion impacts at frames 0, 24 and 48, 240 warm-up and 240 stationary frames, 180 blast frames, 180 rewind frames covering 8.91 seconds and 30 resume frames. These are frame intervals during automated gameplay. The stationary test does not cover walking a map or fighting enemies.
+
+WebView2 reported cross-origin isolation and shared buffers unavailable on both builds. The new client recorded private SIMD, including support loss, blade clipping, triangle generation, swept queries and pose recording and playback. Shared jobs and shared physics were zero. The desktop comparison therefore includes transferred buffers. Check `isolated`, `sharedBuffers` and `destruction.mode` on each target.
+
+FPS uses all timed frames divided by total time. Paired changes are the median of the four individual FPS ratios. Percentiles are medians of run percentiles and worst is the maximum. CPU timers overlap and include dispatch on the main thread. They do not measure GPU time or the worker's entire step.
+
+| Phase | Pooled FPS | Median paired change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 136.01 → 147.89 | +8.39% | 8.20 → 6.30 | 10.60 → 8.60 | 14.65 → 14.60 | 120.90 → 120.80 |
+| Blast | 30.69 → 31.83 | +4.72% | 29.15 → 27.10 | 62.45 → 58.40 | 91.75 → 85.50 | 154.30 → 137.50 |
+| Rewind | 76.93 → 73.39 | -3.33% | 12.50 → 12.50 | 21.00 → 27.10 | 35.45 → 39.60 | 58.20 → 46.10 |
+| Resume | 103.87 → 99.95 | -2.83% | 8.45 → 8.65 | 12.80 → 12.85 | 18.75 → 18.70 | 21.00 → 20.80 |
+
+| CPU work | Median total ms | Median peak ms | Worst call ms |
+| --- | ---: | ---: | ---: |
+| Physics prep and dispatch | 178.85 → 186.20 | 8.65 → 6.95 | 11.10 → 8.50 |
+| Slabs | 66.75 → 101.25 | 7.55 → 9.00 | 16.50 → 11.40 |
+| Terrain queue | 503.40 → 486.10 | 36.05 → 30.30 | 37.60 → 31.20 |
+| Water flow | 406.10 → 408.55 | 16.70 → 15.80 | 17.00 → 16.40 |
+| Craters | 64.40 → 64.80 | 24.65 → 24.95 | 34.50 → 27.80 |
+| Rewind callback | 476.70 → 484.70 | 14.60 → 15.55 | 14.90 → 16.50 |
+| Rewind queue | 212.65 → 170.35 | 14.80 → 16.55 | 15.00 → 18.30 |
+| Body playback | 304.85 → 298.75 | 5.60 → 5.60 | 5.80 → 6.90 |
+| Scene playback | 105.20 → 107.10 | 3.15 → 2.65 | 3.20 → 3.90 |
+| Rewind rendering | 965.30 → 1050.20 | 8.90 → 9.05 | 10.00 → 9.80 |
+| Rewind reflections | 126.00 → 144.00 | 5.75 → 5.80 | 6.00 → 6.80 |
+| Rewind water | 26.85 → 34.10 | 9.55 → 10.35 | 9.80 → 11.20 |
+| Rewind lake repair | 11.05 → 10.55 | 6.05 → 6.75 | 7.00 → 7.30 |
+
+Blast FPS improved in three pairs. Rewind FPS fell in three pairs. The worst blast was frame 2 in each run. The median first cast fell from 49.4 to 46.6 ms. The terrain queue had 16 calls over 16 ms before and 17 after. During rewind, body playback and the queue took less total time while rendering, reflections and water took more. The worst queue call also rose. These observations cannot isolate the cause of the pacing change.
+
+Stationary FPS varied from −4.35% to +24.71% between matched runs. Keeping only pairs 1 and 3 with stationary FPS within 10% gives 30.30 → 31.16 blast FPS and 78.86 → 72.19 rewind FPS. The [first four pairs](benchmarks/simd-destruction-pairs.json) used the same baseline and an earlier worker protocol that sent the shared reference every tick. They also ran private SIMD. Median paired changes were +1.89% during blasts and +10.12% during rewind, with a single +82.82% rewind outlier. Across the two builds the median changes over eight pairs were +3.92% and +0.35% respectively. There is no consistent rewind speedup.
+
+Every WebGPU pair destroyed and restored 10,686 stones and returned the six floor samples and lake center to their original state. Sampled water volume drift stayed below 0.000007. Rewind began with up to 30 unbuilt slabs and one terrain job. All release queues emptied. The WebGPU visibility diagnostic and the WebGL2 smoke run passed separately. Both builds logged the existing empty-method host message. No headset, quest or installed-build testing was performed.
+
+### Simulation and worker measurements
+
+Node 24 CPU fixtures compared the previous source with shared SIMD. All fixture comparisons passed, including nine chip draw snapshots, 24 splash snapshots, 32,016 stones, 22 swept patches, 88,884 fracture triangles, 16 detached bodies and 11 water and physics snapshots. These times cover different amounts of work per row. The swept query already has a packed input, while dispatch includes preparing bodies and cloning commands.
+
+| Fixture | Median CPU ms before → after |
+| --- | ---: |
+| 2,000 chips, 180 rewind frames | 25.48 → 19.13 |
+| 180 splash frames | 5.11 → 4.03 |
+| Crater preview / terrain | 6.161 → 6.259 / 20.895 → 20.830 |
+| Collapse / restore | 7.749 → 6.877 / 3.241 → 3.108 |
+| Swept patches | 1.121 → 0.932 |
+| Trench / scorch | 5.983 → 6.030 / 9.604 → 9.663 |
+| Fracture / colliders | 10.551 → 6.829 / 5.468 → 4.136 |
+| Water strike / bed | 8.994 → 9.501 / 7.402 → 7.609 |
+| Waves / lake repair | 15.027 → 15.161 / 5.996 → 6.031 |
+| Masonry restore in water fixture | 0.289 → 0.310 |
+| Physics prep / synchronous step | 0.622 → 0.905 / 1.540 → 1.562 |
+
+A separate Node worker ran real Rapier with 192 bodies, ten warm-up ticks per run and four alternating pairs of 120 measured ticks per side. The full state matched immediately before the branch, on the branch at tick 60 and at the end. Transfer → shared round trips in ms were 0.401 → 0.530 median, 1.325 → 1.490 p95, 1.955 → 2.033 p99 and 3.106 → 11.199 worst. This workload showed a regression even with the persistent shared page. This test measures worker communication and simulation together. It cannot establish desktop FPS or performance on another runtime.
+
+## Rewind and shoreline frame times
+
+### What changed
+
+During a hold, debris playback keeps the surviving slot indices and history references together. It removes an index when the chip reaches its birth time and avoids rewriting a pose clamped to the same sample. A fresh capture, forward simulation or replacement invalidates this list. Visual debris that has yet to spawn in the sampled timeline skips its draw. Water reflections of a stationary view use the existing busy interval during rewind. A changed waterline still forces a refresh.
+
+WebGPU packs terrain and grass before moving objects in the visibility buffer. Only an unchanged prefix with matching attributes, versions, instance counts and grouping can stay on the GPU. Matrices, depth, indirect counts and culling are recalculated every frame. Precompilation of the single-sample reflection pass now targets the explosion cloud group and crater grid. Other spell variants compile when required.
+
+The terrain queue can give a basin worker one frame to return while the contact surface remains live. A late worker still has a synchronous fallback. An immutable Land and its water owner identify a reusable connectivity result. Lake levels, wave heights and ground permissions remain live. Rewind abandons obsolete repairs, and scorch sheets reuse the bank sample and vertex index they already computed.
+
+For up to 1,024 authored water tiles at four subdivisions, each of three recent strike histories can hold up to 32,768 aligned samples. Each sample keeps both raw excavation and visible depth as doubles, up to 1.5 MiB in total for the dense arrays. Only an exact ordered prefix can supply raw displacement for an appended strike. Thresholds, pinned edges and shallow rules are applied afterward. This preserves the contribution of very small strikes. Larger lakes and irregular probes keep the bounded map path. Extreme blasts scan no farther than the map and can visit only authored water in row order.
+
+Small lakes also prepare fixed bank interpolation weights during loading. For a dry grid node on an edge the wave reader checks the three offset samples in the original order. It uses the neighbouring pool's floor directly where possible. Authored water retains shoreline interpolation. Splash crowns reuse the angle table and the seeded shape along each column. Their time-dependent rise, thickness, alpha and normals still follow the sampled clock in both directions.
+
+### How to repeat the test
+
+Save the previous client distribution and source separately. Use the [paired procedure](#reproducing-the-comparison) with `-FullHD -Deep -Water` and four pairs per baseline in AB, BA, AB, BA order. Each pair shares a WebView and an isolated temporary profile. Keep the `-Visibility` diagnostic and WebGL2 smoke run separate. Validate each cohort using `python apps/client/bench/culling.py AB.log BA.log AB2.log BA2.log --cpu --in-flight --detail --diagnostic visibility.log --webgl gl.log --save results.json`. Run `node apps/client/bench/rewind-debris.mjs <previous-src>`, `water-physics.mjs` and `terrain-slabs.mjs` separately for CPU measurements.
+
+### Results with three overlapping shoreline blasts
+
+Electrobun on Windows used WebView2 159, a Ryzen AI 9 HX 370 and the RDNA 3 adapter (Radeon 890M). WebGPU rendered to a 1920 × 1080 canvas with adaptive resolution. Map 9990 used isolated data, the fixed tower view, 240 warm-up frames and 240 stationary frames. ATK and MAT were both 999,999 with Free Magic. Direct Explosion impacts at frames 0, 24 and 48 used a fixed random seed. After 180 blast frames, 180 rewind frames traversed 8.91 seconds of history. Resume covers the first 30 frames after release.
+
+FPS is total frames divided by total elapsed time. Paired change is the median of the four within-pair FPS changes. The percentile columns are medians of each run's frame intervals at that percentile. Worst includes all frames. These measure desktop animation callbacks with rendering enabled. Timings include scheduling delays and do not measure headset presentation or GPU execution time in isolation. CPU measurements are nested and cannot be added together.
+
+#### Compared with the previous workspace
+
+[Four workspace pairs and diagnostics](benchmarks/rewind-shore-pairs.json) compare `index-B-4NepPK.js` with `index-oyUUKezK.js`.
+
+| Phase | Pooled FPS | Median paired change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 188.28 → 187.97 | -0.39% | 4.20 → 4.20 | 8.35 → 6.45 | 12.60 → 12.70 | 108.40 → 145.70 |
+| Blast | 42.95 → 46.41 | +7.12% | 18.70 → 16.70 | 43.65 → 37.50 | 71.00 → 52.10 | 100.10 → 112.50 |
+| Rewind | 109.16 → 117.74 | +8.49% | 8.25 → 6.45 | 16.45 → 14.60 | 24.95 → 23.05 | 41.70 → 45.90 |
+| Resume | 141.79 → 143.15 | +3.35% | 4.45 → 4.50 | 12.50 → 10.45 | 14.60 → 12.60 | 16.80 → 20.80 |
+
+| CPU work | Median total ms | Median peak ms | Worst call ms |
+| --- | ---: | ---: | ---: |
+| Terrain queue | 370.90 → 283.40 | 23.70 → 18.25 | 39.30 → 32.50 |
+| Basin update | 50.60 → 41.05 | 18.85 → 13.75 | 28.80 → 21.80 |
+| Water strike | 29.95 → 23.45 | 16.30 → 12.40 | 27.40 → 22.80 |
+| Wave grid read | 34.35 → 24.90 | 8.50 → 5.80 | 14.70 → 9.70 |
+| Water flow | 208.55 → 190.85 | 9.30 → 7.90 | 14.90 → 15.40 |
+| Lakebed mesh | 23.25 → 22.45 | 5.70 → 5.25 | 9.10 → 8.90 |
+| Craters | 44.95 → 43.45 | 16.75 → 15.00 | 22.50 → 23.90 |
+| Rewind callback | 268.05 → 225.85 | 10.40 → 12.00 | 16.30 → 14.40 |
+| Rewind queue | 61.80 → 50.35 | 12.65 → 12.00 | 15.80 → 14.60 |
+| Body playback | 148.95 → 134.50 | 4.20 → 4.45 | 5.20 → 6.20 |
+| Scene playback | 78.45 → 48.35 | 2.30 → 2.25 | 3.20 → 2.60 |
+| Rewind rendering | 534.45 → 504.90 | 4.90 → 5.10 | 11.80 → 9.10 |
+| Rewind reflections | 152.55 → 71.75 | 3.95 → 3.75 | 4.40 → 5.00 |
+| Rewind water | 16.70 → 16.80 | 6.65 → 6.95 | 8.40 → 9.10 |
+| Rewind lake repair | 8.10 → 8.15 | 5.95 → 5.30 | 8.40 → 8.20 |
+
+All four blast runs and three rewind runs gained FPS. One rewind lost 2.27%. Stationary changes ranged from −10.2% to +17.0%. Even the unchanged baseline ranged from 31.0 to 51.8 blast FPS. In pairs 3 and 4, where stationary FPS differed by at most 10%, blast FPS was 38.62 → 41.59 and rewind FPS was 96.26 → 101.13. Rewind p99 rose from 25.05 to 29.15 ms in that subset.
+
+Across the four blast phases the number of terrain queue calls over **16.67 ms** dropped from 12 to 6. Calls over 8 ms rose from 24 to 25. No rewind terrain call exceeded 16.67 ms. The median first cast fell from 37.75 to 25.10 ms and the median initial preview from 16.50 to 13.95 ms. The second cast rose from 5.95 to 6.90 ms. The third fell from 4.90 to 4.35 ms. Median pre-impact pipelines fell from 315.5 to 215 and new pipelines rose from 3 to 4.5. Median entry time fell from 2.99 to 2.48 s.
+
+The largest stall in every blast phase occurred at frame 2. The slowest pair still had a worse maximum blast interval (100.1 → 112.5 ms) and rewind interval (41.7 → 45.9 ms). The latter occurred on frame 60 during masonry restoration. Water flow and crater previews also had slightly larger worst calls. The traces do not establish a single cause for the frame 2 delay. A frame interval can reflect work submitted in earlier callbacks.
+
+#### Compared with the installed client
+
+[Four installed-client pairs and diagnostics](benchmarks/rewind-shore-installed.json) use a separate copy of `index-CJQcZqIO.js` against the same new client. Compare the builds within this cohort because machine throughput varied across runs.
+
+| Phase | Pooled FPS | Median paired change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 238.40 → 203.97 | -11.50% | 4.20 → 4.20 | 4.30 → 6.25 | 4.45 → 18.95 | 8.30 → 170.90 |
+| Blast | 51.51 → 55.02 | +6.40% | 16.70 → 16.65 | 41.60 → 35.45 | 62.50 → 54.20 | 108.40 → 96.00 |
+| Rewind | 133.67 → 152.84 | +11.38% | 8.15 → 4.25 | 12.65 → 12.55 | 27.10 → 20.80 | 45.70 → 33.30 |
+| Resume | 166.39 → 172.36 | +2.37% | 4.35 → 4.30 | 8.40 → 8.40 | 12.55 → 10.50 | 12.70 → 12.80 |
+
+All four pairs gained blast and rewind FPS. The queue exceeded 16.67 ms on 11 calls before and 3 after. Both runs with the new build first lost stationary FPS (−27.63% and −22.61%). In the other two runs the stationary difference was within 1%. Those two pairs gave 51.58 → 56.89 blast FPS and 132.85 → 162.02 rewind FPS. The startup stalls remain unexplained. The installed comparison includes prior changes in the workspace.
+
+### Correctness and limitations
+
+All 16 timed runs destroyed and restored 10,686 stones, recovered the six floor heights and the lake centre, and cleared the remaining terrain work, contact previews, craters, slabs and rigid bodies after release. Some runs entered rewind with work pending. The greatest measured resting-volume difference was below 0.000007 m³. WebGL 2 passed a separate desktop recovery run. A WebGPU diagnostic measured zero missing objects across the three visibility checks and five small pixel differences after restoration. These checks exercise a scripted sandbox sequence. They do not cover manual play, a headset, other platforms or a quest run. The existing empty-method notification from Electrobun appeared on both builds.
+
+An earlier candidate before the seam and splash changes delivered 75.58 → 85.24 rewind FPS but 31.54 → 31.49 blast FPS in four other workspace pairs. Its median basin peak regressed from 28.90 to 34.50 ms. Baseline throughput varied substantially between sessions, so the two experiments cannot isolate the effect of those last two changes.
+
+### CPU fixtures
+
+Node 24, previous workspace → final code, median **milliseconds per fixture**. Seven measured repetitions of 180 frames gave 51.34 → 48.77 for reversing 2,000 chips and 38.97 → 10.15 for one splash crown. All nine debris snapshots matched. All 24 splash snapshots matched in height, position, colour, alpha and normals across time reversal and seed changes.
+
+The 11 water and physics snapshots also matched. Three strikes took 31.91 → 18.71 ms, bed updates 24.00 → 15.22, 30 wave steps 31.80 → 31.02 and repairs 18.07 → 12.14. Masonry went from 0.58 to 0.65 ms, physics preparation from 1.70 to 1.64 and the worker from 3.15 to 3.44. The terrain fixture produced 88,884 triangles and 16 bodies. Scorch work fell from 33.62 to 18.64 ms. Trenching rose from 11.05 to 12.67, fracture from 18.62 to 20.59 and colliders from 8.50 to 8.69. These fixtures do not measure displayed FPS.
+
+## Explosion frame pacing
+
+Large shocks visit occupied prop cells in tile order on non-looping maps. Looping maps still use the wrapped scan. Sparse protected cells index the nearby tiles that can change the slope. Denser sites use the previous local search. The live preview packs old heights, hit flags and displacement samples into the existing WebAssembly scratch. A synchronous call interpolates each tile, limits slopes across tile boundaries and packs the changed tiles in order. History owns a copy of the result. No wave, rewind or worker operation can borrow those arrays mid-call. Grids above 52 tiles on either axis, startup and devices without the module retain the previous implementation.
+
+Water reads one 4 × 4 block at a time for aligned probes. Changed boxes can start or end partway through a block. The wave solver applies the volume constraint after the full read. A wide radial impulse reuses its distances and exponential weights between fixed steps. Each step still reads the current water depth and foam. Recentring the patch changes the origin, and history restoration replaces the impulse objects. Both cause a fresh lookup. Lines, renewed sources and swirling forces use direct sampling.
+
+WebGPU caches pipeline variants by vertex layout, format and draw state. It warms the single-sampled lake variants of blast effects and displaced ground with the main view shaders. This costs additional pipelines at load. The resolution controller samples again sooner under sustained pressure, with the same scale levels, three slow samples to decrease and six fast samples to recover. The cloud interpolates the broad lighting gradient over its folded surface and still shades fine noise per pixel. Ring and shell fragments with zero contribution skip noise evaluation. Debris rendering uses the same orientation axes as collision and rewind.
+
+### Measuring overlapping impacts
+
+Use the [paired procedure](#reproducing-the-comparison) with `-FullHD -Deep -Water` and four pairs for each baseline in AB, BA, AB, BA order. Use `python apps/client/bench/culling.py AB.log BA.log AB2.log BA2.log --detail --cpu --in-flight --webgl GL.log --save results.json` for each set. The harness records the first six frames as frame number, inclusive combat, render, crater preview, chips, Rapier and flow milliseconds, total pipeline count and resolution level. The cast timer starts in the benchmark callback. Its CPU time and the preview can show up in a later animation interval. Nested timers overlap.
+
+The Windows tests used the same Electrobun/WebView2 159 host, Ryzen AI 9 HX 370, Radeon 890M, WebGPU, 1920 × 1080 output and adaptive resolution. Each isolated run used the same sandbox tower view, 240 warm-up and 240 stationary frames, 999,999 ATK and MAT, Free Magic and three seeded direct shoreline Explosion impacts at frames 0, 24 and 48. After 180 blast frames, rewind covered 8.91 seconds in 180 frames, followed by 30 frames after release. These are animation callback intervals, including scheduling delays. FPS pools elapsed time. The paired column gives the median of the four individual FPS changes. Percentiles are medians of per-run percentiles and worst is the longest single interval.
+
+[Pre-change workspace runs](benchmarks/explosion-pairs.json) compared `index-B2EH4wYk.js` with `index-B-4NepPK.js`.
+
+| Phase | Pooled FPS | Median paired change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 138.12 → 173.40 | +24.90% | 6.25 → 4.20 | 8.65 → 8.55 | 14.75 → 12.50 | 225.20 → 108.30 |
+| Blast | 30.74 → 34.30 | +10.37% | 29.10 → 25.00 | 66.70 → 60.45 | 104.25 → 85.40 | 154.30 → 120.90 |
+| Rewind | 78.04 → 88.03 | -0.98% | 12.50 → 12.45 | 20.95 → 21.05 | 35.50 → 35.25 | 54.20 → 50.10 |
+| Resume | 109.86 → 118.94 | -1.46% | 8.35 → 8.40 | 12.60 → 12.60 | 20.80 → 18.70 | 21.00 → 20.90 |
+
+Blast FPS improved in all four pairs by 5.5% to 21.0%. Only pair two had stationary FPS within 10%. In that pair blast FPS rose 10.1% and rewind rose 0.7%. One unusually fast rewind (+85.6%) inflates the pooled result. The median paired rewind and resume changes were slightly negative. The median first cast fell from 49.75 to 42.85 ms and the first preview from 40.50 to 23.55 ms. The later two casts fell from 13.65 and 11.75 to 9.10 and 7.90 ms. The median number of new pipelines at impact fell from 12 to 4. Pre-impact pipelines rose from 208 to 316. Median sandbox entry time rose from 2.15 to 2.79 seconds. This includes the effect of launch order and host variability. The slowest remaining blast interval occurred at frame 39. The longest terrain queue call still took 42.7 ms, and a lake strike took up to 31.4 ms.
+
+[Installed-build comparison](benchmarks/explosion-installed.json) used the earlier `index-CJQcZqIO.js` against the same candidate in a separate set of four pairs.
+
+| Phase | Pooled FPS | Median paired change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 154.03 → 151.69 | +0.23% | 4.30 → 4.30 | 8.80 → 8.55 | 12.65 → 14.70 | 112.50 → 158.40 |
+| Blast | 32.24 → 32.80 | +7.72% | 27.05 → 25.10 | 71.00 → 62.50 | 106.35 → 91.70 | 141.80 → 133.50 |
+| Rewind | 81.46 → 76.31 | -5.30% | 12.45 → 12.50 | 22.85 → 20.95 | 37.60 → 37.50 | 66.60 → 50.10 |
+| Resume | 115.12 → 109.03 | -5.41% | 8.35 → 8.40 | 12.80 → 12.60 | 18.80 → 20.80 | 20.90 → 20.80 |
+
+Blast FPS improved in three pairs. Rewind and recovery were slower on average against the installed client. All pairs restored the six floor samples, 10,686 stones and lake centre, with less than 0.001 m³ of measured resting-volume drift. Some runs entered rewind with unfinished terrain or slab work. All ended with empty queues and no leftover bodies, slabs or craters. A separate WebGL2 fallback run passed the same recovery checks. Both paths logged the existing empty-method Electrobun notification. This exercise did not cover a headset, quest playthrough or live input.
+
+The Node 24 CPU comparison used `node apps/client/bench/water-physics.mjs <saved-src>` with 11 measured repetitions after three warm-ups. All 11 state snapshots matched. Median totals in ms were 39.03 → 36.51 for three lake strikes, 29.29 → 26.02 for bed updates, 59.38 → 32.82 for 30 wave steps, 19.12 → 18.25 for repairs, 1.43 → 1.14 for physics preparation and 3.44 → 3.55 inside the worker. The separate `terrain-slabs.mjs` fixture produced 88,884 triangles and 16 bodies. Trench and scorch times rose from 11.40 to 12.02 and 29.73 to 36.01 ms respectively. Fracture and collider times fell from 17.88 to 17.55 and 9.09 to 8.56 ms. These CPU fixtures do not measure display speed.
+
+## Water processing, physics preparation and rewind
+
+The active wave patch reads aligned samples by tile, including the current bank weights and crater floor. Irregular samples, seams needing interpolation, slopes and off-map nodes still use the general probe. Dry cells can skip water queries on indexed maps. A custom bed sampler can still supply water without the map index. The CPU wave renderer uses the existing WebAssembly playback kernel at zero interpolation to generate the image, with the JS path retained. This synchronous use of terrain scratch must finish before another terrain or playback operation.
+
+Lake excavation retains up to three ordered strike lists with at most 32,768 sampled depths each. Reuse requires identity of every strike and the same shallow-water rule. Only strike depth is cached. Water level, bank changes and flood connectivity still follow the live land. The last strike's removal restores the hidden bed cells directly. The lake-bottom mesh uses pre-sized vertex and index arrays. During Time playback a reappearing pool uses the recorded wave patch. The stopped scenery update can combine changes to banks and holes into one mesh before drawing. Release flushes pending changes, reads dirty terrain and resumes simulation from the rewound state.
+
+Rapier's worker decides whether a group of small colliders can be replaced with a single hull, using the same volume limits and point order as local physics. The main thread still decides any case that could crumble immediately because all pieces were filtered away. Original shapes stay available for local recovery. Terrain patch offsets are shared across bodies. During masonry restoration, large missing groups mark the union of their crack neighbourhoods in one bounded grid per building. Very sparse buildings retain the per-stone checks.
+
+### Comparing the shoreline runs
+
+The [raw measurements](benchmarks/water-physics-pairs.json) compare `index-CJQcZqIO.js` with `index-B2EH4wYk.js`. Use the [paired procedure](#reproducing-the-comparison) with `-FullHD -Deep -Water` in alternating AB and BA order for eight pairs. Run `python apps/client/bench/culling.py AB.log BA.log AB2.log BA2.log AB3.log BA3.log AB4.log BA4.log --detail --cpu --in-flight --webgl GL.log --save docs/benchmarks/water-physics-pairs.json`. The flag allows terrain processing to still be in flight at the fixed start of rewind. It requires a trace of the six longest intervals, no pending impact previews and all queues empty after release. The default CPU check still requires the terrain queue to drain before rewinding.
+
+Windows Electrobun, WebView2 159, Ryzen AI 9 HX 370 with Radeon 890M, WebGPU at 1920 × 1080 output with adaptive resolution. Each temporary session faces the tower in sandbox map 9990. After warm-up and 240 stationary frames, the benchmark uses 999,999 ATK and MAT, Free Magic and three direct Explosion impacts at the shore on frames 0, 24 and 48. The blast and rewind phases each last 180 frames. Time reverses 8.91 seconds before release and 30 more frames. Stationary means a fixed view. The test bypasses casting inputs and uses isolated saves.
+
+Frame intervals come from animation callbacks. FPS pools frames over elapsed time. The median paired change gives each pair equal weight. Percentiles are medians of per-run percentiles. Worst means the largest single observed interval. The slow-frame records associate inclusive CPU timers with an interval. Those timers overlap, and they cannot isolate display scheduling or GPU execution.
+
+| Phase | Pooled FPS | Median paired change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 191.19 → 178.78 | +2.40% | 4.20 → 4.25 | 6.45 → 8.50 | 8.50 → 8.95 | 112.40 → 112.60 |
+| Blast | 39.89 → 35.76 | +1.07% | 20.85 → 25.10 | 53.95 → 62.65 | 77.05 → 102.20 | 120.80 → 133.40 |
+| Rewind | 93.71 → 84.28 | +0.99% | 10.35 → 12.45 | 18.80 → 22.90 | 35.45 → 35.50 | 66.70 → 54.30 |
+| Resume | 123.78 → 113.29 | -5.94% | 8.35 → 8.40 | 12.55 → 12.60 | 14.65 → 16.70 | 20.90 → 20.90 |
+
+The CPU table gives median total time per phase and the largest individual call across the eight runs. Water flow includes the visible bed updates. A repair can mark the bed dirty for that update. Slab preparation precedes the physics dispatch, which includes terrain sampling and messaging. Worker execution is measured separately in the isolated fixture.
+
+| CPU work | Total ms | Worst call ms |
+| --- | ---: | ---: |
+| Water flow | 350.55 → 384.75 | 25.70 → 19.30 |
+| Bed mesh | 63.75 → 46.75 | 16.60 → 12.20 |
+| Lake strike | 43.60 → 56.70 | 34.40 → 37.40 |
+| Wave grid read | 51.95 → 63.25 | 19.20 → 20.00 |
+| Basin edits | 67.90 → 68.95 | 37.30 → 31.70 |
+| Slab preparation | 48.20 → 23.15 | 6.90 → 5.40 |
+| Physics bridge | 142.85 → 155.85 | 8.90 → 7.40 |
+| Terrain queue | 449.15 → 550.60 | 46.40 → 50.60 |
+| Water flow during rewind | 20.80 → 28.55 | 14.90 → 16.40 |
+| Lake repair | 28.05 → 11.50 | 40.10 → 11.50 |
+| Stone restoration | 33.05 → 28.10 | 17.40 → 11.70 |
+| Rewind callback | 373.05 → 482.60 | 44.20 → 19.90 |
+
+Across the eight pairs, median changes in each run's largest CPU call were −21.2% for water flow, −30.6% for slab preparation, −6.1% for the physics bridge and −50.3% for the rewind callback. These are paired changes, so they can differ from the ratios of the separate medians above. Across 1,440 rewind frames per build, calls above 16.67 ms fell from 9 to 2. During blasts, water updates above that threshold fell from 12 to 6. Lake strike peak cost increased by 3.8% in the median pair. The candidate's slowest blast frame coincided with a 30.2 ms lake strike and 17.1 ms water flow update. Its slowest rewind interval included only 5.4 ms in the rewind callback.
+
+The pooled FPS regression is real in this sample. Stationary FPS changed by more than 10% in four pairs before the casts began. Two candidate runs lost over 35% of blast FPS and over 44% of rewind FPS. As a sensitivity check, pairs 1, 2, 6 and 8 start within 10% of their baseline stationary FPS. In these four, pooled blast FPS changed from 40.48 to 40.63 and rewind FPS from 92.50 to 94.89. Blast p99 still rose from 72.90 to 75.15 ms, while rewind p99 fell from 35.45 to 29.25 ms. The full data and this smaller comparison do not establish a general FPS improvement.
+
+Four runs per build still had a terrain job at rewind start. Unbuilt slab counts ranged from 0 to 11 before and 0 to 22 after. The physics bridge recorded 27 late polls before and 9 after. In all 16 WebGPU runs and one candidate WebGL 2 smoke test, the six floor samples, all 10,686 stones and the lake returned to their starting state. The measured volume error stayed below 0.001 m³. No invalid poses, pending jobs, slabs or bodies remained after release. Secondary fractures vary with real frame deltas. Headset, quest and other platforms remain untested.
+
+### Isolated water and physics fixture
+
+Run `node apps/client/bench/water-physics.mjs <before-src>` from the root with a saved copy of the original client source. Node 24 alternates order for three warm-ups and eleven measured repetitions. The first iteration verifies 11 snapshots including mesh attributes and indices, wave fields, restored stone flags, collider counts, volumes, masses and solver output. The fixture uses three overlapping 16 m strikes, 30 wave ticks, three repairs, three towers and a 64-slab batch. It times structured cloning and the solver separately in the same process. These are CPU milliseconds, independent of rendered FPS.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Apply lake strikes | 40.010 | 39.606 |
+| Build excavated beds | 55.403 | 25.515 |
+| Advance waves | 59.787 | 60.880 |
+| Repair lake strikes | 50.573 | 18.371 |
+| Restore masonry | 0.557 | 0.708 |
+| Prepare and clone physics batch | 3.025 | 1.466 |
+| Process batch in solver | 2.091 | 3.554 |
+
+The worker takes on the convex-volume decisions. This reduces synchronous preparation while increasing solver time. Wave stepping and the small masonry case also measured slightly slower. These figures describe one machine and workload.
+
+## Terrain queue and detached slab spikes
+
+The terrain queue checks its budget after a lake strike. A large scar yields between normal passes and uses a bounded local vertex table. Dry cell permissions and neighbouring edges can be reused within a sheet. Wet corners still sample depth individually. The tile drawer caches up to 128 base and overlay combinations and reads the current border separately. Grid-aligned wave samples use the same strike depths as the bed. Rewind rebuilds those depths. Off-grid seams still interpolate. A narrow trench rejects samples outside its maximum noisy, leaning and bowed width.
+
+For slabs of at least 96 stones the geometry worker also prepares collider shapes from the same stones and centre. The main thread checks the layout, consumes the result once and retains local generation for missed deadlines and unsupported workers. Dropping a pending slab clears its prepared shapes. Each physics tick prepares bodies once. The cutting plane rejects untouched cubes before allocating faces. Small cut faces reuse scratch space within one synchronous clip. The support, hit, time and rewind rules stay the same.
+
+### Measuring queue and slab updates
+
+[Raw desktop results](benchmarks/terrain-slab-pairs.json) compare the installed baseline `index-CjKeYX7V.js` and `index-CJQcZqIO.js`. Follow the [paired procedure](#reproducing-the-comparison) with `-FullHD -Deep -Water`, alternating AB, BA, AB, BA in isolated sessions. Summarize with `python apps/client/bench/culling.py AB.log BA.log AB2.log BA2.log --detail --cpu --webgl GL.log --save docs/benchmarks/terrain-slab-pairs.json`. GL is a separate candidate smoke test.
+
+Windows Electrobun, WebView2 159, Ryzen AI 9 HX 370, RDNA 3, WebGPU, 1920 × 1080 output with adaptive resolution. Each run uses the fixed tower view on sandbox map 9990, 999,999 ATK and MAT, Free Magic and three seeded, direct Explosion impacts on the shore at frames 0, 24 and 48. After 180 blast frames the harness rewinds 8.91 seconds over 180 frames, releases and observes 30 frames. Frame timings are animation callback intervals. FPS pools elapsed time across runs. Percentiles are medians of per-run percentiles and worst is the largest single interval. Compare within these pairs because machine load differs from earlier measurements.
+
+| Phase | Pooled FPS | Median paired FPS change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary, 240 frames | 232.61 → 229.36 | −2.37% | 4.20 → 4.20 | 4.40 → 4.45 | 8.30 → 8.45 | 24.9 → 29.0 |
+| Blasts | 47.81 → 51.11 | +9.47% | 16.70 → 16.70 | 41.70 → 41.60 | 66.70 → 66.75 | 95.9 → 83.4 |
+| Rewind | 133.04 → 136.20 | +2.73% | 8.20 → 6.30 | 12.65 → 12.60 | 29.15 → 25.00 | 37.4 → 49.9 |
+| Resume | 160.84 → 165.47 | −0.05% | 6.25 → 4.30 | 8.50 → 8.50 | 12.50 → 12.50 | 12.6 → 12.7 |
+
+The second table uses inclusive CPU timers. Totals are medians per phase. Each tail record contains calls, p95, p99, maximum, calls over 8 ms and calls over 16.67 ms. Different timers may overlap. Slab preparation runs before physics and is timed separately from the subsequent detached slab update.
+
+| Work | Total ms | p95 ms | p99 ms | Worst call ms | Calls over 16.67 ms across four runs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Blast terrain queue | 450.30 → 331.10 | 10.50 → 10.60 | 23.15 → 23.60 | 32.3 → 25.8 | 15 → 10 |
+| Detached slab updates | 86.00 → 68.35 | 2.15 → 1.75 | 5.25 → 4.40 | 9.0 → 6.1 | 0 → 0 |
+| Rewind terrain queue | 63.35 → 59.45 | 12.30 → 10.25 | 14.35 → 13.70 | 17.5 → 15.2 | 1 → 0 |
+
+Scorch work fell from 171.55 to 101.10 ms per blast sequence. Slab preparation fell from 72.80 to 50.75 ms, though its largest call rose from 7.4 to 14.2 ms. The largest main-thread physics bridge call rose from 6.8 to 14.8 ms. Water strikes and basin changes still took up to 24.3 and 22.5 ms. Three pairs gained blast FPS and one lost 3.28%. Rewind had one 49.9 ms interval in the fourth candidate run. The largest rewind callback fell from 21.2 to 20.3 ms. These aggregate timers cannot identify the cause of that frame.
+
+All eight paired runs and the WebGL 2 check ended the blast phase with empty terrain and contact queues. Unbuilt slabs at that point numbered 0, 10, 1, 0 before and 0, 6, 0, 10 after. Frame deltas affect secondary fractures. After release all three queues were empty, all 10,686 stones and six floor samples were restored, no detached bodies remained, and the lake returned to its initial level with volume error below 0.001. No headset or quest playthrough was measured.
+
+### Comparing geometry directly
+
+Run `node apps/client/bench/terrain-slabs.mjs <before-src>` with a copy of the original client source that can resolve the same dependencies. Node 24 alternates builds for three warm-ups and eleven measured runs. The first run checks the trench grid, all 88,884 triangles and vertex attributes, 16 resulting bodies, their cuts and collider data for exact equality. Median CPU milliseconds for seven 160 × 160 trench samples went from 15.084 to 6.272, one scorch sheet from 22.313 to 17.107 and fracturing five 480-stone slabs from 16.899 to 7.425. Local collider generation was essentially unchanged at 5.965 to 5.985 ms. This fixture excludes rendering, worker scheduling and the Rapier solver.
+
+## CPU work during destruction and rewind
+
+Terrain keeps an immutable grid for each history entry. A hit copies changed tile heights on the first write, retains protected tile metadata and refreshes the bare grass margin when a neighbour changes. The crater sampler reuses noise vertices and edge values. The worker and main thread each have their own WebAssembly slope scratch space. A generator must copy the result out before yielding to another blast or water playback. Large grids and unavailable WebAssembly use the JS solver.
+
+Large blasts walk occupied plots in row order. Complete removal skips the support search. Partial collapses reuse the building's breadth-first queues and mass arrays. Collision updates have a separate dirty set from display meshes. The last remaining timestamp for a missing stone or cut lets rewind skip empty time intervals until a new revision. Replaying a cut must invalidate the collider even if the stone count stays the same.
+
+Within a physics update each swept patch can be reused until it is lifted. Sleeping piles propagate support from fixed ground or a moving body along reverse contact edges. Unsupported cycles wake. Wall heights are shared within a synchronous debris step, with a separate precise probe for cut stones. Airborne fragments discard their forward floor and support cache during playback. Live waves can supply a bed directly over authored water. Flooded land still checks the current bank before accepting a wave.
+
+### Isolated CPU comparison
+
+Save an unmodified source tree alongside the client distributions. Run `node apps/client/bench/cpu-destruction.mjs <before-src>` from the repository root with Node 24. Both builds run in one process, alternating order with three warm-ups and eleven recorded runs per build. The fixture compares all terrain and preview tiles, direct and fallen counts, total restoration and the ordered patch keys. The figures below are median milliseconds for complete workloads. They exclude rendering and Rapier solver time.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Three 28 m previews | 18.492 | 13.741 |
+| Three committed overlapping craters on mixed sand | 61.807 | 45.464 |
+| Four blasts, 32,016 stones, 222 secondary falls | 76.421 | 13.564 |
+| 180 restoration queries across the four breaks | 54.085 | 9.230 |
+| 180 contact sweeps for 256 moving bodies, 22 patches | 6.783 | 2.378 |
+
+### Desktop CPU comparison
+
+Use the [paired procedure](#reproducing-the-comparison) with `-FullHD -Deep -Water` and the original and candidate client distributions. Run `python apps/client/bench/culling.py <AB.log> <BA.log> <AB2.log> <BA2.log> --detail --cpu --save docs/benchmarks/cpu-pairs.json`. The CPU check also requires the post-release world survey to match the starting one. The harness reads six floor heights, counts slabs and bodies, checks finite poses and checks the pending mesh count. Each timer records total, maximum and number of calls. Nested intervals overlap. The Rapier timer covers the main thread's update and worker bridge. It excludes solver execution on the worker.
+
+The [raw CPU pairs](benchmarks/cpu-pairs.json) compare `index-BM866rQU.js` to `index-CjKeYX7V.js` on Windows with Electrobun, WebView2 159, Ryzen AI 9 HX 370 and RDNA 3. The output canvas was 1920 × 1080 with the same adaptive rendering settings. Map 9990, a fixed tower view, Free Magic and 999,999 ATK and MAT were used for three direct Explosion impacts along the shore. The harness seeds randomness before impact. Real frame deltas drive the simulation, so secondary breaks and body counts vary. No player saves are used.
+
+| Phase | Pooled FPS | Median paired FPS change | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 142.22 → 165.08 | +13.1% | 8.15 → 6.25 | 8.65 → 8.60 | 12.60 → 12.55 | 120.7 → 121.1 |
+| Blasts | 27.55 → 31.48 | +7.2% | 29.25 → 29.20 | 75.05 → 75.00 | 112.65 → 110.45 | 150.0 → 129.2 |
+| Rewind | 70.20 → 83.43 | +10.7% | 12.60 → 12.50 | 27.00 → 20.90 | 45.85 → 45.85 | 58.3 → 50.2 |
+| Resume | 112.89 → 124.04 | +6.5% | 8.40 → 8.30 | 12.60 → 12.55 | 16.60 → 16.65 | 16.7 → 20.8 |
+
+FPS pools frame counts and elapsed requestAnimationFrame time. Percentiles are medians of the four per-run percentiles. Worst is the slowest recorded interval. Pair two was unusually fast even while stationary, so the pooled FPS gain overstates a typical pair. Blast FPS changed by +1.0%, +63.8%, +13.4% and −2.0%. Rewind changed by +0.3%, +81.1%, +12.0% and +9.5%. These measurements include rendering and scheduling delays. They cannot establish GPU execution time or headset performance.
+
+| Inclusive CPU timer | Median total ms before → after | Longest call ms before → after |
+| --- | ---: | ---: |
+| Ground queue during blasts | 536.95 → 550.30 | 59.5 → 57.8 |
+| Ground queue during rewind | 256.80 → 244.60 | 26.7 → 25.6 |
+| Structural blast | 37.60 → 32.40 | 12.0 → 8.1 |
+| Support search | 17.35 → 15.35 | 6.7 → 4.9 |
+| Wall colliders | 14.40 → 11.50 | 6.6 → 5.8 |
+| Rigid physics bridge | 169.65 → 160.70 | 13.6 → 10.0 |
+| Slabs | 103.90 → 111.90 | 12.5 → 15.3 |
+| Rubble pools | 1283.95 → 1060.25 | 16.9 → 12.9 |
+| Masonry restoration | 56.65 → 43.65 | 16.5 → 19.6 |
+
+The broader ground queue includes work beyond calculating heights. It took 2.5% longer during the 180 blast frames despite faster isolated deformation. Slabs also took longer. The worker reported four late updates across all four candidate runs and zero on the baseline. Every run emptied the field and restored 10,686 stones, zero craters, zero remaining bodies and slabs and all six starting floor heights after an 8.91 s rewind and 30 resume frames. Resting water volume stayed within 0.001 m³ and the original water level and bed returned. Both builds logged the known empty-method Electrobun message.
+
+A separate 1080p WebGL 2 run on the Radeon 890M restored 25 craters and 204 active bodies to the original empty state. Set `SOULS_RENDERER=webgl` for that run and pass its output via `--webgl <log>`. This checks the desktop fallback only. Headset pacing and full quest runs remain untested.
+
+## Reproducing the book damage comparison
+
+Run `node apps/client/bench/spell-damage.mjs` from the repository root. To reproduce the earlier numbers, export the v0.2.58 client source and package file under an isolated directory below the repository, copy the same script into its client bench directory and run that copy with `--legacy-control`. Only the old run needs this flag. It models lost follow-ups on Sea of Trees and lower release strength on Absolute Zero and Weightless when a boss resisted control. Combat tests also exercise their current cast handlers.
+
+The script sends specified contacts through `CheatMagic.hurt` and `CombatSystem.computeDamage` with neutral element and damage rates. It compares a fixed weapon at ATK/MAT of 45/10, 94/55 and 209/160. Each row lists its own contact pattern. The target has unlimited HP for measurement. There is no critical, guard, variance, aim simulation, collateral damage or real-time DPS measurement. Compare the MP per activation separately from upkeep, blocks, dodges and repeated casts. Serious Punch formerly spent the full pool with a minimum of 40 MP. It now uses the regular 60 MP quote. Its charge determines power independently of the amount paid, including with MP discounts and Free Magic. See the [comparison table](benchmarks/spell-damage.csv).
+
 ## Closed lakes after terrain destruction
 
 The former rule kept the original surface even as hollow lakebeds and connected craters grew. Each additional cubic meter of excavation below that plane effectively supplied another cubic meter of water. The error was shared by WebGPU and WebGL 2.
@@ -22,6 +430,79 @@ Run `node --test apps/client/tests/lake-volume.test.mjs` and add `-Water -Deep` 
 The [material adapter](../apps/client/src/core/gpu-material.js) implements the material types, lighting and shader insertion points used by this game. It is a game-specific subset, with approximations for specular lighting and shadow filtering. New shader hooks need tests in both backends. [The compiler](../apps/client/src/core/gpu-compiler.js) lowers the shared GLSL through Naga to WGSL and pairs samplers with textures. [Programs](../apps/client/src/core/gpu-programs.js) caches pipelines and packs transforms and live material uniforms into aligned records. One pass uploads those records together. Animated textures, cut geometry, render targets and mip generation live in [GPU resources](../apps/client/src/core/gpu-resources.js). Game state remains independent of the renderer.
 
 To rebuild the checked-in translator, install the wasm32-unknown-unknown Rust target and run `python apps/client/shaders/build.py` before `npm run build`. This also regenerates the bundled dependency notices from Cargo.lock. Run `node --test apps/client/tests/gpu-renderer.test.mjs` for actual shader translation and record layout tests. The WebGL route does not load the translator. Missing GPU support or initialization failure selects WebGL at startup. A runtime failure switches drawing to a WebGL canvas behind the existing input surface, keeping the scene and session alive. Recheck any new material that triggers this switch.
+
+### Scene detail and adaptive rendering
+
+The existing map atlas, material batches, instanced near trees and grass, mip generation and two tree levels remain in use. [Grove atlases](../apps/client/src/world/grove-atlas.js) add a third level on maps with readable tree silhouettes. The threshold is the larger of 58 metres or eight times the tallest source tree height, plus the patch radius. A 10% return margin avoids constant swapping. Each grove draws two triangles per tree in one indexed mesh with a shared mipmapped texture. Each tree keeps its own six indices for destruction, including shared loop copies. Ordinary props stay 3D. Keep billboard bounds wide enough for all camera headings. Missing or oversized atlases fall back to the 3D levels.
+
+The atlas shades covered leaves at map load. A [ground colour grid](../apps/client/src/world/bounce-light.js) samples one location per four-by-four tile region and interpolates bounce tint for moving chips up to three metres above their source floor. These are inexpensive approximations. Buildings and nearby trees retain live cached sun shadows so a collapse can change the lighting. The lake uses its existing planar reflection. A stationary camera can reuse it for 36 ms or 78 ms under load, then the mirror cadence applies with a 110 ms refresh bound while visible. A newly visible lake or a changed surface level bypasses the cache. Breaks and restores dirty lighting and remove the stationary delay.
+
+[DisplayBudget](../apps/client/src/core/display-budget.js) samples queue completion every six frames when needed, with at most one outstanding request. Three slow samples above 18 ms with queue delay above 12 ms reduce resolution one step. Six fast samples below 15 ms or with less than 8 ms queue delay recover one step. Ignore pauses over 120 ms. Queue completion includes scheduling delay and is only a pressure estimate. Main perspective views with at least 1.5 million pixels and dimensions of at least 960 × 600 can use 100%, 87.5% or 75% per axis. The WebGPU upscaler sharpens within the neighbouring colour range and transfers the nearest multisample depth to the full-size target. The first depth-independent overlay with draw order 900 or above and everything after it draw at full size in original order. WebXR and WebGL 2 keep their existing paths.
+
+Only reduced views with four or more eligible masonry draws prefill depth for up to six nearby meshes. Use position-only shaders and disable colour writes. Exclude transparent objects, terrain holes, sprite cutouts and unready pipelines. Avoid the extra pass at native resolution. The same position-only path simplifies shadow casting for masonry. Opaque materials skip unnecessary alpha tests and lamp and back-facing shadow calculations.
+
+The sandbox retains at most 12 MiB of pristine masonry vertex arrays plus their GPU resources. Reuse requires every original stone and sampled neighbour to be present, uncut and undamaged. New construction clears the cache. Terrain uses partial height texture uploads on consecutive versions and full uploads after skipped versions. Chip launches transfer only new ring entries. Rewind branches and pool resets invalidate the generation. Shore weights are static, with all heights sampled anew from the active land history.
+
+#### Measuring scene detail
+
+Use the same [sandbox procedure](#reproducing-the-comparison) with `--detail` added to the Python command. Both versions now require visibility passes. Use the same alternating order, fresh temporary saves, hardware, camera and 1264 × 761 game window. The [windowed comparison and diagnostics](benchmarks/display-budget-pairs.json) include two completed pairs. For the [1080p runs](benchmarks/display-budget-1080p.json) add `-FullHD` to each PowerShell command to force a 1920 × 1080 canvas and matching camera aspect. Use four logs in AB, BA, AB, BA order and omit the separate diagnostics for this second file. The baseline is the previous local WebGPU build `index-CYbJOvk2.js`. The updated client is `index-BM866rQU.js`. All comparisons are relative to their paired controls. The earlier renderer measurements ran at different system loads.
+
+In a preliminary four-pair comparison with adaptive scaling enabled even at 1264 × 761, both versions achieved 49.74 FPS during the blasts. Blast p95 increased from 39.60 to 41.70 ms. The additional resolve, depth transfer and sharpening cost was a reason to retain native resolution in small views. Keep this separate from the final timings. The optional diagnostic forces 100%, 87.5%, 75% and 100% at 1920 × 1080 after the timed phases. It also compares one restored view with and without the third tree level while indirect visibility is disabled.
+
+The 1080p measurements used Windows Electrobun, WebView2 159 and the RDNA 3 adapter. Each phase used the timing and workload described below, including the same 999,999 ATK and MAT and three shoreline impacts. The columns show before → after. FPS pools the elapsed time. Percentiles are medians of run percentiles and worst is the longest animation frame in any run. The candidate could change its internal resolution and the baseline always rendered at full size.
+
+| 1080p phase | Pooled FPS | p50 ms | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 134.98 → 176.04 | 8.30 → 6.15 | 12.40 → 8.50 | 12.60 → 10.50 | 112.30 → 33.40 |
+| Three explosions | 28.27 → 31.27 | 29.25 → 29.25 | 77.05 → 75.00 | 110.55 → 102.05 | 133.30 → 129.30 |
+| Deep rewind | 70.17 → 79.77 | 12.50 → 12.50 | 25.10 → 23.05 | 48.00 → 41.75 | 62.50 → 50.00 |
+| After release | 105.84 → 116.99 | 8.40 → 8.40 | 12.70 → 12.60 | 18.75 → 16.55 | 20.90 → 20.80 |
+
+| Run order | Stationary FPS | Explosion FPS | Rewind FPS | Reduced frames over the entire session |
+| --- | ---: | ---: | ---: | ---: |
+| AB | 146.88 → 155.57 | 28.00 → 29.84 | 72.56 → 74.83 | 342 |
+| BA | 137.73 → 234.06 | 27.94 → 45.83 | 68.21 → 132.43 | 186 |
+| AB | 121.45 → 156.01 | 27.85 → 27.19 | 70.77 → 68.32 | 330 |
+| BA | 136.42 → 178.20 | 29.31 → 27.95 | 69.29 → 68.53 | 312 |
+
+The second pair accounts for much of the pooled gain. Median paired FPS changes were +29.5% stationary, +2.1% blasting and +1.0% rewinding. Both stress phases lost FPS in the last two pairs. Median total time on the CPU inside the renderer over 180 frames changed from 1190.80 to 1189.75 ms during explosions and from 892.95 to 920.05 ms during rewind. Treat the stress gains as inconclusive. The worst blast still exceeded 129 ms.
+
+The first windowed pair held similar stationary frame times. During blasts it measured 49.23 → 49.57 FPS and 62.50 → 54.30 ms p99. Rewind measured 158.72 → 155.31 FPS. The second pair experienced a large shift in frame pacing, including a 162.5 ms stationary frame on the candidate and a baseline blast phase lasting over six seconds. Another attempted pair timed out without a report. The pooled windowed result is confounded. Keep the raw data for diagnosis.
+
+The separate 1080p functional check observed both lower resolutions, twelve depth draws over the two reduced frames, then a return to full size. With the original window restored, toggling only the third tree level in the same restored direct-draw view reduced total calls from 203 to 194 and visible tree and prop triangles from 58,731 to 55,339. One grove patch switched. A separate direct versus indirect comparison had identical pixels after destruction and one pixel differed by two channel levels after release. These are diagnostics on the updated client. They do not measure image fidelity relative to the old client.
+
+All completed stress runs verified a lower lake surface after the blasts and restoration of the original resting level and bed. Longer runs can exhaust the moving wave effect before the final blast sample. The script checks drawdown and resting volume separately from transient waves. Desktop WebGL 2 also restored all 10,686 stones with zero remaining craters. The existing empty-method host message appeared on both versions. No headset, Steam Deck or full story route was tested.
+
+### Visibility under destruction and rewind
+
+The [visibility planner](../apps/client/src/core/gpu-visibility.js) leaves near opaque occluders in the first pass and groups compatible trees, meadows and ground plots. The [GPU kernels](../apps/client/src/core/visibility-shader.js) take the farthest of all four depth samples in 4 × 4 and 32 × 32 tiles. They test the entire projected bound with a pixel margin and depth bias. Ambiguous or large bounds stay visible. The GPU packs surviving instances and their colors together and writes fresh indirect counts every frame. Chips share the depth data and displacement map. No old depth survives a demolition, rewind, camera change or resize. Game rendering needs no visibility readback.
+
+The split requires a main perspective view with eligible opaque draws and either active indirect chips, 1.2 million candidate vertex references, 20,000 candidates or 180,000 rigid vertex references. Small scenes, special passes and unsupported devices keep direct draws. Transparent effects retain their order. Closed crate and bin boards and solid chips use backface culling. Keep open cuts and leaves double-sided.
+
+At map build, buffers of at least 2,048 quads use 64-tile regions. Up to 512 quads share a region, over 6,144 split into 16-tile cells and the remainder use 32-tile cells. Original quad indices stay available for destruction and rewind. Fully empty tree patches stop drawing until restored. Repeated impacts on the same displaced grid reuse existing plots when floor and coverage match. An update publishes its last visual displacement once while collision and water retain their update order.
+
+#### Reproducing the comparison
+
+Keep the pre-change and candidate client distributions in separate directories. Use the Windows launcher and desktop build with isolated saves. Run `powershell.exe -NoProfile -File apps/client/bench/sandbox.ps1 -Game "<original directory>" -Client <before> -Second <after> -Deep -Water` four times, swapping the directories on runs two and four. Save each stdout log. Run the candidate alone with `-Deep -Water -Visibility` for GPU readback and same-state pixel comparisons. Separately force `SOULS_RENDERER=webgl` for a single `-Deep -Water` fallback run. Summarize with `python apps/client/bench/culling.py pair0.log pair1.log pair2.log pair3.log --diagnostic check.log --webgl gl.log --save docs/benchmarks/culling-pairs.json`.
+
+The [paired results](benchmarks/culling-pairs.json) cover Windows Electrobun/WebView2 at 1264 × 761. The sandbox faces the tower on map 9990 for 240 warm-up and 240 stationary frames. At 999,999 ATK and MAT with Free Magic, the harness invokes Explosion impacts by the lake on frames 0, 24 and 48 of 180, then rewinds 8.91 seconds over 180 updates and measures 30 frames after release. It seeds the impacts, though real frame timing affects secondary effects. FPS uses total frames over elapsed animation-frame time. Percentiles are medians of the per-run percentiles and worst is the maximum interval. These measure desktop frame pacing. They do not measure GPU execution time or headset presentation.
+
+#### Results on Windows
+
+Four pairs compared `index-DM0HScfK.js` with `index-CYbJOvk2.js` on WebView2 159. WebGPU reported RDNA 3 and the WebGL 2 fallback identified the Radeon 890M. Each cell shows before → after. Times are milliseconds.
+
+| Phase | FPS | p50 | p95 | p99 | Worst |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stationary | 239.90 → 238.62 | 4.20 → 4.20 | 4.30 → 4.30 | 4.40 → 4.40 | 4.40 → 8.40 |
+| Three explosions | 52.27 → 53.27 | 16.70 → 16.60 | 43.60 → 39.65 | 58.45 → 62.55 | 70.80 → 71.00 |
+| Deep rewind | 151.09 → 153.65 | 4.20 → 4.20 | 12.60 → 12.55 | 27.05 → 25.05 | 41.70 → 29.30 |
+| After release | 233.92 → 231.97 | 4.20 → 4.20 | 4.30 → 4.30 | 8.35 → 8.35 | 8.60 → 8.40 |
+
+Median CPU time inside the renderer over 180 frames fell from 744.85 to 665.75 ms for blasts and 421.40 to 401.10 ms for rewind. End-to-end gains were small. Blast p99 got worse and a ground update still took up to 32 ms. Median cumulative terrain update time changed from 515.00 to 499.35 ms, water flow from 209.75 to 216.35 ms, physics update from 103.05 to 104.30 ms and chip updates from 484.00 to 463.15 ms. Timers overlap and exclude asynchronous worker execution. Avoid extrapolating these measurements to other machines or headset play.
+
+All eight runs destroyed and restored 10,686 stones with zero remaining craters. Sampled resting water volume stayed within 0.001 of its starting value. This check excludes transient waves. The separate WebGL 2 run also restored the scene. An empty-method Electrobun rejection occurred on both builds.
+
+In a separate run, the visibility pass and direct drawing of the same simulation state matched pixel for pixel after the blasts (273 → 186 draw calls). After release, two pixels differed by at most eight channel levels (210 → 117 calls). All 363 patches hidden after destruction contained only zero matrices and none remained hidden after rewind. The stationary comparison used 192 calls on both paths. Synthetic occluder depth applied, cleared and restored at 128 and 131 pixels gave indirect counts of 1, 2 and 1 at both sizes. The third instance stayed outside the frustum.
 
 ### WebGPU measurements
 
@@ -308,6 +789,12 @@ Blood shares one instanced mesh per breakables system, capped at 192 drops. Nonl
 Each tapered drop uses 32 triangles. Reuse particle slots and write their velocity basis directly to the shared instance buffer. Skip settled stains between spreading and shrinking. Sample floor height less often at altitude. The spray has its own random sequence to avoid consuming combat rolls.
 
 `world/fracture.js` computes fracture adjacency directly from indexed positions. The outer surface keeps the source UVs. Enemy fragments carry `own.flesh` through subsequent cuts and use reduced rebound in Rapier and the fallback solver. Ordinary props and building sections use fragment size to adjust launch or spin. Keep the number of pieces and physics bodies within the existing limits.
+
+## Map NPCs and companions
+
+Map characters use the original sheet even when solid artwork is enabled. CharacterSprite.graphicKey excludes NPCs before the asynchronous geometry request. Some actors have the RPG Maker object prefix, so check the per-slot actor profiles before treating that prefix as scenery. Preserve the event's selected pose for incomplete direction sets. Keep door, tile, furniture, remains and co-op avatar handling separate.
+
+Companions draw the configured artwork on camera-facing planes. Only the selected sheet frame or face crop is visible. Changing scenery detail should leave active companions and their actions in place. The historical sculpting notes below cover the earlier implementation and the remaining preview and co-op paths.
 
 ## Painted bodies
 
@@ -602,8 +1089,7 @@ Charge once on activation, including the first second, and once per additional s
 Explosion checks MP up front and pays only at full charge. Resuming time is free. The stopped clock keeps paying
 even with the spell put away. Menus pause upkeep. Never charge per hit, target, secondary explosion or burn. The one exception is `levy` (legend-magic.js): a blow stopped or slipped.
 
-Rules for the story: they change no passage beyond what Breach and Breakables allow anyway. A boss takes BOSS (0.4) of the share and
-is never moved. nadir comes down only where one could walk, never on an event. Time that stops or winds back touches the world's
+Rules for the story: they change no passage beyond what Breach and Breakables allow anyway. A boss now takes the ordinary share and resists forced movement. nadir comes down only where one could walk, never on an event. Time that stops or winds back touches the world's
 breakage only, no switches, events or HP. Every spell ends by itself and leaves nothing (tested, tapped and held).
 
 havoc() is the one great blast: a crater at once, then stones, trees and walls outward. Great craters (isGreat) only come with
@@ -858,7 +1344,7 @@ measure while taking pictures.
 Checks for both sections: 1,801 JavaScript regressions, ESLint, Vite build, Ruff, 18 Python and 13 packaging cases, the launcher's native
 tests. In a desktop browser on the installed game (read-only), without script errors: all 21 spells on the sandbox's tower, the book
 and a quick slot, a crater walked out of, time wound back, everything mended; explosion, tornado and fire on story map 47, where no
-switch changed. The key B was pressed on map 47. A boss in the sandbox lost 40% of the common share and stayed where it was. Headsets,
+switch changed. The key B was pressed on map 47. In that older build a boss in the sandbox lost 40% of the common share and stayed where it was. Headsets,
 real boss fights, other computers, the launcher's browser flag on a second machine and a full story run were not tried.
 
 ## Solid artwork (unreleased)
@@ -4164,10 +4650,9 @@ commands and from 0.2635 to 0.0152ms for 1,000 static tile events. These CPU mea
 establish a frame-rate gain. Combined release gates and source comparison are
 recorded after final validation.
 
-Large ordinary map buffers (at least 2,048 complete quads) use 32-tile spatial
-batches; smaller ordinary buffers keep their original single draw. Billboard
-buffers below that threshold also stay together, with corrected shader-aware
-bounds; larger ones split into the same 32-tile batches. Keep full quads and
+The original 32-tile batches described in this measurement now use
+[density-dependent sizes](#visibility-under-destruction-and-rewind). Ordinary
+and billboard buffers below 2,048 complete quads stay together. Keep full quads and
 every attribute/index, shared materials/atlases and original collision/floor
 data. Ordinary bounds contain every actual vertex; billboard bounds contain
 all cylindrical rotations around native centers, including wide canopy edges

@@ -5,17 +5,17 @@ import * as THREE from 'three';
 // Keep a complete quad in its center's chunk, including pictures wider than the
 // chunk. Bounds therefore follow the artwork, rather than the chunk cell edges.
 // A minimum allows small buffers to keep one draw, with the same valid bounds.
-export function billboardGeometryChunks(attributes, indices, chunkSize, minimumQuads = 0) {
-  return quadGeometryChunks(attributes, indices, chunkSize, true, minimumQuads);
+export function billboardGeometryChunks(attributes, indices, chunkSize, minimumQuads = 0, adaptive = false) {
+  return quadGeometryChunks(attributes, indices, chunkSize, true, minimumQuads, adaptive);
 }
 
 // Ordinary map quads use their real vertices. A wide wall/floor remains intact
 // in its centroid's chunk, with bounds covering every vertex beyond that cell.
-export function ordinaryGeometryChunks(attributes, indices, chunkSize, minimumQuads = 0) {
-  return quadGeometryChunks(attributes, indices, chunkSize, false, minimumQuads);
+export function ordinaryGeometryChunks(attributes, indices, chunkSize, minimumQuads = 0, adaptive = false) {
+  return quadGeometryChunks(attributes, indices, chunkSize, false, minimumQuads, adaptive);
 }
 
-function quadGeometryChunks(attributes, indices, chunkSize, billboard, minimumQuads) {
+function quadGeometryChunks(attributes, indices, chunkSize, billboard, minimumQuads, adaptive) {
   if (!(chunkSize > 0) || !Number.isFinite(chunkSize)) throw new RangeError('Invalid map chunk size');
   if (!Number.isSafeInteger(minimumQuads) || minimumQuads < 0) throw new RangeError('Invalid minimum quad count');
   const position = attributes.position, center = attributes.center;
@@ -23,12 +23,41 @@ function quadGeometryChunks(attributes, indices, chunkSize, billboard, minimumQu
   if (position.itemSize !== 3 || (billboard && center?.itemSize !== 3) || count % 4 || indices.length !== count / 4 * 6 ||
     Object.values(attributes).some(attribute => attribute.array.length !== count * attribute.itemSize))
     throw new RangeError('Map geometry must contain complete indexed quads');
-  const chunks = new Map();
-  for (let first = 0; first < count; first += 4) {
+  // Count quads in 2x2 regions once at map build. Sparse regions share a
+  // draw, dense architecture splits more finely. Cell ownership never
+  // changes when the breakable index hides or restores individual quads.
+  const split = count / 4 >= minimumQuads;
+  const regions = adaptive && split ? new Map() : null;
+  const coords = regions && new Float64Array(count / 2);
+  if (regions) for (let first = 0; first < count; first += 4) {
+    const [x, z] = midpoint(first);
+    coords[first / 2] = x; coords[first / 2 + 1] = z;
+    const region = cell(x, z, 2);
+    regions.set(region, (regions.get(region) || 0) + 1);
+  }
+  function cell(x, z, scale) {
+    const width = chunkSize * scale;
+    return `${scale}:${Math.floor(x / width)},${Math.floor(z / width)}`;
+  }
+  function midpoint(first) {
     let x = 0, z = 0;
     if (billboard) { x = center.array[first * 3]; z = center.array[first * 3 + 2]; }
     else for (let i = first * 3; i < (first + 4) * 3; i += 3) { x += position.array[i] / 4; z += position.array[i + 2] / 4; }
-    const key = count / 4 < minimumQuads ? 'all' : `${Math.floor(x / chunkSize)},${Math.floor(z / chunkSize)}`;
+    return [x, z];
+  }
+  const chunks = new Map();
+  for (let first = 0; first < count; first += 4) {
+    let key = 'all';
+    if (split) {
+      if (regions) {
+        const x = coords[first / 2], z = coords[first / 2 + 1], region = cell(x, z, 2);
+        const density = regions.get(region);
+        key = density <= 512 ? region : cell(x, z, density > 6144 ? 0.5 : 1);
+      } else {
+        const [x, z] = midpoint(first);
+        key = cell(x, z, 1);
+      }
+    }
     let chunk = chunks.get(key);
     if (!chunk) {
       chunk = { attributes: Object.fromEntries(Object.keys(attributes).map(name => [name, []])), indices: [], count: 0, quads: [] };

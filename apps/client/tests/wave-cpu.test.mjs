@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Waves } from '../src/world/waves.js';
-import { prepareSurfaceCPU, waveStep } from '../src/world/surface-cpu.js';
+import { prepareSurfaceCPU, waveStep, playSurface } from '../src/world/surface-cpu.js';
 
 test('WASM and JS agree through pressure, a dry bank, walls, frost, crack and a moving lake grid', async () => {
   const bytes = readFileSync(new URL('../src/world/surface.wasm', import.meta.url));
@@ -30,4 +30,32 @@ test('WASM and JS agree through pressure, a dry bank, walls, frost, crack and a 
   }
   assert.notEqual(waveStep(b,1/60,0,0), null);
   assert.equal(waveStep(b,1/90,0,0), null);
+});
+
+test('sparse SIMD rows retain all four wet edges, dry walls and old ice during forward and reverse play',async()=>{
+  assert.ok(await prepareSurfaceCPU(readFileSync(new URL('../src/world/surface.wasm', import.meta.url))));
+  const a=new Waves(), b=new Waves();
+  a.useWasm=false;
+  for(const w of [a,b]) {
+    w.begin(0,0,()=>({bed:-0.10017911}));
+    w.block[190]=1;
+    w.ice[512]=.8;
+    for(const i of [0,127,128*127,128*128-1,128*40+32,128*70+87]) {
+      w.h[i]=2;
+      w.qx[i]=w.qz[i]=-5;
+      if(i>128) { w.qx[i-1]=5; w.qz[i-128]=5; }
+    }
+  }
+  const keys=['h','qx','qz','foam','ice'];
+  const start=Object.fromEntries(keys.map(k=>[k,a[k].slice()]));
+  for(let i=0;i<8;i++) {
+    a.update(1/60);
+    b.update(1/60);
+    for(const key of [...keys,'data']) assert.deepEqual(a[key],b[key],key);
+  }
+  const f=.3721;
+  assert.ok(playSurface(b,start,a,f,keys));
+  for(const k of keys) for(let i=0;i<a.h.length;i++) a[k][i]=start[k][i]+(a[k][i]-start[k][i])*f;
+  a.paint();
+  for(const key of [...keys,'data']) assert.deepEqual(a[key],b[key],key);
 });

@@ -1,3 +1,4 @@
+import { clipFaces } from './destruction-cpu.js';
 // Clean cuts through buildings of stones (world/stones.js): a blade parts the very stones it goes through along its own plane, so that
 // what is above it can slide off what is under it. A stone that was cut has `parts`: each a list of planes [nx, ny, nz, d] it lies
 // behind (n . p <= d, m, as it was built). No drawing here; world/masonry.js and world/slabs.js use the same planes.
@@ -8,15 +9,19 @@ const SLIVER = 0.0012, TOUCH = 0.002, BULK = STONE ** 3;                 // m3 o
 export const cornerOf = s => [s.i * STONE, s.floor + s.k * STONE, s.j * STONE];
 
 // a flat outline cut off along a plane: what is behind it. seam: gets the two points where it was cut
+// No vertex or face retains these distances after clipping.
+const distances = new Float64Array(32);
 export function clip(line, [nx, ny, nz, d], seam = null) {
+  const far = line.length <= distances.length ? distances : new Float64Array(line.length);
   let inside = 0;
   for (let i=0; i<line.length; i++) {
     const p = line[i];
-    if (p[0]*nx + p[1]*ny + p[2]*nz - d <= 0) inside++;
+    far[i] = p[0]*nx + p[1]*ny + p[2]*nz - d;
+    if (far[i] <= 0) inside++;
   }
   if (inside === line.length && inside >= 3) return line;
   if (!inside) return [];
-  const out = [], far = line.map(p => p[0] * nx + p[1] * ny + p[2] * nz - d);
+  const out = [];
   for (let i = 0; i < line.length; i++) {
     const j = (i + 1) % line.length, a = far[i], b = far[j];
     if (a <= 0) out.push(line[i]);
@@ -30,14 +35,31 @@ export function lid(seam, [nx, ny, nz]) {
   const c = [0, 1, 2].map(a => seam.reduce((n, p) => n + p[a], 0) / seam.length), u = Math.abs(ny) < 0.9 ? [nz, 0, -nx] : [0, -nz, ny], l = Math.hypot(...u);
   for (let a = 0; a < 3; a++) u[a] /= l;
   const v = [ny * u[2] - nz * u[1], nz * u[0] - nx * u[2], nx * u[1] - ny * u[0]], turn = p => { const x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2]; return Math.atan2(x * v[0] + y * v[1] + z * v[2], x * u[0] + y * u[1] + z * u[2]); };
-  const all = seam.map(p => [turn(p), p]).sort((a, b) => a[0] - b[0]).map(o => o[1]);
-  return all.filter((p, i) => { const q = all[(i + 1) % all.length]; return Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 1e-5; });
+  // A stone normally contributes 6–12 intersections. Keep the same
+  // stable angular order without allocating a pair for every endpoint.
+  // Other callers can pass the rim of an entire mesh.
+  const all = seam.length > 32
+    ? seam.map(p => [turn(p), p]).sort((a,b) => a[0] - b[0]).map(o => o[1]) : [];
+  const angles = [], out = [];
+  if (seam.length <= 32) for (const p of seam) {
+    const angle = turn(p);
+    let i = all.length;
+    while (i && angles[i - 1] > angle) {
+      angles[i] = angles[i - 1]; all[i] = all[i - 1]; i--;
+    }
+    angles[i] = angle; all[i] = p;
+  }
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i], q = all[(i + 1) % all.length];
+    if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > 1e-5) out.push(p);
+  }
+  return out;
 }
 // faces: [{ line, .. }]. What is left of them behind all the planes, with lids (made by lidOf(line, plane))
 export function carve(faces, planes, lidOf = line => ({ line })) {
   for (const plane of planes) {
-    const seam = [], left = [];
-    for (const f of faces) { const line = clip(f.line, plane, seam); if (line.length) left.push(line === f.line ? f : { ...f, line }); }
+    const seam = [], packed = clipFaces(faces,plane,seam), left = packed || [];
+    if (!packed) for (const f of faces) { const line = clip(f.line, plane, seam); if (line.length) left.push(line === f.line ? f : { ...f, line }); }
     const top = lid(seam, plane);
     if (top.length > 2 && left.length) left.push(lidOf(top, plane));
     faces = left;
@@ -71,15 +93,22 @@ export function shapeOf(s, planes) {
   }
   return had;
 }
+const corners = CUBE.map(face => face.map(([x,y,z]) => x + 2*y + 4*z));
 function boxCut(c, size, planes) {
-  const faces = carve(CUBE.map(f => ({ line: f.map(p => p.map((v, a) => c[a] + v * size[a])) })), planes);
+  const v = [];
+  for (let i = 0; i < 8; i++) v.push([c[0] + (i & 1 ? size[0] : 0),
+    c[1] + (i & 2 ? size[1] : 0), c[2] + (i & 4 ? size[2] : 0)]);
+  const faces = carve(corners.map(f => ({line: [v[f[0]], v[f[1]], v[f[2]], v[f[3]]]})), planes);
   let bulk = 0; const mid = [0, 0, 0], points = [];
   if (!faces.length) return { points, bulk, mid };
   const [ox, oy, oz] = faces[0].line[0];
   for (const { line } of faces) {
     points.push(...line);
+    const ax = line[0][0] - ox, ay = line[0][1] - oy, az = line[0][2] - oz;
     for (let i = 1; i + 1 < line.length; i++) {
-      const [ax, ay, az] = [line[0][0] - ox, line[0][1] - oy, line[0][2] - oz], [bx, by, bz] = [line[i][0] - ox, line[i][1] - oy, line[i][2] - oz], [cx, cy, cz] = [line[i + 1][0] - ox, line[i + 1][1] - oy, line[i + 1][2] - oz];
+      const b = line[i], c = line[i+1];
+      const bx = b[0] - ox, by = b[1] - oy, bz = b[2] - oz;
+      const cx = c[0] - ox, cy = c[1] - oy, cz = c[2] - oz;
       const v = Math.abs(ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
       bulk += v; mid[0] += v * (ax + bx + cx) / 4; mid[1] += v * (ay + by + cy) / 4; mid[2] += v * (az + bz + cz) / 4;
     }
@@ -190,7 +219,12 @@ function grid(stones) {
 // stones as few boxes: [{ box: half sizes, at } | { hull }], measured from `home`. Along a blade's plane that all of them lie behind, a box
 // may reach past it and is cut as one there: many small ones side by side would catch on each other's edges, and take long to feel for
 export function shapes(stones, home = { x: 0, y: 0, z: 0 }) {
-  const out = [], ends = new Map(), name = q => q.map(v => Math.round(v * 1e3)).join(), rest = new Map(), plain = [];
+  const out = [], ends = new Map(), names = new Map(), rest = new Map(), plain = [];
+  const name = q => {
+    let key = names.get(q);
+    if (!key) { key = q.map(v => Math.round(v * 1e3)).join(); names.set(q, key); }
+    return key;
+  };
   const put = (c, size, planes) => {
     if (!planes.length) { out.push({ box: size.map(v => v / 2), at: [c[0] + size[0] / 2 - home.x, c[1] + size[1] / 2 - home.y, c[2] + size[2] / 2 - home.z] }); return; }
     // (a hair within: two that touch all along a cut would seem to be in one another)

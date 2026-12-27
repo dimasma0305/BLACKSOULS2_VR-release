@@ -1,3 +1,4 @@
+import { kernel, destructionStats } from './destruction-cpu.js';
 import { NEXT_FRAME } from '../core/bit-by-bit.js';
 import { rememberLand } from './land.js';
 import { packLand, unpackLand } from './earth-buffers.js';
@@ -15,21 +16,26 @@ export class EarthJobs {
   request(data, transfer = []) {
     // Independent support and mesh jobs can overtake each other. Every
     // result still belongs to its originating queue and map.
-    if (!this.secondary && this.pending.size && (data.network || data.layout) &&
-        globalThis.navigator?.hardwareConcurrency >= 4 && typeof Worker !== 'undefined') {
+    if (this.failed || typeof Worker === 'undefined') return null;
+    const available = !!(!this.secondary && (data.network || data.layout) &&
+      globalThis.navigator?.hardwareConcurrency >= 4 && !this.other?.failed);
+    const count = this.pending.size, other = this.other?.pending.size || 0;
+    const route = kernel ? kernel.api.route(count,other,available) :
+      available && other < count && other < 32 ? 2 : count < 32 ? 1 : 0;
+    if (!route) return null;
+    if (route === 2) {
       this.other ||= Object.assign(new EarthJobs(), { secondary:true });
-      if (!this.other.failed && this.other.pending.size < this.pending.size) {
-        const job = this.other.request(data, transfer);
-        if (job) return job;
-      }
+      const job = this.other.request(data, transfer);
+      if (job) return job;
+      if (count >= 32) return null;
     }
-    if (this.failed || typeof Worker === 'undefined' || this.pending.size >= 32) return null;
     try {
       if (!this.worker) {
         this.layout = null;
         this.worker = new Worker(new URL('./earth-worker.js', import.meta.url), { type: 'module' });
         this.worker.onerror = this.worker.onmessageerror = () => this.close(true);
-        this.worker.onmessage = ({ data: { id, value } }) => {
+        this.worker.onmessage = ({ data: { id, value, simd } }) => {
+          if (simd) destructionStats.workerMeshes++;
           const job = this.pending.get(id);
           if (!job) return;
           this.pending.delete(id);
@@ -46,20 +52,27 @@ export class EarthJobs {
         else this.layout = data.layout;
       }
       this.pending.set(job.id, job);
-      this.worker.postMessage({ id: job.id, ...data }, transfer);
+      const owned = transfer.filter(t=>t instanceof ArrayBuffer);
+      if (owned.length < transfer.length) destructionStats.sharedJobs++;
+      this.worker.postMessage({ id: job.id, ...data }, owned);
       return job;
     } catch { this.close(true); return null; }
   }
   *result(job, frames = 5) {
     if (!job) return null;
-    for (let i = 0; i < frames && !job.done && (!job.until || performance.now() < job.until); i++) yield NEXT_FRAME;
+    for (let i = 0; ; i++) {
+      const now = job.until ? performance.now() : 0, limit = job.until || Infinity;
+      if (kernel ? !kernel.api.wait_frame(!!job.done,i,frames,now,limit) :
+        job.done || i >= frames || now >= limit) break;
+      yield NEXT_FRAME;
+    }
     (job.owner || this).pending.delete(job.id);
     if (job.value) this.completed++; else this.missed++;
     return job.value ?? null;
   }
   *dig(before, plan, list, deep) {
     if (typeof Worker === 'undefined' || this.failed) return null;
-    const input = packLand(before, plan);
+    const input = packLand(before, plan, null, true);
     const job = this.request({ plan, deep, input }, [input.heights.buffer, input.meta.buffer]);
     const result = yield* this.result(job);
     if (!result) return null;
@@ -70,7 +83,7 @@ export class EarthJobs {
     if (!this.worker || this.failed || land.tiles.size < 192 || land.tiles.size > 5000) return null;
     const basin = water?.basinPlan?.(list);
     if (!basin) return null;
-    const input = packLand(land);
+    const input = packLand(land, null, null, true);
     return this.request({ input, basin }, [input.heights.buffer, input.meta.buffer]);
   }
   *rebuild(list) {

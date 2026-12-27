@@ -12,7 +12,7 @@ import { isLyingTile } from './lying.js';
 import { corpseDepth, corpseSides } from './remains.js';
 import { characterPropProfile, characterPropFrame, characterTableGeometry } from './character-props.js';
 import { worldFx } from '../world/worldfx.js';
-import { fourSides } from '../world/face-list.js';
+import { drawnOnce, fourSides, frontOnly, hasFront } from '../world/face-list.js';
 import { askBody, bodyKind, bodyReady, isPatch, isSmooth, pieceBody, sheetBody, solidArt, turnTo, WAY } from './solid-bodies.js';
 // (an event is of the map itself: where a stage set spreads over the map, drawn on the map's side of the circle only -
 // worldfx.js; what else is drawn this way - another player's body - wherever it is)
@@ -102,6 +102,7 @@ function topMargin(name, canvas, info, charIndex) {
 // event's own row from every side, as 2D shows it
 const viewsCache = new Map();
 function rowsAreViews(name, canvas, info, charIndex) {
+  if (frontOnly(name)) return false;
   const key = `${name}#${charIndex}`;
   if (viewsCache.has(key)) return viewsCache.get(key);
   let views = true;
@@ -197,10 +198,20 @@ export class CharacterSprite {
   graphicKey() {
     const c = this.ch;
     let g = c.tileId > 0 ? `tile:${c.tileId}` : c.characterName ? `${c.characterName}#${c.characterIndex}` : '';
-    if (characterPropProfile(c)?.kind === 'table') g += `/${c.direction}/${c.pattern}`;
-    // (a body, or a flat picture: the setting solidArt; a light that is added to what is behind it has none)
-    if (g && solidArt() && c.blendType !== 1 && !(c.isEvent && G.combat?.fieldLook?.(c))) g += '/3d';
+    const prop = characterPropProfile(c);
+    if (prop?.kind === 'table') g += `/${c.direction}/${c.pattern}`;
+    // Only scenery and remote players get solid bodies. Decide before requesting a bake.
+    if (g && solidArt() && c.blendType !== 1 && (!c.isEvent ||
+      (!G.combat?.fieldLook?.(c) && this.isScenery(prop)))) g += '/3d';
     return g ? `${g}|${this.layMode()}` : '';
+  }
+  isScenery(prop) {
+    const { tileId, characterName: name, characterIndex: index } = this.ch;
+    if (tileId > 0 || prop || this.isCorpseGraphic()) return true;
+    // Some actors use the RPG Maker object prefix (!) to change foot placement.
+    // Their original sheet still takes precedence over a generated model.
+    if (fourSides(name, index) || isSmooth(name, { how: 'thing' }, index)) return false;
+    return /^[!$]*!/.test(name) || hasFront(name) || drawnOnce(name, index) || this.isDoorGraphic();
   }
   // How an event stands in 3D, so you can tell at a glance what blocks you:
   //  'stand' - blocks the way (same priority as the player): upright like a person
@@ -321,7 +332,7 @@ export class CharacterSprite {
     this.canvas3d = sheetCanvas || this.tileCanvas;
     this.facade = !lying && (info.object || this.isDoorGraphic()) && (this.mapInfo.isWall(c.x, c.y - 1) || !!this.mapInfo.isDoorway?.(c.x, c.y)) && this.isDoorLike() &&
       // (somebody at the wall who leads on to another place has a body all the same)
-      !(key.includes('/3d|') && fourSides(c.characterName, c.characterIndex));
+      !fourSides(c.characterName, c.characterIndex);
     this.body = geo || !key.includes('/3d|') ? null : this.bodyOf(info, lying);
     this.turn = null;
     if (this.body) {
@@ -680,7 +691,7 @@ export class CharacterSprite {
     if (info.tile || this.propGeometry) return;
     let row;
     const dirNow = fl?.dir ?? c.direction;
-    if (info.object || this.facade || this.mode === 'lie' || flatSpot || this.isCorpseGraphic() || this.rowsFixed || onPicture) row = (dirNow - 2) / 2;
+    if ((info.object && !fourSides(c.characterName, c.characterIndex)) || this.facade || this.mode === 'lie' || flatSpot || this.isCorpseGraphic() || this.rowsFixed || onPicture) row = (dirNow - 2) / 2;
     else {
       const fv = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] }[dirNow] || [0, 1];
       let vx = viewer.x - wx, vz = viewer.z - wz;

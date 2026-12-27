@@ -1,3 +1,4 @@
+import { physicsPage, sweptPatches, destructionStats } from './destruction-cpu.js';
 import { Vector3 } from 'three';
 import { Solids as Local, physicsReady } from './rigid-world.js';
 import { STRIDE } from './rigid-step.js';
@@ -33,7 +34,10 @@ export class WorkerSolids extends Local {
       worker.onmessage=({data})=>{
         if (data.ready) t.ready=true;
         else if (data.error) { t.failed=true; console.warn('Rapier worker',data.error); }
-        else t.reply=data;
+        else {
+          if (data.shared) data.state=t.page.state;
+          t.reply=data;
+        }
       };
     } catch { this.thread={failed:true}; }
   }
@@ -117,8 +121,11 @@ export class WorkerSolids extends Local {
     if (!count && !this.commands.length) return;
     const step=Math.min(.05,this.left);
     this.time+=step;
+    this.beginSweep();
     const need=count*STRIDE;
-    const a=t.state?.length>=need ? t.state : new Float64Array(Math.max(128*STRIDE,need*2));
+    if (count>=16 && (!t.page || t.page.capacity<count)) t.page=physicsPage(count,STRIDE);
+    const page=t.page?.capacity>=count ? t.page : null;
+    const a=page?.shared ? page.state : t.state?.length>=need && t.state.buffer instanceof ArrayBuffer ? t.state : new Float64Array(Math.max(128*STRIDE,need*2));
     let i=0;
     for (const b of this.all) {
       const o=b.o;
@@ -129,13 +136,22 @@ export class WorkerSolids extends Local {
       a[i+16]=POND.at?.(o.p.x,o.p.z)?.level ?? -Infinity; a[i+17]=+b.slick;
       b.rewound=false;
       b.p1=b.p;
-      this.feel(b);
+      if (page) page.radii[i/STRIDE]=b.reach; else this.feel(b);
       i+=STRIDE;
     }
+    if (page) {
+      if (!page.shared) page.state.set(a.subarray(0,need));
+      if (!sweptPatches(this,page,count,1/60,6)) for (const b of this.all) this.feel(b);
+      if (page.shared) destructionStats.sharedPhysics++;
+    }
+    this.sweeping=false;
     t.started=performance.now();
     try {
-      t.worker.postMessage({commands:this.commands,state:a,count,dt:step,walker:this.walkerArgs,
-        gravity:WEIGHT.k,busy:!!G.combat?.destruction?.busy},[a.buffer]);
+      const shared=!!page?.shared;
+      const state=shared && page.registered ? null : a;
+      t.worker.postMessage({commands:this.commands,state,shared,count,dt:step,walker:this.walkerArgs,
+        gravity:WEIGHT.k,busy:!!G.combat?.destruction?.busy},shared?[]:[a.buffer]);
+      if (shared) page.registered=true;
       this.commands=[]; this.left-=step; t.waiting=true; t.stats.sent++;
     } catch { t.failed=true; }
   }

@@ -61,6 +61,7 @@ class Batch {
   }
 }
 export class Glows {
+  static sample(parent, map) { return new Batch(parent, map).mesh; }
   constructor(parent) { this.parent = parent; this.batches = new Map(); }
   add(map, at, { size, color, opacity = 1, normal = false }) {
     if (!this.batches.has(map)) this.batches.set(map, new Batch(this.parent, map));

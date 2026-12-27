@@ -1,3 +1,4 @@
+import { kernel, emitMasonry } from './destruction-cpu.js';
 // How a building of loose stones (world/stones.js) looks: one even wall of masonry, planks or tiles while it is whole, and
 // torn stone where it is not. The stones share their corners, and inside a wall those are pushed about, so what is left of
 // one after a blow has no two pieces alike and no straight edge - and what came off fits it exactly. On the outside the
@@ -74,7 +75,16 @@ export function* stoneSheet(stones, now, was, at = { x: 0, y: 0, z: 0 }) {
     return id;
   };
   const colour = new THREE.Color(), rim = [0, 0, 0, 0, 0, 0, 0, 0];
+  // A stone contributes at most 26 lattice points including shared
+  // corners. Keep a bounded command list. Cut faces retain their cap UVs.
+  const batch = kernel && stones.length>=48 && stones.length<=3072 && !stones.some(s=>s.parts);
+  const shade = (v,torn) => torn ? 0.6 + 0.42*DARK[v] : GONE[v] ? 0.74 : 1;
   const tri = (set, a, b, c, ax, size, torn) => {
+    if (batch) {
+      (set.jobs ||= []).push(a*3,b*3,c*3,ax,size,colour.r,colour.g,colour.b,
+        shade(a,torn),shade(b,torn),shade(c,torn));
+      return;
+    }
     const A = a * 3, B = b * 3, C = c * 3, x1 = P[B] - P[A], y1 = P[B + 1] - P[A + 1], z1 = P[B + 2] - P[A + 2], x2 = P[C] - P[A], y2 = P[C + 1] - P[A + 1], z2 = P[C + 2] - P[A + 2];
     const nx = y1 * z2 - z1 * y2, ny = z1 * x2 - x1 * z2, nz = x1 * y2 - y1 * x2, l = Math.hypot(nx, ny, nz);
     if (l < 1e-5) return;
@@ -142,6 +152,7 @@ export function* stoneSheet(stones, now, was, at = { x: 0, y: 0, z: 0 }) {
     }
   }
   if (done >= 48) yield;
+  if (batch) emitMasonry(sets,P,at);
   const g = new THREE.BufferGeometry(), lists = [...sets], total = lists.reduce((n, [, l]) => n + l.pos.length, 0);
   const pos = new Float32Array(total), nor = new Float32Array(total), col = new Float32Array(total), uv = new Float32Array(total / 3 * 2), looks = new Uint8Array(total / 3);
   let n = 0;
@@ -258,6 +269,7 @@ export function masonry() {
   if (made) return made;
   const sheets = { value: masonryAtlas() };
   const m = made = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.userData.solidMasonry = true;
   m.defines = { USE_UV: '' };
   // (stained by where a stone was built, so that a mark goes with a piece that falls)
   m.onBeforeCompile = shader => {

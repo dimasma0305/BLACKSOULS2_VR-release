@@ -1,3 +1,4 @@
+import { bakeBounce, clearBounce } from './bounce-light.js';
 // The richer scenery (설정 → 풍부한 풍경, on unless turned off): over the original's own maps, standing grass and flowers
 // (meadow.js), a sky that moves (livingsky.js), a sun or moon that lights the land and throws shadows, water and ground that
 // answer that light (surface.js), motes in the air, and land that goes on past the map's edge instead of stopping there.
@@ -161,6 +162,7 @@ export class Scenery {
     const pixels = groundPixels(grid, mesh.drawer, mesh.border);
     this.shut = profile.outdoor && !map?.parallax_name && shutIn(grid, pixels);
     if (this.shut) profile.outdoor = false;
+    bakeBounce(grid, pixels);
     const lying = new Set(mesh.lyingCells || []);
     const tagged = (x, y) => grid.terrainTag(x, y) === 2;
     const tufts = sow({ w: grid.w, h: grid.h, pixels, tagged, floorAt: mesh.floorAt,
@@ -315,7 +317,14 @@ export class Scenery {
   }
   // (just before the picture is drawn - main.js)
   reflect(scene, camera, head) { if (this.on) this.water?.reflect(scene, camera, head); }
+  invalidateLighting() {
+    this.shaded = null;
+    // Let multiple changes in a collapse share the next scheduled mirror.
+    // A level change or a newly visible lake bypasses the schedule entirely.
+    if (this.water) this.water.reflectedView = null;
+  }
   strip() {
+    clearBounce();
     this.water?.dispose(); this.water = null; POND.at = POND.splash = null; this.spray?.dispose(); this.spray = null;
     this.meadow?.dispose(); this.meadow = null;
     if (this.land) {

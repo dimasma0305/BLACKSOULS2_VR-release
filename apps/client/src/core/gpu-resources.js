@@ -129,7 +129,14 @@ export class Resources {
       this.images.set(t,entry);
     }
     const dst={texture:entry.texture};
-    if(data) d.queue.writeTexture(dst,data,{bytesPerRow:data.byteLength/(h*size[2]),rowsPerImage:h},size);
+    const rect=t.userData?.dirtyRect;
+    // A mirror or an offscreen map can miss an edit. Only a consecutive
+    // version may reuse the unchanged part of the terrain texture.
+    if(rect && entry.version+1===t.version && rect.version===t.version && data instanceof Uint16Array &&
+      format==='rgba16float' && rect.width*rect.height<w*h*0.8) {
+      const {x,y,width,height}=rect;
+      d.queue.writeTexture({...dst,origin:[x,y]},data,{offset:(y*w+x)*8,bytesPerRow:w*8},[width,height]);
+    } else if(data) d.queue.writeTexture(dst,data,{bytesPerRow:data.byteLength/(h*size[2]),rowsPerImage:h},size);
     else d.queue.copyExternalImageToTexture({source:img,flipY:t.flipY},{...dst,premultipliedAlpha:t.premultiplyAlpha},[w,h]);
     if(levels>1) this.mipmaps(entry.texture,format);
     entry.version=t.version;
@@ -141,7 +148,7 @@ export class Resources {
     if(old?.target) old.destroy();
     else t.addEventListener('dispose',()=>{this.images.get(t)?.destroy(); this.images.delete(t);});
     const create=(format,usage)=>this.d.createTexture({size:[w,h],format,sampleCount:count,usage:GPUTextureUsage.RENDER_ATTACHMENT|usage});
-    const texture=create(format,count===1?GPUTextureUsage.TEXTURE_BINDING:0),depth=create('depth24plus',0);
+    const texture=create(format,count===1?GPUTextureUsage.TEXTURE_BINDING:0),depth=create('depth24plus',count===4?GPUTextureUsage.TEXTURE_BINDING:0);
     const entry={target:true,texture,view:texture.createView(),depth:depth.createView(),sampler:this.sampler(t),
       destroy(){texture.destroy(); depth.destroy();}};
     this.images.set(t,entry);

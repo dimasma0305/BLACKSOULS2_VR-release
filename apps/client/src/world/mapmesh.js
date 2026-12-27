@@ -213,9 +213,9 @@ class GeoBuf {
       position: { array: this.pos, itemSize: 3 }, uv: { array: this.uv, itemSize: 2 },
       color: { array: this.col, itemSize: 3 }, normal: { array: this.nrm, itemSize: 3 },
     };
-    if (!this.center) return ordinaryGeometryChunks(attributes, this.idx, 32 * T);
+    if (!this.center) return ordinaryGeometryChunks(attributes, this.idx, 32 * T, 2048, true);
     attributes.center = { array: this.center, itemSize: 3 };
-    return billboardGeometryChunks(attributes, this.idx, 32 * T, 2048);
+    return billboardGeometryChunks(attributes, this.idx, 32 * T, 2048, true);
   }
 }
 
@@ -3687,6 +3687,7 @@ export async function buildMapMesh(grid, opts = {}) {
     for (const prop of [...props, ...waters]) for (const [b, from, to] of prop.quads || []) if (b === buf) for (const geometry of built) prop.parts.push(...quadRuns(geometry, from, to));
     for (const geometry of built) {
       const mesh = new THREE.Mesh(geometry, mat);
+      mesh.userData.occlusion = !buf.center;
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
     }

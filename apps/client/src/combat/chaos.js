@@ -365,6 +365,7 @@ export class Chaos {
   }
   flush() {
     if (!this.dirty.size) return;
+    G.scenery?.invalidateLighting?.();
     const groups = new Map();
     for (const list of [this.cells, this.dents]) for (const t of list.values()) if (t.wall || t.crushed) {
       const k = plot(t.x, t.y);
@@ -381,7 +382,7 @@ export class Chaos {
       this.dropPlot(k);
       if (!groups.has(k)) continue;
       const mesh = new THREE.Mesh(ruinGeometry(groups.get(k), height), this.material);
-      mesh.name = 'ruins'; mesh.receiveShadow = mesh.castShadow = true;
+      mesh.name = 'ruins'; mesh.userData.occlusion = true; mesh.receiveShadow = mesh.castShadow = true;
       // The map copies share wall buffers. Share the repair geometry too,
       // parented to each copy so it moves with the view across a seam.
       if (this.loop) {
@@ -663,7 +664,7 @@ export class Chaos {
       p.y += e.hover || 0;
       if (Math.abs(p.y - at.y) > 2.5 || Math.hypot(p.x - at.x, p.z - at.z) > r + e.hr * T) continue;
       this.crushed.set(e, this.breach.time + 0.45);
-      this.combat.applyUsableToEnemy(e, enemyBlow(cheatOf('wind'), 0.08, e), at, { seen: true, canCounter: false, canReflect: false, knock: 0 });
+      this.combat.applyUsableToEnemy(e, enemyBlow(cheatOf('wind'), 0.24), at, { seen: true, canCounter: false, canReflect: false, knock: 0 });
     }
   }
   undo(since, within = null) {

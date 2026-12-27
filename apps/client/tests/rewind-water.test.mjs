@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Waves } from '../src/world/waves.js';
 import { Water } from '../src/world/water.js';
 import { WaterHistory } from '../src/world/water-history.js';
-import { Splashes } from '../src/world/splash.js';
+import { Splashes, crownGeometry, shapeCrown } from '../src/world/splash.js';
 
 function lake(n = 32) {
   const probe = () => ({ bed: -2, level: 0 });
@@ -78,4 +78,39 @@ test('expired water drops and splash crowns travel back, then stay gone after re
   s.update(0.2);
   assert.equal(s.drops.count, 0);
   assert.equal(s.crowns[0].mesh.visible, false);
+});
+
+test('a reused splash mesh restores its seeded profile in reverse and on a new branch',t=>{
+  const g=crownGeometry();
+  t.after(()=>g.dispose());
+  const draw=(time,seed)=>{
+    shapeCrown(g,time,1.3,2,seed);
+    return ['position','color','normal'].map(k=>g.attributes[k].array.slice());
+  };
+  const first=draw(.4,12);
+  draw(.7,12);
+  assert.deepEqual(draw(.4,12),first);
+  assert.notDeepEqual(draw(.4,15)[0],first[0]);
+  assert.deepEqual(draw(.4,12),first);
+});
+
+test('holding a historic shoreline avoids a duplicate texture upload but still restores ice',()=>{
+  const water=lake(), w=water.waves, history=new WaterHistory();
+  let count=0;
+  water.uniforms.live={value:{version:0}};
+  water.shown=()=>{count++;water.uniforms.live.value.version++;};
+  history.capture(water,1,false);
+  w.begin(50,50,()=>({bed:-6,level:0}));
+  history.capture(water,2,true);
+  history.play(water,1.8,.2);
+  w.freeze(0,0,3);
+  assert.ok(w.ice.some(v=>v>0));
+  history.play(water,1.4,.6);
+  assert.equal(count,1);
+  assert.ok(w.ice.every(v=>v===0));
+  water.uniforms.live.value.version++;
+  history.play(water,1.2,.8);
+  assert.equal(count,2);
+  history.resume(water,1.2);
+  assert.equal(history.heldRow,null);
 });

@@ -1,13 +1,14 @@
+import { occlusion } from '../core/visibility-shader.js';
 // Render tiny, non-interactive fragments. Only visible chips allocate an
 // instance in the indirect draw. No counters or poses come back to JS.
-export const directChips = /* wgsl */ `
+export const directChips = occlusion + /* wgsl */ `
 struct View {
   clip:mat4x4f,
   eye:vec4f, // clock, count, dug enabled, lake enabled
   grid:vec4f,
   extent:vec4f,
   lake:vec4f,
-  haze:vec4f, mist:vec4f,
+  haze:vec4f, mist:vec4f, tone:vec4f,
 }
 struct Launch { start:vec4f, flight:vec4f, shape:vec4f, surface:vec4f, pigment:vec4f }
 struct Chip { centre:vec4f, spin:vec4f, color:vec4f }
@@ -18,6 +19,8 @@ struct Args { vertices:u32, instances:atomic<u32>, first:u32, base:u32 }
 @group(0) @binding(3) var<storage,read_write> args:Args;
 @group(0) @binding(4) var ground:texture_2d<f32>;
 @group(0) @binding(5) var repeatLinear:sampler;
+@group(0) @binding(9) var bounceMap:texture_2d<f32>;
+@group(0) @binding(10) var bounceSampler:sampler;
 @group(0) @binding(6) var<storage,read> lake:array<vec4f>;
 
 @compute @workgroup_size(64)
@@ -61,9 +64,13 @@ fn cull(@builtin(global_invocation_id) id:vec3u) {
   let size=shape.x*clamp((life-age)*max(1.6,3.0/life),0.0,1.0);
   let pad=size*max(shape.y,1.0/shape.y)*view.lake.z;
   if (any(abs(clip.xyz)>vec3f(clip.w+pad))) { return; }
+  let span=length(vec3f(view.clip[0].w-view.clip[0].z,view.clip[1].w-view.clip[1].z,view.clip[2].w-view.clip[2].z));
+  if(hidden(clip,vec4f(pad),span*pad)){return;}
   let turn=shape.z*(air+slide*0.4);
   let slot=atomicAdd(&args.instances,1u);
-  visible[slot]=Chip(vec4f(p,size),vec4f(cos(turn),sin(turn),shape.y,0),a.pigment);
+  let tint=textureSampleLevel(bounceMap,bounceSampler,p.xz/view.haze.zw,0.).rgb;
+  let light=mix(tint,vec3f(1.),smoothstep(0.,3.,p.y-a.surface.x));
+  visible[slot]=Chip(vec4f(p,size),vec4f(cos(turn),sin(turn),shape.y,0),vec4f(a.pigment.rgb*light,1.));
 }
 
 @group(0) @binding(7) var<storage,read> stream:array<Chip>;
@@ -89,5 +96,8 @@ const tones=array<f32,4>(.48,1.13,.83,.69);
 @fragment fn fragment(in:Vertex) -> @location(0) vec4f {
   let fog=smoothstep(view.haze.x,view.haze.y,1./in.pos.w);
   let rgb=mix(max(in.tint,vec3f(0)),view.mist.xyz,fog);
-  return vec4f(select(12.92*rgb,1.055*pow(rgb,vec3f(1./2.4))-.055,rgb>vec3f(.0031308)),1.);
+  let displayed=select(12.92*rgb,1.055*pow(rgb,vec3f(1./2.4))-.055,rgb>vec3f(.0031308));
+  // Match WorldTone after fog and display conversion, including Time.
+  let gray=dot(displayed,vec3f(.299,.587,.114));
+  return vec4f(clamp(mix(displayed,vec3f(gray),view.tone.w)+view.tone.xyz,vec3f(0),vec3f(1)),1.);
 }`;

@@ -1,3 +1,4 @@
+import { Slab, Slabs } from '../src/world/slabs.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3, Quaternion } from 'three';
@@ -104,7 +105,36 @@ test('WASM replay matches solver arrays and painted water at wet, dry and blocke
     w.bed[i]=ref.bed[i]=i%41/41-1;
     w.block[i]=ref.block[i]=+(i%5===0);
   }
+  ref.useWasm=false;
   ref.paint();
   assert.ok(playSurface(w,a,b,f,keys));
   for (const k of [...keys,'data']) assert.deepEqual(w[k],ref[k],k);
+  w.data.fill(NaN);
+  w.paint();
+  for (const k of [...keys,'data']) assert.deepEqual(w[k],ref[k],k);
+});
+
+test('slab volume tests run on the physics worker and survive fallback after a rewind',t=>{
+  const {s,worker}=fixture(t);
+  const slabs=new Slabs({solids:s});
+  const slab=new Slab(Array.from({length:4},(_,i)=>({i,j:0,k:0,floor:3,mat:0})));
+  slab.colliders=Array.from({length:4},(_,i)=>({at:[i*.5-.75,0,0],box:[.25,.25,.25]}));
+  slabs.join(slab);
+  s.bulk=()=>assert.fail('convex volume ran on the main thread');
+  slabs.ready();
+  assert.equal(slab.body.how.slabBulk,slab.bulk);
+  assert.equal(s.world,undefined);
+  s.update(1/60);
+  worker.finish();
+  const initial=worker.step.bodies.get(slab.body.id);
+  assert.equal(initial.list.length,1);
+  assert.ok(Math.abs(initial.bulk-slab.bulk)<.001);
+  s.branch();
+  slab.p.y=9;
+  delete s.bulk;
+  worker.onerror();
+  s.update(1/60);
+  assert.ok(slab.p.y>8.9);
+  assert.equal(slab.body.list.length,1);
+  assert.equal(slab.body.bulk,initial.bulk);
 });

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { compiler, lower } from '../src/core/gpu-compiler.js';
 import { materialSource } from '../src/core/gpu-material.js';
-import { inputs, writeFields } from '../src/core/gpu-programs.js';
+import { Programs, inputs, writeFields } from '../src/core/gpu-programs.js';
 import { GroundMagicView } from '../src/world/ground-magic-view.js';
 import { ScreenNoise } from '../src/ui/screen-noise.js';
 import { earthMaterial } from '../src/world/craters.js';
@@ -76,4 +76,22 @@ test('per-pass uniform reuse still changes the transforms and respects padded ar
   values.passId++; values.live=2;
   writeFields(data,ints,second,p,values);
   assert.equal(ints[second+24],2);
+});
+
+test('vertex bindings survive adjacent meshes but reset across compacted streams and passes',()=>{
+  const calls=[], g=new T.BoxGeometry(), o=new T.Mesh(g);
+  const pass=()=>({setVertexBuffer:(...v)=>calls.push(v)});
+  const p={names:['position','color'],passId:1,group:{}};
+  const renderer={passId:1,resources:{buffer:a=>({buffer:a})},visibility:{buffers:[,,,42]},lastTextures:p.group};
+  const programs=Object.assign(Object.create(Programs.prototype),{renderer,vertexBuffers:[]});
+  const first=pass();
+  programs.bind(first,p,o);
+  programs.bind(first,p,o);
+  assert.equal(calls.length,2);
+  programs.bind(first,p,o,null,{stride:9,base:5,n:2});
+  assert.deepEqual(calls.at(-1),[1,42,44]);
+  programs.bind(first,p,o);
+  assert.equal(calls.length,4);
+  programs.bind(pass(),p,o);
+  assert.equal(calls.length,6);
 });

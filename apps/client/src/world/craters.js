@@ -32,17 +32,28 @@ export const reachOf = c => (c.points ? c.r : spanOf(c) * PIT.rim) + 0.05;
 export const along = (c, u) => { const a = Math.cos(c.way), b = Math.sin(c.way), l = u * c.half, s = (c.bow || 0) * (1 - u * u); return [c.x + a * l - b * s, c.z + b * l + a * s]; };
 
 // of many cells those near enough to a place to matter, found once for each tile
-const NEAR = new WeakMap();
+const NEAR = new WeakMap(), EMPTY = [];
 function beside(keep, reach, x, z) {
   const cx = Math.floor(x / T), cy = Math.floor(z / T), k = cx * 4096 + cy, n = Math.ceil(reach / T);
   let m = NEAR.get(keep);
   if (!m || m.n !== n) {
     // A single shock can border thousands of protected tiles. Look up only the local square.
     m = { n, cells: new Map(), nearby: new Map() };
-    for (const c of keep) m.cells.set(c[0] * 4096 + c[1], c);
+    // Sparse obstacles in a large blast leave most tiles clear. Index
+    // only the neighbourhoods they affect instead of probing every tile.
+    if (keep.length <= 96 && n <= 2) {
+      m.sparse = true;
+      for (const c of keep) for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+        const id = (c[0] + i) * 4096 + c[1] + j;
+        let list = m.nearby.get(id);
+        if (!list) m.nearby.set(id, list = []);
+        list.push(c);
+      }
+    } else for (const c of keep) m.cells.set(c[0] * 4096 + c[1], c);
     NEAR.set(keep, m);
   }
   let l = m.nearby.get(k);
+  if (m.sparse) return l || EMPTY;
   if (!l) {
     l = [];
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
@@ -90,36 +101,66 @@ function sandWeight({ x0, y0, w, mask }, x, z) {
 
 // how far below (or, on its rim, above) the floor a place is, for one crater
 export function dipOf(c, x, z) {
-  let v = bowl(c, x, z);
+  if (c.half && !c.points) {
+    // Reject the empty corners of the square sampled for a thin trench.
+    // Include maximum edge noise, lean, and the entire bow of the cut.
+    const dx = x - c.x, dz = z - c.z;
+    const transverse = dz * Math.cos(c.way) - dx * Math.sin(c.way);
+    const width = c.r * 1.26 * (PIT.rim + (PIT.rim - 1) * 0.7 * Math.abs(c.lean || 0));
+    if (Math.abs(transverse) > width + Math.abs(c.bow || 0) + 1e-6) return 0;
+  }
+  const d = edgeOf(c, x, z);
+  if (d >= PIT.rim) return 0;
+  let v = bowl(c, x, z, d);
   if (c.sand) {
-    const d = edgeOf(c, x, z);
-    if (d < PIT.rim) {
-      const k = sandWeight(c.sand, x, z);
-      if (k) {
-        // Loose banks slump inward instead of leaving rock shelves.
-        // Stay inside the paid footprint and the existing depth caps.
-        const depth = Math.min(isGreat(c) ? GREAT.deepest : PIT.deepest, c.depth * 1.4);
-        const loose = c.half ? Math.max(-depth, v * 1.4) :
-          d < 1 ? -depth * (1 - d ** 3) : Math.max(0, v) * 0.25;
-        v += (Math.min(v, loose) - v) * k;
-      }
+    const k = sandWeight(c.sand, x, z);
+    if (k) {
+      // Loose banks slump inward instead of leaving rock shelves.
+      // Stay inside the paid footprint and the existing depth caps.
+      const depth = Math.min(isGreat(c) ? GREAT.deepest : PIT.deepest, c.depth * 1.4);
+      const loose = c.half ? Math.max(-depth, v * 1.4) :
+        d < 1 ? -depth * (1 - d ** 3) : Math.max(0, v) * 0.25;
+      v += (Math.min(v, loose) - v) * k;
     }
   }
   return v && c.keep?.length ? v * clearOf(c, x, z) : v;
 }
 // a smooth hill and dale of chance, 0-1
+// Adjacent samples and overlapping hits reuse the same noise vertices.
+// Compare the actual input to sin, so collisions only cost a cache miss.
+const angles = new Float64Array(8192).fill(NaN), noise = new Float64Array(8192);
+function vertex(i, j, of) {
+  const slot = (i + j * 97 + of * 2053) & 8191;
+  const angle = i * 127.1 + j * 311.7 + of * 74.7;
+  if (angles[slot] !== angle) {
+    const n = Math.sin(angle) * 43758.5453;
+    angles[slot] = angle;
+    noise[slot] = n - Math.floor(n);
+  }
+  return noise[slot];
+}
 function waves(x, z, of) {
-  const i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j, at = (p, q) => { const n = Math.sin((i + p) * 127.1 + (j + q) * 311.7 + of * 74.7) * 43758.5453; return n - Math.floor(n); };
-  return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b;
+  const i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j;
+  return (vertex(i, j, of) * (1 - a) + vertex(i + 1, j, of) * a) * (1 - b) +
+    (vertex(i, j + 1, of) * (1 - a) + vertex(i + 1, j + 1, of) * a) * b;
 }
 // ground breaks off in lumps and is not scooped out: how far in its edge is, by the way it is looked at (0.8-1), in straight bits
+let rimX, rimZ, rim = new Float64Array(0);
 function broken(c, x, z) {
-  const n = Math.max(7, Math.round(c.r * 2.6)), a = (Math.atan2(z - c.z, x - c.x) / 6.283185 + 1) * n, i = Math.floor(a), f = a - i, at = k => { const v = Math.sin((k % n) * 91.7 + c.x * 12.3 + c.z * 7.7) * 43758.5453; return v - Math.floor(v); };
-  return 0.8 + 0.2 * (at(i) * (1 - f) + at(i + 1) * f);
+  const n = Math.max(7, Math.round(c.r * 2.6));
+  if (rimX !== c.x || rimZ !== c.z || rim.length !== n) {
+    rimX = c.x; rimZ = c.z;
+    if (rim.length !== n) rim = new Float64Array(n);
+    for (let k = 0; k < n; k++) {
+      const v = Math.sin(k * 91.7 + c.x * 12.3 + c.z * 7.7) * 43758.5453;
+      rim[k] = v - Math.floor(v);
+    }
+  }
+  const a = (Math.atan2(z - c.z, x - c.x) / 6.283185 + 1) * n, i = Math.floor(a), f = a - i;
+  return 0.8 + 0.2 * (rim[i % n] * (1 - f) + rim[(i + 1) % n] * f);
 }
-function bowl(c, x, z) {
-  let d = edgeOf(c, x, z);
-  if (d < PIT.rim && !c.points && !c.half) d /= 1 - (1 - broken(c, x, z)) * Math.min(1, d * d * 1.6);       // (not at its middle, or that is a star)
+function bowl(c, x, z, d) {
+  if (!c.points && !c.half) d /= 1 - (1 - broken(c, x, z)) * Math.min(1, d * d * 1.6);       // (not at its middle, or that is a star)
   if (d >= PIT.rim) return 0;
   // (a block cut free, that is gone)
   if (c.points) return -c.depth * (0.82 + 0.36 * waves(x * 1.7, z * 1.7, 5));
@@ -185,8 +226,12 @@ function planGreat(x, z, r, floor, env) {
   const far = r * PIT.rim + 0.1, cells = [], keep = [];
   let shore = false;
   let stop = Infinity;
-  for (let cy = cellOf(z - far); cy <= cellOf(z + far); cy++) for (let cx = cellOf(x - far); cx <= cellOf(x + far); cx++) {
-    const d = Math.hypot(Math.max(cx * T - x, 0, x - (cx + 1) * T), Math.max(cy * T - z, 0, z - (cy + 1) * T));
+  const endX = cellOf(x + far), endY = cellOf(z + far);
+  for (let cy = cellOf(z - far); cy <= endY; cy++) for (let cx = cellOf(x - far); cx <= endX; cx++) {
+    const dx = Math.max(cx*T-x, 0, x-(cx+1)*T), dz = Math.max(cy*T-z, 0, z-(cy+1)*T);
+    if (dx*dx + dz*dz > far*far + 1e-8) continue;
+    // Only graded craters need distances. Keep exact rim decisions.
+    const d = env.shock && dx*dx + dz*dz < far*far - 1e-8 ? 0 : Math.hypot(dx,dz);
     if (d >= far) continue;
     const h = env.floor((cx + 0.5) * T, (cy + 0.5) * T), as = h !== null && Math.abs(h - floor) <= 0.02 ? 'dug' : env.beside(cx, cy, floor);
     // Mask out stairs, drops and protected ground locally. A single
@@ -275,19 +320,21 @@ export const isLoose = rgb => ['sand', 'snow'].includes(stuffOf(rgb));
 // its points lie on the coarse one's edge, or one could look through between them. bank(x, z, tile): the lake's bank there, or null
 export { FINE };
 export const rough = (i, j) => { const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return n - Math.floor(n); };
-export function relief(land, bank = null) {
-  const known = new Map(), s = PIT.grid, grid = (cx, cy) => land.grid(cx, cy), coarse = (cx, cy) => grid(cx, cy) === COARSE;
-  const at = (i, j) => {
-    const id = pointOf(i, j), had = known.get(id);
+export function relief(land, bank = null, shared = true) {
+  // A scar already interns every vertex by its grid coordinates. Only
+  // retain a second map for terrain queries shared across separate tiles.
+  const known = shared ? new Map() : null, s = PIT.grid, grid = (cx, cy) => land.grid(cx, cy), coarse = (cx, cy) => grid(cx, cy) === COARSE;
+  const at = (i, j, sample = undefined) => {
+    const id = known && pointOf(i, j), had = known?.get(id);
     if (had !== undefined) return had;
     let v;
     if (!(i & 7) && j & 1 && (coarse((i >> 3) - 1, j >> 3) || coarse(i >> 3, j >> 3))) v = (at(i, j - 1) + at(i, j + 1)) / 2;
     else if (!(j & 7) && i & 1 && (coarse(i >> 3, (j >> 3) - 1) || coarse(i >> 3, j >> 3))) v = (at(i - 1, j) + at(i + 1, j)) / 2;
     else {
-      const h = land.h(i, j), b = h ? bank?.(i * s, j * s) : null, k = h * (b ? b.k : 1);
+      const h = land.h(i, j), b = h ? (sample === undefined ? bank?.(i * s, j * s) : sample) : null, k = h * (b ? b.k : 1);
       v = Math.abs(k) < 1e-4 ? 0 : k + (rough(i, j) - 0.5) * 0.07 * Math.min(1, Math.abs(k) * 6);
     }
-    known.set(id, v);
+    known?.set(id, v);
     return v;
   };
   return { at, grid };

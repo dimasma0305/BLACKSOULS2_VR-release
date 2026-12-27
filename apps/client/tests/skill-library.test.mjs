@@ -19,7 +19,8 @@ test('the mechanics guide lists each registered spell once with its base MP and 
 test('registration rejects invalid definitions and missing effects before any cast', () => {
   const fire = cheatOf('fire');
   assert.throws(() => defineSpells([fire, fire]), /unique id/);
-  for (const change of [{ mp: 0 }, { upkeep: -1 }, { wait: Infinity }, { share: NaN }, { way: 'other' },
+  for (const change of [{ mp: 0 }, { upkeep: -1 }, { wait: Infinity }, { share: NaN }, { last: -1 },
+    { knock: NaN }, { pass: 0 }, { squeeze: Infinity }, { way: 'other' },
     { payOnFull: true, full: 0 }, { all: true, upkeep: 1 }, { wave: [-1, 1, 1] }, { waveGain: 1 }]) {
     assert.throws(() => defineSpells([{ ...fire, ...change }]), /Invalid spell/);
   }
@@ -55,7 +56,7 @@ test('native costs preserve the last HP and free casting spends nothing', () => 
   assert.deepEqual([a.hp, a.mp, a.tp], [1, 2, 1]);
 });
 
-test('every spell respects live MP, offence, defence, boss share and wave limits at three stat tiers', t => {
+test('every spell respects live MP, offence, defence and wave limits at three stat tiers', t => {
   const old = G.breach;
   t.after(() => { G.breach = old; });
   G.breach = { chaos: { on: true } };
@@ -66,14 +67,15 @@ test('every spell respects live MP, offence, defence, boss share and wave limits
     for (const c of CHEATS) {
       const s = skillOf('cheat', c.id);
       const quote = skillCosts(actor, s);
-      assert.equal(quote.mp, c.id === 'punch' ? actor.mp : c.mp);
+      assert.equal(quote.mp, c.mp);
       assert.equal(quote.upkeep, c.upkeep || 0);
       assert.equal(skillCosts(actor, s, { free: true }).mp, 0);
       const blade = ['armory', 'punch', 'flash', 'cleave', 'shrine', 'heaven', 'petals', 'trance', 'chamber'].includes(c.id);
-      const base = 240 * (blade ? 4 * atk + mat : 4 * mat + atk) / (100 + (blade ? target.def : target.mdf));
-      for (const boss of [false, true]) {
-        const hit = enemyBlow(c, c.share, { boss });
-        const expected = base * +(c.share * (boss ? 0.4 : 1)).toFixed(4);
+      const specialty = blade ? 0.8 * atk + 0.2 * mat : 0.8 * mat + 0.2 * atk;
+      const base = 2 * (Math.max(atk, mat) + specialty) / (1 + (blade ? target.def : target.mdf) / 100);
+      for (const share of [c.share, c.last, c.pass, c.squeeze, c.knock].filter(n => n !== undefined)) {
+        const hit = enemyBlow(c, share);
+        const expected = base * share;
         assert.ok(Math.abs(evalFormula(hit.damage.formula, actor, target) - expected) < 1e-6, c.id);
       }
       const wave = waveOf(c);

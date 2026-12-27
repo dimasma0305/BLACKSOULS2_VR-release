@@ -204,13 +204,15 @@ export const LEGENDS = {
       if (every(s, 'beat', 0.62)) {
         const n = s.beats = (s.beats || 0) + 1, high = 6.4 * Math.max(0.35, 1 - 0.09 * n);
         for (const o of adrift(me)) if (Math.hypot(o.p.x - f.x, o.p.z - f.z) < f.r && o.p.y < me.floor(o.p.x, o.p.z) + sizeOf(o) + 1.2) { wake(o); o.v.set(o.v.x * 0.6 + R() * 2.4, high * (0.7 + 0.5 * Math.random()), o.v.z * 0.6 + R() * 2.4); }
-        for (const { e } of me.great.foes(f, f.r)) if (hurtable(e) && !s.bodies.has(e) && s.bodies.size < 12 && me.seize(s, e)) s.bodies.set(e, { v: 7.2, n: 0 });
+        for (const { e } of me.great.foes(f, f.r)) if (hurtable(e) && !s.bodies.has(e) && s.bodies.size < 12 && me.catchForDamage(s, e)) s.bodies.set(e, { v: 7.2, n: 0, height: e.lift || 0 });
         G.scenery?.gust(at3(f), f.r); m.breach?.jolt?.(f, 5, 1.2); me.great.sound('Up4', 55, 60 + 10 * (n % 3), f);
       }
       for (const [e, b] of s.bodies) {
         if (b.over || !e.alive) { if (e.swept === s) e.swept = null; continue; }
-        b.v -= 17 * dt; e.lift = Math.max(0, (e.lift || 0) + b.v * dt);
-        if (e.lift > 0 || b.v > 0) continue;
+        // Resolve the three impacts on the same arc even for grounded bosses.
+        b.v -= 17 * dt; b.height = Math.max(0, b.height + b.v * dt);
+        if (e.swept === s) e.lift = b.height;
+        if (b.height > 0 || b.v > 0) continue;
         // (three times it comes down, and then it has its feet again)
         me.hurt(s, e, c.knock, f); me.great.sound('Blow8', 45, 130, f); b.v = 6.4 - 1.3 * b.n; if (++b.n >= 3) { b.over = true; if (e.swept === s) e.swept = null; }
       }

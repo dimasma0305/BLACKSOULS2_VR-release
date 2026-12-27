@@ -809,6 +809,17 @@ namespace BlacksoulsVR
                     string rel = path.TrimStart('/');
                     if (rel == "") rel = "index.html";
                     if (rel.EndsWith("/")) rel += "index.html";
+                    // Only the WebGPU game page opts in. Its worker scripts
+                    // also need the embedder policy to share simulation pages.
+                    if (rel.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
+                        && ctx.Request.QueryString["renderer"] == "webgpu")
+                    {
+                        res.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                        res.Headers["Document-Isolation-Policy"] = "isolate-and-require-corp";
+                        res.Headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+                    }
+                    if (rel.EndsWith(".js", StringComparison.OrdinalIgnoreCase))
+                        res.Headers["Cross-Origin-Embedder-Policy"] = "require-corp";
                     SendFile(res, Util.SafeJoin(appDir, rel));
                 }
             }

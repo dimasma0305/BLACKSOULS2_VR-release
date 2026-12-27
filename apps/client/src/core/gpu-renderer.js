@@ -1,3 +1,5 @@
+import { DisplayBudget, WorldScale, overlayStart, scaleEligible } from './display-budget.js';
+import { Visibility, planVisibility } from './gpu-visibility.js';
 import * as T from 'three';
 import { compiler } from './gpu-compiler.js';
 import { Programs, writeFields } from './gpu-programs.js';
@@ -52,7 +54,9 @@ export async function openGPU(fallback) {
     device=await adapter.requestDevice({requiredFeatures:adapter.features.has('float32-filterable')?['float32-filterable']:[],
       requiredLimits:{maxVertexBuffers:adapter.limits.maxVertexBuffers,maxInterStageShaderVariables:adapter.limits.maxInterStageShaderVariables}});
     const r=new GameRenderer(device,format,compile,fallback);
-    r.chips=await directLayer(device,format,AA).catch(e=>{console.warn('Direct chips unavailable',e);});
+    r.chips=await directLayer(device,format,AA,r.resources).catch(e=>{console.warn('Direct chips unavailable',e);});
+    r.visibility=await Visibility.open(device,r.resources).catch(e=>console.warn('GPU visibility unavailable',e));
+    r.upscale=await WorldScale.open(device,format,AA).catch(e=>console.warn('Adaptive resolution unavailable',e));
     void loadRubbleGPU(device);
     return r;
   } catch(e) {
@@ -82,6 +86,8 @@ class GameRenderer {
     this.resources=new Resources(device);
     this.programs=new Programs(this,compile);
     this.screen=new T.Texture();
+    this.reduced=new T.Texture();
+    this.budget=new DisplayBudget();
     this.shadow=new T.Texture();
     this.shadow.magFilter=this.shadow.minFilter=T.NearestFilter;
     this.frustum=new T.Frustum();
@@ -152,9 +158,29 @@ class GameRenderer {
     scene.traverse(o=>{
       if(!o.geometry||!o.material) return;
       for(const m of Array.isArray(o.material)?o.material:[o.material]) {
-        try {this.programs.get(o,m,this.format,AA,!!o.receiveShadow,false);}
+        try {
+          this.programs.get(o,m,this.format,AA,!!o.receiveShadow,false);
+          if (o.userData.blastShadow) this.programs.get(o,m,'rgba16float',1,false,true);
+          // The lake renders into a single-sampled texture. Compile the
+          // reflected blast and displaced floor alongside the main view.
+          if (o.geometry.attributes.patchTile || o.userData.reflectBlast) {
+            this.programs.get(o,m,'rgba8unorm',1,!!o.receiveShadow,false);
+          }
+        }
         catch { /* Some pre-warm samples omit per-instance attributes. Retry at draw. */ }
       }
+    });
+  }
+  warmLogs(scene) {
+    if (this.gl || this.errors.length) return;
+    const seen = new Set();
+    scene.traverse(o => {
+      if (!o.isInstancedMesh || !o.geometry.attributes.sway || seen.has(o.material)) return;
+      // Fallen logs have the tree's vertex layout without instancing.
+      seen.add(o.material);
+      const log=new T.Mesh(o.geometry,o.material);
+      log.userData.reflectBlast=true;
+      this.compile(log);
     });
   }
   async compileAsync(scene) {this.compile(scene);await Promise.all(this.programs.pending);}
@@ -173,10 +199,24 @@ class GameRenderer {
     if(scene.matrixWorldAutoUpdate!==false) scene.updateMatrixWorld();
     if(!camera.parent) camera.updateMatrixWorld();
     const lights=[];
-    scene.traverseVisible(o=>{
+    // Resolve LOD, lights and group order in one walk. The shadow
+    // camera still performs its own layer, caster and frustum checks.
+    const objects=this.visibleObjects ||= [], orders=this.visibleOrders ||= [];
+    let count=0;
+    const collect=(o,order)=>{
+      if(!o.visible) return;
+      const layer=o.layers.test(camera.layers);
       if(o.isLOD && o.autoUpdate) o.update(camera);
-      if(o.isLight && o.layers.test(camera.layers)) lights.push(o);
-    });
+      if(o.isLight && layer) lights.push(o);
+      if(o.isGroup && layer) order=o.renderOrder;
+      if(o.material && o.geometry && layer) {
+        objects[count]=o;
+        orders[count++]=order;
+      }
+      for(let i=0;i<o.children.length;i++) collect(o.children[i],order);
+    };
+    collect(scene,0);
+    objects.length=count;
     const v=this.values;
     const sun=lighting(lights,v);
     const sm=this.shadowMap;
@@ -193,12 +233,13 @@ class GameRenderer {
     }
     const t=this.target;
     this.pass(scene,camera,t?.texture||this.screen,t?.width||this.domElement.width,t?.height||this.domElement.height,false);
+    objects.length=0;
     this.info.render.frame++;
   }
   pass(scene,camera,texture,w,h,depth) {
     const main=texture===this.screen;
     const count=main?AA:1, format=depth?'rgba16float':main?this.format:'rgba8unorm';
-    const target=this.resources.target(texture,w,h,format,count);
+    const output=this.resources.target(texture,w,h,format,count);
     const v=this.values;
     v.viewMatrix=camera.matrixWorldInverse; v.projectionMatrix=camera.projectionMatrix;
     v.cameraPosition.setFromMatrixPosition(camera.matrixWorld);
@@ -210,71 +251,148 @@ class GameRenderer {
     const pools=main && this.chips && !this.disableIndirect?activePools(scene,camera):[];
     const opaque=[], transparent=[], frustum=this.frustum;
     let used=0;
-    const visit=(o,order)=>{
-      if(!o.visible) return;
-      if(o.layers.test(camera.layers)) {
-        if(o.isGroup) order=o.renderOrder;
-        if(o.material && o.geometry && (!depth||o.castShadow) && !pools.some(p=>p.mesh===o) &&
-          (!o.frustumCulled || (o.isSprite?frustum.intersectsSprite(o):frustum.intersectsObject(o)))) {
-          const add=(m,group)=>{
-            if(!m?.visible) return;
-            const z=v.tmp.setFromMatrixPosition(o.matrixWorld).applyMatrix4(this.clip).z;
-            const entry=this.list[used]||={};
-            used++;
-            entry.o=o; entry.m=depth&&o.customDepthMaterial||m; entry.group=group; entry.order=order;
-            entry.batch=m.transparent?0:m.id; entry.z=m.transparent?-z:z;
-            (m.transparent?transparent:opaque).push(entry);
-          };
-          if(Array.isArray(o.material)) {
-            for(const group of o.geometry.groups) add(o.material[group.materialIndex],group);
-          } else add(o.material,null);
-        }
-      }
-      for(const child of o.children) visit(child,order);
+    const add=(o,m,group,order)=>{
+      if(!m?.visible) return;
+      const z=v.tmp.setFromMatrixPosition(o.matrixWorld).applyMatrix4(this.clip).z;
+      const entry=this.list[used]||={};
+      used++;
+      entry.o=o; entry.m=depth&&o.customDepthMaterial||m; entry.group=group; entry.order=order;
+      entry.batch=m.transparent?0:m.id; entry.z=m.transparent?-z:z;
+      (m.transparent?transparent:opaque).push(entry);
     };
-    visit(scene,0);
+    const submit=(o,order)=>{
+      if((o.isInstancedMesh && !o.count || o.geometry.isInstancedBufferGeometry && !o.geometry.instanceCount) &&
+          o.onBeforeRender===T.Object3D.prototype.onBeforeRender && o.onAfterRender===T.Object3D.prototype.onAfterRender) return;
+      for(let i=0;i<pools.length;i++) if(pools[i].mesh===o) return;
+      if(o.frustumCulled && !(o.isSprite?frustum.intersectsSprite(o):frustum.intersectsObject(o))) return;
+      if(Array.isArray(o.material)) {
+        for(const group of o.geometry.groups) add(o,o.material[group.materialIndex],group,order);
+      } else add(o,o.material,null,order);
+    };
+    if(depth) {
+      // The shadow camera may include objects outside the view layers.
+      const visit=(o,order)=>{
+        if(!o.visible) return;
+        if(o.layers.test(camera.layers)) {
+          if(o.isGroup) order=o.renderOrder;
+          if(o.castShadow && o.material && o.geometry) submit(o,order);
+        }
+        for(const child of o.children) visit(child,order);
+      };
+      visit(scene,0);
+    } else {
+      for(let i=0;i<this.visibleObjects.length;i++) submit(this.visibleObjects[i],this.visibleOrders[i]);
+    }
     opaque.sort(compare); transparent.sort(compare);
     const clear=depth||this.autoClear;
+    const scalable=main && clear && camera.isPerspectiveCamera && this.upscale &&
+      !this.disableScaling && scaleEligible(w,h) && this.budget.level>0;
+    const split=scalable?overlayStart(transparent):-1;
+    const scaled=split>=0, fullW=w, fullH=h;
+    if(scaled) {
+      w=Math.round(w*this.budget.scale); h=Math.round(h*this.budget.scale);
+      v.outputSize.set(w,h);
+      this.info.render.scaledFrames=(this.info.render.scaledFrames||0)+1;
+    }
+    const target=scaled?this.resources.target(this.reduced,w,h,format,count):output;
     const bg=scene.background?.isColor?scene.background.clone().convertLinearToSRGB():new T.Color(0);
     const color={view:target.view,clearValue:depth?[1,1,1,1]:[bg.r,bg.g,bg.b,1],loadOp:clear?'clear':'load',storeOp:'store'};
-    if(main) color.resolveTarget=this.context.getCurrentTexture().createView();
+    const display=main?this.context.getCurrentTexture().createView():undefined;
+    if(main) color.resolveTarget=scaled?this.upscale.resolve(w,h,target.depth):display;
     const encoder=this.device.createCommandEncoder();
-    if(pools.length) this.chips.encode(encoder,pools,camera,scene);
-    const pass=encoder.beginRenderPass({colorAttachments:[color],depthStencilAttachment:{view:target.depth,
-      depthLoadOp:clear?'clear':'load',depthClearValue:1,depthStoreOp:'store'}});
+    const plan=main && clear && this.visibility && !this.disableVisibility && camera.isPerspectiveCamera &&
+      // Rewind keeps the original pool capacity as launches disappear.
+      // A mostly empty pool must not force a full-screen depth reduction.
+      // Small scenes can still compact by birth, lifetime and frustum.
+      planVisibility(opaque,v.cameraPosition,pools.length>0 && !this.rewinding);
+    const begin=(reset,last)=>encoder.beginRenderPass({colorAttachments:[{
+      ...color,
+      // Only the resolved world colour and multisample depth are sampled
+      // by the scaler. Intermediate passes and the overlay still reload colour.
+      storeOp:scaled && last?'discard':'store',resolveTarget:last?color.resolveTarget:undefined,loadOp:reset?'clear':'load'}],
+      depthStencilAttachment:{view:target.depth,depthLoadOp:reset?'clear':'load',depthClearValue:1,depthStoreOp:'store'}});
+    if(pools.length && !plan) this.chips.encode(encoder,pools,camera,scene);
+    let pass=begin(clear,!plan);
     v.passId=++this.passId;
     this.lastTextures=null;
     this.offset=0;
     this.info.render.calls=0;
     this.pipeline=null;
-    const draw=item=>{
-      this.draw(item,pass,scene,camera,format,count,depth);
+    const draw=(item,job)=>{
+      this.draw(item,pass,scene,camera,format,count,depth,job);
       item.o=item.m=item.group=null;
     };
-    for(const item of opaque) draw(item);
+    const solid=plan?plan.solid:opaque;
+    // Limit the extra vertex work to dense groups of overlapping close
+    // walls. Never occlude with a pipeline still compiling its colour pass.
+    if(scaled && !this.disablePrepass && !this.rewinding) {
+      const walls=opaque.filter(({o,m,group})=>m.userData.solidMasonry && o.geometry.boundingSphere && !group && m.depthWrite &&
+        m.depthTest && !m.alphaTest && !m.alphaMap && !m.polygonOffset && !o.isInstancedMesh &&
+        o.geometry.attributes.position.count>=600);
+      if(walls.length>=4) {
+        for(const wall of walls) {
+          const o=wall.o, sphere=o.geometry.boundingSphere;
+          wall.distance=v.tmp.copy(sphere.center).applyMatrix4(o.matrixWorld).distanceTo(v.cameraPosition)-sphere.radius;
+        }
+        walls.sort((a,b)=>a.distance-b.distance);
+        for(const item of walls.slice(0,6)) {
+          const {o,m}=item;
+          if(!this.programs.get(o,m,format,count,!!(this.hasShadow && o.receiveShadow),false).item.pipeline) continue;
+          this.draw(item,pass,scene,camera,format,count,2);
+        }
+        this.info.render.prepassDraws=(this.info.render.prepassDraws||0)+this.info.render.calls;
+      }
+    }
+    for(const item of solid) draw(item);
+    if(plan) {
+      pass.end();
+      this.visibility.encode(encoder,plan,this.clip,target.depth,w,h);
+      if(pools.length) this.chips.encode(encoder,pools,camera,scene,this.visibility.z);
+      pass=begin(false,true);
+      this.pipeline=null; this.lastTextures=null;
+      const stats=this.info.render;
+      stats.visibilityPasses=(stats.visibilityPasses||0)+1;
+      stats.candidates=(stats.candidates||0)+plan.total;
+      for(const job of plan.jobs) draw(job.item,job);
+      // Also release entries merged into another draw (including old maps).
+      for(const item of opaque) item.o=item.m=item.group=null;
+    }
     if(pools.length) {
       this.chips.drawPools(pass,pools);
       this.info.render.indirect+=pools.length;
       this.pipeline=null;
       this.lastTextures=null;
     }
-    for(const item of transparent) draw(item);
+    const stop=scaled?split:transparent.length;
+    for(let i=0;i<stop;i++) draw(transparent[i]);
+    if(scaled) {
+      pass.end();
+      pass=encoder.beginRenderPass({colorAttachments:[{...color,view:output.view,resolveTarget:display}],
+        depthStencilAttachment:{view:output.depth,depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'store'}});
+      this.upscale.draw(pass);
+      this.info.render.calls++;
+      this.pipeline=null; this.lastTextures=null;
+      v.outputSize.set(fullW,fullH); v.passId=++this.passId;
+      for(let i=split;i<transparent.length;i++) draw(transparent[i]);
+    }
     pass.end();
     if(this.offset>this.data.byteLength) {
       this.allocate(this.offset*2);
-      return this.pass(scene,camera,texture,w,h,depth);
+      return this.pass(scene,camera,texture,fullW,fullH,depth);
     }
     if(this.offset) this.device.queue.writeBuffer(this.storage,0,this.data,0,this.offset/4);
     this.device.queue.submit([encoder.finish()]);
+    if(main && clear && this.upscale && !this.disableScaling && camera.isPerspectiveCamera && scaleEligible(fullW,fullH))
+      this.budget.sample(this.device.queue);
   }
-  draw({o,m,group},pass,scene,camera,format,count,depth) {
+  draw({o,m,group},pass,scene,camera,format,count,depth,job) {
     const g=o.geometry, range=g.drawRange;
     const first=Math.max(range.start,group?.start||0);
     const n=Math.min(g.index?.count??g.attributes.position?.count??0,range.start+range.count,
       group?group.start+group.count:Infinity)-first;
     if(n<=0) return;
     if(!depth) o.onBeforeRender(this,scene,camera,g,m,group);
-    const instances=o.isInstancedMesh?o.count:g.isInstancedBufferGeometry?g.instanceCount:1;
+    const instances=job?job.n:o.isInstancedMesh?o.count:g.isInstancedBufferGeometry?g.instanceCount:1;
     const shade=!depth && this.hasShadow && !!o.receiveShadow;
     let p;
     try {p=this.programs.get(o,m,format,count,shade,depth);}
@@ -304,19 +422,25 @@ class GameRenderer {
           v.mapTransform=tex?.matrix||this.identity;
         }
         if(o.isSprite) v.spriteInfo.set(o.center.x,o.center.y,Math.cos(m.rotation),Math.sin(m.rotation));
-        if(o.isPoints) v.spriteInfo.set(m.size*this.ratio,m.sizeAttenuation?v.outputSize.y*.5:0,0,0);
+        if(o.isPoints) v.spriteInfo.set(m.size*this.ratio*(this.target?1:v.outputSize.y/this.domElement.height),m.sizeAttenuation?v.outputSize.y*.5:0,0,0);
         writeFields(this.data,this.ints,offset/4,p,v);
         this.resources.track(g);
         if(o.isInstancedMesh) this.resources.track(o);
-        this.programs.bind(pass,p,o,v);
+        this.programs.bind(pass,p,o,v,job);
         this.dynamic[0]=offset;
         pass.setBindGroup(0,this.group,this.dynamic,0,1);
         if(o.isPoints) pass.draw(6,n,0,first);
         else if(g.index) {
           const index=this.resources.buffer(g.index,true);
-          pass.setIndexBuffer(index.buffer,index.type);
-          pass.drawIndexed(n,instances,first);
-        } else pass.draw(n,instances,first);
+          if (this.programs.index!==index) {
+            pass.setIndexBuffer(index.buffer,index.type);
+            this.programs.index=index;
+          }
+          if(job) pass.drawIndexedIndirect(this.visibility.buffers[4],job.offset);
+          else pass.drawIndexed(n,instances,first);
+        } else if(job) pass.drawIndirect(this.visibility.buffers[4],job.offset);
+        else pass.draw(n,instances,first);
+        if(job) this.info.render.indirect++;
         this.info.render.calls++;
       }
     }

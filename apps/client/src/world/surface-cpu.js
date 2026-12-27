@@ -13,7 +13,8 @@ export function prepareSurfaceCPU(bytes) {
       }
       const { instance: { exports: api } } = await WebAssembly.instantiate(bytes);
       const fields = Array.from({length:13}, (_,i) => new Float32Array(api.memory.buffer,api.base()+i*cells*4,cells));
-      kernel = { fields, playback:api.playback, image:new Float32Array(api.memory.buffer,api.terrain(),cells*4), step:api.step, limit:api.limit,
+      kernel = { fields, preview:api.preview, packed:new Float32Array(api.memory.buffer,api.base(),11*cells),
+        playback:api.playback, image:new Float32Array(api.memory.buffer,api.terrain(),cells*4), step:api.step, limit:api.limit,
         grid:new Float32Array(api.memory.buffer,api.terrain(),416*416) };
       return true;
     } catch { return false; }
@@ -38,6 +39,26 @@ export function waveStep(w, dt, back, late) {
 
 export function impactGrid(size) {
   return kernel && size >= 4096 && size <= kernel.grid.length ? kernel : null;
+}
+
+// With zero interpolation the playback kernel only reads these five
+// inputs. Keep the solver arrays in place and copy out just the image.
+export function paintSurface(w) {
+  if (!kernel?.playback || w.n !== 128) return false;
+  const {fields, image, playback} = kernel;
+  try {
+    fields[0].set(w.h);
+    fields[3].set(w.foam);
+    fields[4].set(w.ice);
+    fields[10].set(w.bed);
+    fields[11].set(w.block);
+    playback(0);
+    w.data.set(image);
+    return true;
+  } catch {
+    kernel = null;
+    return false;
+  }
 }
 
 export function playSurface(w,a,b,f,keys) {

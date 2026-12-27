@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Game, [string]$Client='apps/client/dist', [string]$Second, [switch]$Deep, [switch]$Preview, [switch]$Water)
+param([Parameter(Mandatory=$true)][string]$Game, [string]$Client='apps/client/dist', [string]$Second, [switch]$Deep, [switch]$Preview, [switch]$Water, [switch]$Visibility, [switch]$FullHD)
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath 'apps/launcher/dist').Path
 $env:SOULS_BENCH_GAME = (Resolve-Path -LiteralPath $Game).Path
@@ -9,7 +9,9 @@ New-Item -ItemType Directory -Path $root | Out-Null
 Copy-Item -LiteralPath $Client -Destination $app -Recurse
 $probe='<script>'+[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'sandbox.js'))+'</script>'
 $file=Join-Path $app 'index.html'
+if ($Visibility) { $probe='<script>'+[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'visibility.js'))+'</script>'+$probe }
 if ($Preview) { $probe='<script>window.preview=true</script>'+$probe }
+if ($FullHD) { $probe='<script>window.fullHD=true</script>'+$probe }
 if ($Water) { $probe='<script>window.measureWater=true</script>'+$probe }
 if ($Deep) { $probe='<script>window.deepRewind=true</script>'+$probe }
 $first = ''

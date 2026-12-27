@@ -1,3 +1,4 @@
+import { historyPage, kernel, destructionStats } from './destruction-cpu.js';
 // Live fragments only. A track never owns its object, so disposal, transfers
 // and the debris pool replacing an old chip also release its history.
 import { Quaternion } from 'three';
@@ -11,16 +12,19 @@ function rotation(q, packed, i) {
 
 const mix = (a,i,j,f) => a[i]+(a[j]-a[i])*f;
 class Track {
-  constructor(born, chip) {
+  constructor(born, chip, page, slot) {
     this.born = born;
     // Keep every translation, velocity and cuttable slab pose at float32
     // precision. Only the normalized orientation of chips uses signed 16-bit.
     this.stride = chip ? 14 : 16;
-    this.data = new Float32Array(8 * this.stride);
-    if (chip) this.packed = new Int16Array(this.data.buffer);
+    this.page = page;
+    this.data = page ? new Float32Array(page.buffer,page.ptr+128+slot*page.size,LIMIT*this.stride) :
+      new Float32Array(8 * this.stride);
+    if (chip) this.packed = new Int16Array(this.data.buffer,this.data.byteOffset,this.data.length*2);
     this.head = 0;
     this.count = 0;
     this.rest = false;
+    this.fixedPose = -1;
   }
   save(o, time, chip, force) {
     const STRIDE = this.stride;
@@ -28,7 +32,7 @@ class Track {
     if (this.played) {
       // The last upper sample belonged to the discarded future. Branch from
       // the actual pose at release, without replaying that later sample.
-      this.played = false;
+      this.played = false; this.fixedPose = -1;
       this.count--; this.rest = false;
       if (this.count) this.head = (this.head + this.data.length - STRIDE) % this.data.length;
     }
@@ -46,6 +50,13 @@ class Track {
       this.count = Math.min(LIMIT, this.count + 1);
     } else if (!this.count) this.count = 1;
     const i = this.head, p = chip ? o : o.p;
+    if (this.page) {
+      const q=o.q, w=o.w, v=o.v;
+      this.page.api.save(a.byteOffset+4*i,chip,time,p.x,p.y,p.z,q.x,q.y,q.z,q.w,
+        chip?o.vx:v.x,chip?o.vy:v.y,chip?o.vz:v.z,w.x,w.y,w.z,o.age??o.t??0,rest);
+      destructionStats.saved++;
+      return;
+    }
     a[i] = time; a[i + 1] = p.x; a[i + 2] = p.y; a[i + 3] = p.z;
     const v = i + STRIDE - 8;
     if (chip) {
@@ -59,25 +70,52 @@ class Track {
   play(o, time, chip) {
     const a = this.data, STRIDE = this.stride;
     if (this.rest && time >= a[this.head]) return false;
+    // The birth test remains in the owning pool. A single clamped chip
+    // cannot enter another interpolation interval until a new capture.
+    if (chip && this.count===1 && this.fixedPose===this.head) return false;
     this.played = true;
     // Time only moves backwards during a hold. Discard future samples as we pass them.
-    while (this.count > 1) {
-      const prev = (this.head + a.length - STRIDE) % a.length;
-      if (a[prev] < time) break;
-      this.head = prev; this.count--;
-    }
-    const j = this.head, i = this.count > 1 ? (j + a.length - STRIDE) % a.length : j;
-    const f = i === j || time >= a[j] ? 1 : Math.max(0, (time - a[i]) / (a[j] - a[i]));
-    const v = STRIDE - 8;
-    if (chip) rotation(o.q,this.packed,i+4).slerp(rotation(turn,this.packed,j+4),f);
-    else o.q.fromArray(a, i + 4).slerp(turn.fromArray(a, j + 4), f);
-    o.w.set(mix(a,i+v+3,j+v+3,f), mix(a,i+v+4,j+v+4,f), mix(a,i+v+5,j+v+5,f)); if (o.off) o.t = mix(a,i+v+6,j+v+6,f); else o.age = mix(a,i+v+6,j+v+6,f);
-    const rest = !!a[(f === 1 ? j : i) + STRIDE - 1];
-    if (chip) {
-      o.x = mix(a,i+1,j+1,f); o.y = mix(a,i+2,j+2,f); o.z = mix(a,i+3,j+3,f);
-      o.vx = mix(a,i+v,j+v,f); o.vy = mix(a,i+v+1,j+v+1,f); o.vz = mix(a,i+v+2,j+v+2,f); o.rest = rest;
+    let i,j,f;
+    const pose=this.page?.result;
+    if (pose) {
+      const cursor=this.page.api.sample(a.byteOffset,STRIDE,this.head,this.count,time,this.page.ptr);
+      this.count=cursor>>>12;
+      j=this.head=cursor&4095;
+      i=pose[12]; f=pose[0];
+      destructionStats.played++;
     } else {
-      o.p.set(mix(a,i+1,j+1,f), mix(a,i+2,j+2,f), mix(a,i+3,j+3,f)); o.v.set(mix(a,i+8,j+8,f), mix(a,i+9,j+9,f), mix(a,i+10,j+10,f));
+      while (this.count > 1) {
+        const prev = (this.head + a.length - STRIDE) % a.length;
+        if (a[prev] < time) break;
+        this.head = prev; this.count--;
+      }
+      j=this.head;
+      i=this.count>1 ? (j+a.length-STRIDE)%a.length : j;
+      f=i===j || time>=a[j] ? 1 : Math.max(0,(time-a[i])/(a[j]-a[i]));
+    }
+    if (chip) {
+      // An old chip can spend many frames clamped to the earliest
+      // retained pose. Interpolated poses always need to be written.
+      if (f === 1 && this.fixedPose === j) return false;
+      this.fixedPose = f === 1 ? j : -1;
+    }
+    const v = STRIDE - 8;
+    if (chip && f === 1) rotation(o.q,this.packed,j+4);
+    else if (chip && f === 0) rotation(o.q,this.packed,i+4);
+    else if (chip) rotation(o.q,this.packed,i+4).slerp(rotation(turn,this.packed,j+4),f);
+    else o.q.fromArray(a, i + 4).slerp(turn.fromArray(a, j + 4), f);
+    if (pose) o.w.set(pose[7],pose[8],pose[9]);
+    else o.w.set(mix(a,i+v+3,j+v+3,f),mix(a,i+v+4,j+v+4,f),mix(a,i+v+5,j+v+5,f));
+    const age=pose?pose[10]:mix(a,i+v+6,j+v+6,f);
+    if (o.off) o.t=age; else o.age=age;
+    const rest=pose ? !!pose[11] : !!a[(f===1?j:i)+STRIDE-1];
+    const x=pose?pose[1]:mix(a,i+1,j+1,f), y=pose?pose[2]:mix(a,i+2,j+2,f), z=pose?pose[3]:mix(a,i+3,j+3,f);
+    const vx=pose?pose[4]:mix(a,i+v,j+v,f), vy=pose?pose[5]:mix(a,i+v+1,j+v+1,f), vz=pose?pose[6]:mix(a,i+v+2,j+v+2,f);
+    if (chip) {
+      o.x=x; o.y=y; o.z=z;
+      o.vx=vx; o.vy=vy; o.vz=vz; o.rest=rest;
+    } else {
+      o.p.set(x,y,z); o.v.set(vx,vy,vz);
       if (o.home) o.asleep = rest; else o.rest = rest;
       if (o.body) o.body.rewound = true;
     }
@@ -96,19 +134,33 @@ export class RewindMotion {
     }
     const blocks = owner.debris?.blocks;
     if (!blocks?.length) return;
+    if (force && owner.debris.playback) owner.debris.playback = null;
     if (force || blocks.length < 256) {
       if (first && !force) return;
       first = 0; stride = 1;
     }
     for (let i = first; i < blocks.length; i += stride) {
       const o = blocks[i];
-      if (o.size) this.record(o, time, true, force);
+      if (o.size) this.record(o, time, true, force, blocks, i);
     }
   }
-  record(o, time, chip, force) {
+  record(o, time, chip, force, pool, index) {
     let track = this.tracks.get(o);
     if (!track) {
-      track = new Track(o.releasedAt ?? time - (o.age || 0), chip);
+      let page,slot;
+      if (kernel && chip && pool) {
+        const pages=this.pools ||= new WeakMap();
+        let bank=pages.get(pool);
+        if (!bank) pages.set(pool,bank=[]);
+        page=bank[index>>6] ??= historyPage(true);
+        slot=index&63;
+      } else if (kernel && !chip) {
+        // Body lifetimes are independent. A fresh page never aliases an
+        // older slab still reachable through the rewind history.
+        if (!this.bodyPage || this.next===64) {this.bodyPage=historyPage(false);this.next=0;}
+        page=this.bodyPage; slot=this.next++;
+      }
+      track = new Track(o.releasedAt ?? time - (o.age || 0),chip,page,slot);
       this.tracks.set(o, track);
     }
     track.save(o, time, chip, force);

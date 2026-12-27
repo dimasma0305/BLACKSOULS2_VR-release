@@ -88,7 +88,7 @@ const stoneSkin = (hot, tint) => paint(FORM, `varying vec3 on; varying vec3 nrm;
 
 // fire and smoke that go up from a great blast: a ball that opens into a rolling cap on a stem. One closed body turned about its axis,
 // its folds rolling up, over and in; bright in the folds, then smoke, lit from above, that wears through and is gone (go: 0-1)
-const billow = (v, a, b) => v.mesh(v.shape('billow', () => new THREE.PlaneGeometry(1, 1, 88, 84).translate(0.5, 0.5, 0)), paint(`varying vec3 fold; varying vec3 out3; varying float up, away, heat;
+const billow = (v, a, b) => v.mesh(v.shape('billow', () => new THREE.PlaneGeometry(1, 1, 88, 84).translate(0.5, 0.5, 0)), paint(`varying vec3 fold; varying vec3 out3; varying vec3 slope; varying float up, away, heat;
   float soft(vec3 p) { return 0.66 * vn(p) + 0.34 * vn(p * 2.3 + 5.1); }
   void main() { float a = position.x * 6.2831853, h = position.y, e = 1.0 - pow(1.0 - go, 2.6), shape = smoothstep(0.03, 0.4, go);
     float q = clamp((h - 0.36) / 0.52, 0.0, 1.0), f = mix(-2.2, 1.5708, q), top = clamp((h - 0.88) / 0.12, 0.0, 1.0), cap = 0.62 + 0.5 * e, high = 0.75 + 2.05 * e;
@@ -99,12 +99,16 @@ const billow = (v, a, b) => v.mesh(v.shape('billow', () => new THREE.PlaneGeomet
     vec2 p = mix(ball, tree, shape), m = normalize(mix(bn, tn, shape) + 0.0001);
     vec3 dir = vec3(cos(a), 0.0, sin(a)); fold = vec3(cos(a) * 2.5, h * 6.4 - t * (0.95 - 0.55 * go) + seed, sin(a) * 2.5); float d = soft(fold) - 0.42;
     vec3 here = dir * p.x + vec3(0.0, p.y, 0.0) + (dir * m.x + vec3(0.0, m.y, 0.0)) * d * 0.62 * (0.6 + 0.4 * shape); up = here.y; heat = d; out3 = dir * m.x + vec3(0.0, m.y, 0.0);
+    // The coarse change in lighting varies with the folds. Interpolate
+    // it on the 88 by 84 surface, retaining fine grain per fragment.
+    vec3 grain = fold * 1.9;
+    slope = vec3(soft(grain + vec3(0.12,0.0,0.0)), soft(grain + vec3(0.0,0.12,0.0)), soft(grain + vec3(0.0,0.0,0.12))) - soft(grain);
     vec4 mv = modelViewMatrix * vec4(here, 1.0); away = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
-  `varying vec3 fold; varying vec3 out3; varying float up, away, heat;
+  `varying vec3 fold; varying vec3 out3; varying vec3 slope; varying float up, away, heat;
   float soft(vec3 p) { return 0.66 * vn(p) + 0.34 * vn(p * 2.3 + 5.1); }
   void main() { vec3 p = fold * 1.9; float fine = vn(p * 4.7 + 2.0) * 0.6 + vn(p * 10.1 + 7.0) * 0.4 - 0.5, n = soft(p) + 0.2 * fine, wear = smoothstep(0.45, 1.0, go), left = smoothstep(0.0, 0.42, n + 0.42 - wear * 1.45) * (1.0 - 0.35 * wear);
     if (left < 0.02 || away < 1.6 + 2.6 * n) discard;
-    vec3 g = vec3(soft(p + vec3(0.12, 0.0, 0.0)), soft(p + vec3(0.0, 0.12, 0.0)), soft(p + vec3(0.0, 0.0, 0.12))) - n, nrm = normalize(out3 - 2.6 * g * (1.0 - 0.3 * wear));
+    vec3 g = slope - 0.2 * fine, nrm = normalize(out3 - 2.6 * g * (1.0 - 0.3 * wear));
     float lit = 0.34 + 0.75 * clamp(dot(nrm, vec3(0.38, 0.82, 0.42)), 0.0, 1.0), fold2 = clamp(1.25 - n * 1.25 - heat * 1.6, 0.0, 1.0);
     float hot = clamp((1.18 - 2.35 * go) + 0.85 * (fold2 - 0.45) - 0.55 * fine - 0.16 * max(0.0, up - 1.0) * (1.0 - go), 0.0, 1.25);
     vec3 smoke = mix(vec3(0.045, 0.036, 0.032), vec3(0.30, 0.265, 0.235), clamp(n * 0.75 + 0.35 * go + heat * 0.7 + 0.5 * fine, 0.0, 1.0)) * lit * (0.55 + 0.45 * day);
@@ -124,12 +128,13 @@ export const CHEAT_LOOKS = {
     const g = new THREE.Group(), body = billow(v, s.ca, s.cb), dome = shell(v, s.ca, s.cb), glow = glowing(v, s.ca, s.cb, 1), surge = gust(v, C(0x4a3f36), C(0xc8a888)), ring = wave(v, s, 1);
     const bits = v.motes('blast', { count: 120, size: 0.035 * s.r, reach: 2.3, high: 2.2, rate: 0.42, stretch: 0.05, once: 1, a: s.cb, b: s.ca }), rain = v.motes('blast', { count: 70, size: 0.02 * s.r, reach: 3.2, high: 3.1, rate: 0.3, stretch: 0.06, once: 1, a: s.ca, b: s.cb });
     g.add(ring, surge, body, dome, glow, bits, rain);
+    for (const part of g.children) part.userData.reflectBlast = true;
     g.step = (dt, o) => {
       const k = clamp01(o.t / o.life), R = o.r, e = 1 - (1 - clamp01(o.t / 1.5)) ** 3; v.tick(g, o.t, 1);
       set(body, 'go', k); set(body, 'day', o.day ?? 1); body.scale.setScalar(R); body.visible = k < 0.995;
       const f = clamp01(1 - o.t / 0.32); dome.visible = glow.visible = f > 0; dome.scale.setScalar(R * (1.9 - 1.2 * f)); set(dome, 'open', f); glow.position.y = R * 0.6; glow.scale.setScalar(R * 3.4); set(glow, 'open', f * 1.4);
       const edge = Math.min(R * 2.9, o.limit ?? Infinity), dust = Math.min(R * (0.5 + 2.2 * e), edge);
-      surge.visible = ring.visible = o.t < 1.8; surge.scale.set(dust, R * 0.42 * (1 - 0.5 * e), dust); set(surge, 'open', clamp01(1.5 - o.t) ** 1.2); ring.scale.setScalar(edge); set(ring, 'go', e);
+      surge.visible = ring.visible = o.t < 1.5; surge.scale.set(dust, R * 0.42 * (1 - 0.5 * e), dust); set(surge, 'open', clamp01(1.5 - o.t) ** 1.2); ring.scale.setScalar(edge); set(ring, 'go', e);
       bits.scale.setScalar(R); rain.scale.setScalar(R);
     };
     return g;

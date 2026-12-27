@@ -2910,7 +2910,7 @@ export class UI {
       { text: tr('피격 흔들림'), id: 'hitShake', right: s.hitShake === false ? tr('끔') : tr('켬'), desc: tr('공격에 맞으면 시야가 맞은 방향으로 살짝 흔들립니다 (멀미가 나면 끄세요)') },
       { text: tr('강한 공격에 밀려남'), id: 'knock', right: s.hitKnockback === false ? tr('끔') : tr('켬'), desc: tr('보스의 돌진에 맞으면 밀려나고, 뛰어올라 내려찍는 공격에 맞으면 위로 튀어오릅니다 (멀미가 나면 끄세요)') },
       { text: tr('풍부한 풍경'), id: 'scenery', right: s.scenery === false ? tr('끔') : tr('켬'), desc: tr('바람에 흔들리는 풀과 꽃, 움직이는 하늘, 햇빛과 그림자, 반짝이는 물 · 느려지면 끄세요') },
-      { text: tr('입체 그림'), id: 'solidArt', right: s.solidArt === false ? tr('끔') : tr('켬'), desc: tr('인물, 나무, 물건을 입체로 표시합니다 · 적은 쓰러질 때까지 원작의 평면 그림으로 보입니다') },
+      { text: tr('입체 그림'), id: 'solidArt', right: s.solidArt === false ? tr('끔') : tr('켬'), desc: tr('나무, 물건, 다른 플레이어를 입체로 표시합니다 · NPC와 동료는 원작의 2D 그림을 유지합니다') },
       { text: tr('하늘 배경'), id: 'sky', right: s.sky === false ? tr('끔') : tr('켬'), desc: tr('야외 맵의 원작 배경 그림(하늘·바다·우주 등)을 하늘에 두릅니다 (끄면 원작처럼 검은 하늘)') },
       { text: tr('행동 불가 상태이상'), id: 'restrain', right: s.restrainStates === true ? tr('켬') : tr('끔'), desc: tr('수면·스턴 등에 걸리면 원작처럼 그동안 움직이거나 공격할 수 없습니다 (끄면 움직일 수 있음)') },
       { text: tr('순간 노이즈 때 화면'), id: 'noiseView', right: s.noiseView === 'follow' ? tr('머리를 따라옴') : tr('멈춤 (원작)'), desc: tr('원작은 순간 노이즈 동안 화면이 그대로 멈춥니다 · 헤드셋에서 어지러우면 머리를 따라오게 바꾸세요 (게임은 어느 쪽이든 멈춥니다)') },
@@ -2945,7 +2945,7 @@ export class UI {
         if (it.id === 'hitShake') s.hitShake = s.hitShake === false;
         if (it.id === 'knock') s.hitKnockback = s.hitKnockback === false;
         if (it.id === 'scenery') { s.scenery = s.scenery === false; G.rebuildMapView?.(G.arena?.open || null); }
-        if (it.id === 'solidArt') { s.solidArt = s.solidArt === false; G.combat?.allies?.relook(true); G.rebuildMapView?.(G.arena?.open || null); }
+        if (it.id === 'solidArt') { s.solidArt = s.solidArt === false; G.rebuildMapView?.(G.arena?.open || null); }
         if (it.id === 'sky') { s.sky = s.sky === false; G.sky?.refresh(); }
         if (it.id === 'restrain') s.restrainStates = s.restrainStates !== true;
         if (it.id === 'fxNoise') s.fxNoise = s.fxNoise === false;

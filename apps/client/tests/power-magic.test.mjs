@@ -35,17 +35,33 @@ function world(t, rows = HALL) {
 }
 const shot = (w, e, x, y, v = 12) => { const p = { owner: 'enemy', enemy: e, skill: { id: 5 }, life: 3, homing: 2, steer: 1, accel: 0, gravity: 0, speed: v, mesh: { position: w.at(x, y).setY(1.4) }, vel: new THREE.Vector3(-v, 0, 0) }; w.combat.projectiles.push(p); return p; };
 
-test('Serious Punch takes every point of MP, needs its least, and hits harder the more it took', t => {
-  const hurt = mp => { const w = world(t), e = w.enemy(8, 6), c = cheatOf('punch'); w.cheat.take('punch'); w.player.mp = mp; w.run(0.2); assert.equal(cheatPrice(c).mp, Math.max(c.mp, mp)); w.run(1.4, true); assert.equal(w.player.mp, mp < c.mp ? mp : 0); w.run(3); return e.b.mhp - e.b.hp; };
-  assert.equal(hurt(cheatOf('punch').mp - 1), 0);
-  const weak = hurt(cheatOf('punch').mp), full = hurt(1000);
-  assert.ok(weak > 0 && full > weak * 1.8, `${weak} ${full}`);
+test('Serious Punch charges a fixed 60 MP once and scales with charge, independent of MP reserves', t => {
+  const hurt = (mp, held = 1.4, mcr = 1, mmp = 1000) => {
+    const w = world(t), e = w.enemy(8, 6), cost = 60 * mcr;
+    Object.assign(w.player, { mp, mmp, mcr });
+    w.cheat.take('punch'); w.run(0.2);
+    const quote = cheatPrice(cheatOf('punch'));
+    assert.equal(quote.mp, cost);
+    assert.equal(quote.label, `MP ${cost}`);
+    assert.equal(quote.enough, mp >= cost);
+    w.run(held, true); w.run(3);
+    assert.equal(w.player.mp, mp < cost ? mp : mp - cost);
+    return e.b.mhp - e.b.hp;
+  };
+  assert.equal(hurt(59), 0);
+  const full = hurt(100, 1.4, 1, 100);
+  assert.ok(full > 0);
+  assert.equal(hurt(60), full);
+  assert.equal(hurt(1000), full);
+  assert.equal(hurt(30, 1.4, 0.5), full);
+  const quick = hurt(100, 0.2);
+  assert.ok(quick > 0 && quick < full);
 });
 
-test('Void Purple hits each on its way once, a boss less, and leaves no one held', t => {
+test('Void Purple hits each on its way once, including a boss, and leaves no one held', t => {
   const w = world(t), e = w.enemy(8, 6), boss = w.enemy(10, 6, { boss: true }), off = w.enemy(8, 1); w.cast('void', 1.8, 4);
   assert.equal(w.struck.filter(s => s.e === e).length, 1); assert.equal(w.struck.filter(s => s.e === boss).length, 1); assert.equal(off.b.hp, off.b.mhp);
-  assert.ok(w.struck.find(s => s.e === boss).v < w.struck.find(s => s.e === e).v * 0.5); assert.deepEqual([boss.fx, boss.fy], [10, 6]);
+  assert.equal(w.struck.find(s => s.e === boss).v, w.struck.find(s => s.e === e).v); assert.deepEqual([boss.fx, boss.fy], [10, 6]);
 });
 
 test('the Endless Armory is made of what one owns, and the more of it the harder it strikes', t => {

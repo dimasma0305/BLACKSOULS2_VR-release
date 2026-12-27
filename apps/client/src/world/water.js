@@ -12,7 +12,7 @@ import { FINE, PIT, dip, landOf, spanOf } from './craters.js';
 import { aside } from './borders.js';
 import { worldFx } from './worldfx.js';
 import { pixelTexture } from '../data/assets.js';
-import { WAVES, Waves, sunken } from './waves.js';
+import { WAVES, Waves, bedDepth, visibleDepth, sunken } from './waves.js';
 
 const T = 1.5;                                        // metres a tile (mapmesh.js)
 export const WATER = {
@@ -156,8 +156,10 @@ const TOP = `
   float broken = 0.0;
   for (int i = 0; i < ${RINGS}; i++) {
     if (i >= ringCount) break;
-    vec2 from = at.xz - ring[i].xy; float d = length(from), t = richTime - ring[i].z, front = d - t * 1.5;
-    if (t < 0.0 || t > 5.0 || front > 0.6) continue;
+    float t = richTime - ring[i].z;
+    if (t < 0.0 || t > 5.0 || ring[i].w == 0.0) continue;
+    vec2 from = at.xz - ring[i].xy; float d = length(from), front = d - t * 1.5;
+    if (front > 0.6) continue;
     float high = ring[i].w * exp(-t * 0.9) * exp(-front * front * (front > 0.0 ? 9.0 : 1.4)) / (0.7 + d * 0.5) * smoothstep(0.0, 0.12, deep);
     n.xz += from / max(d, 0.02) * sin(front * 17.0) * high * 0.6;
     broken += high * smoothstep(0.55, 1.0, cos(front * 17.0)) * exp(-t * 1.6);
@@ -269,23 +271,35 @@ export const floodBasin = (water, land, banks) => connected(water, land, banks, 
 
 // Share vertices within each pool tile. Sample at the same resolution as
 // the ground, including narrow cuts between two coarse blast craters.
-function poolTile(b, land, { x, y, floor, n, level, source }) {
-  // Fully submerged interiors only need a single quad. Keep the fine
-  // grid where the waterline crosses the terrain.
-  const grid=land.tile(x,y).h;
-  if (grid && floor+land.h(x*FINE+FINE/2,y*FINE+FINE/2)<level-3 &&
-      grid.every(v=>floor+v<level-.1) && Math.max(land.h((x+1)*FINE,y*FINE),
-        land.h(x*FINE,(y+1)*FINE),land.h((x+1)*FINE,(y+1)*FINE))+floor<level-.1) n = 1;
-  const start = b.lvl.length, step = FINE / n;
+function poolDetail(land, { x, y, floor, n, level }) {
+  const grid = land.tile(x, y).h;
+  if (!grid || floor + grid[FINE * FINE / 2 + FINE / 2] >= level - 3) return n;
+  for (let i = 0; i < grid.length; i++) if (floor + grid[i] >= level - 0.1) return n;
+  return Math.max(land.h((x+1)*FINE,y*FINE), land.h(x*FINE,(y+1)*FINE),
+    land.h((x+1)*FINE,(y+1)*FINE)) + floor < level - 0.1 ? 1 : n;
+}
+
+// Size the buffers once per water material. Keep the comparisons at full
+// precision so a shoreline exactly on a grid sample keeps the same triangles.
+function poolTile(b, land, { x, y, floor, level, source }, n) {
+  const start = b.used, step = FINE / n, grid = land.tile(x,y).h;
   for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
-    const bed = floor + land.h(x * FINE + i * step, y * FINE + j * step);
-    b.pos.push((x + i / n) * T, level, (y + j / n) * T);
-    b.nor.push(0, 1, 0);
-    b.col.push(...source.tone);
-    b.lvl.push(bed);
+    const height = i < n && j < n && grid ? grid[j * step * FINE + i * step] :
+      land.h(x * FINE + i * step, y * FINE + j * step);
+    const bed = floor + height, k = b.used++, p = k * 3;
+    b.pos[p] = (x + i/n) * T; b.pos[p+1] = level; b.pos[p+2] = (y + j/n) * T;
+    b.nor[p+1] = 1;
+    b.col[p] = source.tone[0]; b.col[p+1] = source.tone[1]; b.col[p+2] = source.tone[2];
+    b.lvl[k] = bed;
+    b.wet[k] = +(bed <= level + 0.02);
     if (i && j) {
       const a = start + (j - 1) * (n + 1) + i - 1, c = a + n + 1;
-      if (Math.min(b.lvl[a], b.lvl[a + 1], b.lvl[c], bed) <= level + 0.02) b.idx.push(a, c, a + 1, a + 1, c, c + 1);
+      if (b.wet[a] || b.wet[a+1] || b.wet[c] || b.wet[k]) {
+        const f = b.count;
+        b.idx[f] = a; b.idx[f+1] = c; b.idx[f+2] = a+1;
+        b.idx[f+3] = a+1; b.idx[f+4] = c; b.idx[f+5] = c+1;
+        b.count += 6;
+      }
     }
   }
 }
@@ -301,6 +315,13 @@ export class Water {
       if (tone) cells.set(key(c.x, c.y), { ...c, level: c.wade ? c.y0 - WATER.sunk : c.y0, tone });
     }
     this.count = cells.size; this.byCell = cells; this.open = [];
+    // Grid nodes and the volume solver's half-step centres are distinct.
+    // Pack only authored water, never the whole map or its dry envelope.
+    if (WATER.parts === 4 && cells.size <= 1024) {
+      let slot = 0;
+      for (const c of cells.values()) { c.depthSlot = slot; slot += 32; }
+      this.depthSlots = slot;
+    }
     if (!cells.size) return;
     const mean = px => { if (!px) return [104, 96, 78]; let s = [0, 0, 0], n = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 100) { n++; for (let j = 0; j < 3; j++) s[j] += px[i + j]; } return n ? s.map(v => v / n) : [104, 96, 78]; };
     const shores = new Map(), rim = new Map();
@@ -374,9 +395,11 @@ export class Water {
     }
     const built = (b, name) => {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3)); g.setAttribute(name, new THREE.Float32BufferAttribute(b.lvl, 1)); g.setIndex(b.idx);
-      if (b.uv?.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv.flat(), 2));
+      const attr = (a, n) => a instanceof Float32Array ? new THREE.BufferAttribute(a, n) : new THREE.Float32BufferAttribute(a, n);
+      g.setAttribute('position', attr(b.pos, 3)); g.setAttribute('normal', attr(b.nor, 3));
+      g.setAttribute('color', attr(b.col, 3)); g.setAttribute(name, attr(b.lvl, 1));
+      g.setIndex(ArrayBuffer.isView(b.idx) ? new THREE.BufferAttribute(b.idx, 1) : b.idx);
+      if (b.uv?.length) g.setAttribute('uv', attr(ArrayBuffer.isView(b.uv) ? b.uv : b.uv.flat(), 2));
       return g;
     };
     this.built = built;
@@ -394,10 +417,19 @@ export class Water {
     this.bedMesh = this.add(built(bot, 'level'), this.bedMat, false);
     for (const t of tops.values()) t.mesh = this.add(built(t, 'bed'), this.topMats.get(t.murky), true);
     this.tops = tops;
-    this.addLive(); if (cells.size) Water.practise();
+    this.addLive();
     this.lakes=lakesOf(this, DEEP-WATER.sunk, loops);
     this.waves.conserve=this.lakes.some(l=>!l.open);
     this.float(mesh, cells);
+    // These interpolation weights depend only on the authored bank.
+    // Prepare small shores while loading instead of on the first flood.
+    if (this.depthSlots) for (const [id,bank] of this.spots) {
+      const c = cells.get(id), weights = bank.columnWeights = new Float64Array(16);
+      for (let j=0;j<4;j++) for (let i=0;i<4;i++) {
+        weights[j*4+i] = this.lay((c.x+(i+.5)/4)*T,(c.y+(j+.5)/4)*T).k;
+      }
+    }
+    if (cells.size) this.practise();
     for (const cell of cells.values()) for (const p of cell.parts) { hidePart(p); this.hidden.push(p); }
   }
   surface(murky) {
@@ -405,7 +437,7 @@ export class Water {
     return dressed(mat, { vert: TOP_VERT, pars: TOP_PARS, cuts: [['#include <opaque_fragment>', `${TOP}\n#include <opaque_fragment>`]], extra: { ...this.uniforms, murk: { value: murky ? 3.6 : 1.25 } }, key: 'lake-top' });
   }
   // (gone through once behind the loading screen, or the first blow of all would hold the picture up)
-  static practise() {
+  practise() {
     if (Water.practised) return;
     Water.practised = true;
     const w = new Waves();
@@ -413,6 +445,12 @@ export class Water {
     w.press({ x: 0, z: 0, r: 5, head: 20, for: 0.2, swirl: 2 });
     for (let i = 0; i < 24; i++) w.update(WAVES.step * 1.01);
     w.freeze(0, 0, 4); w.update(WAVES.step * 1.01);
+    // Warm the aligned shore reader on private arrays. A first strike
+    // otherwise takes the generic dry path through JIT compilation too.
+    const c = this.cells[0];
+    if (!this.meshes.isSolid || !this.meshes.isPit || !this.meshes.floorAt) return;
+    w.stop();
+    w.begin((c.x+0.5)*T,(c.y+0.5)*T,this.probe());
   }
   addLive() {
     const n = WAVES.n, g = new THREE.BufferGeometry(), pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), idx = new Uint16Array((n - 1) * (n - 1) * 6);
@@ -437,6 +475,11 @@ export class Water {
   }
   // ---- ground blown open beside it (craters.js, combat/breach.js) -------------------------------------------
   // the bank at a spot (m): { y, k, level } - k: how much of a dip shows there, none far out - or null where there is none
+  hasBank(x, z) {
+    if (!this.group) return false;
+    const cx = Math.floor(x / T), cy = Math.floor(z / T);
+    return cx >= 0 && cy >= 0 && cx < this.w && cy < this.h && this.spots.has(cx + cy * this.w);
+  }
   lay(x, z) {
     if (!this.group) return null;
     const cx = Math.floor(x / T), cy = Math.floor(z / T), s = cx >= 0 && cy >= 0 && cx < this.w && cy < this.h && this.spots.get(cx + cy * this.w);
@@ -449,16 +492,30 @@ export class Water {
   }
   // the water at any spot: { level, y } - y: its bed - or null; a crater it ran into is water too
   at(x, z) {
-    const o = this.lying(x, z);
-    if (!o) return null;
-    // The live solver already sampled the carved bed. Do not evaluate
-    // every past strike again for a result that would be overwritten.
-    const w = this.waves.on && this.waves.at(x,z);
+    // Authored water always passes the shoreline test. In that case a
+    // live wave already has the exact bed and we can skip bank interpolation.
+    // Flooded craters must still pass lying() even inside the wave grid.
+    let authored = false;
+    if (this.group && this.byCell) {
+      if (x < 0 || z < 0 || x >= this.w * T || z >= this.h * T) return null;
+      const id = Math.floor(x / T) + Math.floor(z / T) * this.w;
+      authored = this.byCell.has(id);
+      if (!authored && !this.flooded?.has(id)) return null;
+    }
+    let o = authored ? null : this.lying(x, z);
+    if (!authored && !o) return null;
+    const w = this.waves.on && this.waves.at(x, z);
     if (w) {
-      o.level = Math.max(w.level,w.y); o.y = w.y;
+      const level = Math.max(w.level, w.y);
+      if (!(level > w.y + WAVES.film)) return null;
+      if (!o) return w;
+      o.level = level; o.y = w.y;
       o.vx = w.vx; o.vz = w.vz; o.ice = w.ice;
-    } else if (this.strikes.length) o.y -= this.deeper(x,z);
-    return o.level>o.y+WAVES.film?o:null;
+      return o;
+    }
+    o ||= this.lying(x, z);
+    if (this.strikes.length) o.y -= this.deeper(x, z);
+    return o.level > o.y + WAVES.film ? o : null;
   }
   // ... and where it is when nothing moves it
   still(x, z) {
@@ -527,13 +584,24 @@ export class Water {
     for (const id of ids) {
       const s = this.spots.get(id), cx = id % this.w, cy = (id / this.w) | 0;
       const deep = s.top && this.tops.get(s.kind).mesh.geometry.attributes.bed, sunk = this.sunk.get(id);
-      s.y.forEach((y, q) => {
-        const x = (cx + (q % n) / this.parts) * T, z = (cy + Math.floor(q / n) / this.parts) * T;
-        const h = y + land.at(x, z) * (1 - smooth(1.1, 2.4, Math.min(9, s.near[q])));
+      // Bank vertices line up exactly with every other terrain sample.
+      // The original shore profile is immutable across hits and rewind.
+      const weights = s.weights ||= s.near.map(d => 1 - smooth(1.1, 2.4, d));
+      const step = FINE / this.parts;
+      for (let q = 0; q < s.y.length; q++) {
+        let h = s.y[q];
+        if (weights[q]) {
+          const i = q % n, j = Math.floor(q / n);
+          const delta = land.h && Number.isInteger(step)
+            ? land.h(cx * FINE + i * step, cy * FINE + j * step)
+            : land.at((cx + i / this.parts) * T, (cy + j / this.parts) * T);
+          h += delta * weights[q];
+        }
         if (sunk) { sunk[q] = h; this.scooped = true; }
         else bed.setY(s.first + q, h);
-        if (deep) { deep.setX(s.top[1] + q, h); changed.add(deep); }
-      });
+        if (deep) deep.setX(s.top[1] + q, h);
+      }
+      if (deep) changed.add(deep);
     }
     if (ids.size) bed.needsUpdate = true;
     for (const a of changed) a.needsUpdate = true;
@@ -553,6 +621,7 @@ export class Water {
   }
   dig(craters, edges = null) {
     if (!this.group || !this.spots.size) return;
+    this.reflectedHead = null;
     const known = this.flooded, previous = this.craters || [];
     this.craters = craters;
     // Restrict live solver reads to the changed area on incremental hits.
@@ -589,7 +658,9 @@ export class Water {
       if (tile.opened) fresh = true;
     }
     if (fresh || known && known.size !== this.flooded.size) this.grew();
-    if (fresh) {
+    // A connected pool reappearing in a recorded frame is not a new
+    // impulse. Keep the historical grid and reread dirty beds at release.
+    if (fresh && !this.playingHistory) {
       const hit = craters.at(-1);
       this.fresh = !hit.half && hit.r > PIT.most ? 'basin' : 'channel';
       this.stir(hit.x, hit.z);
@@ -598,15 +669,32 @@ export class Water {
   drawPools(land) {
     if (this.pools) { for (const m of this.pools) { m.removeFromParent(); m.geometry.dispose(); } this.pools = null; }
     const by = new Map();
-    this.open=[];
+    this.open = [];
     for (const tile of this.flooded.values()) {
       const kind = tile.source.kind;
-      const b = by.get(kind) || by.set(kind, { pos: [], nor: [], col: [], lvl: [], idx: [] }).get(kind);
-      const start=b.idx.length;
-      poolTile(b, land, tile);
-      if(b.idx.length>start) this.open.push(tile);
+      const b = by.get(kind) || by.set(kind, { vertices: 0, indices: 0, used: 0, count: 0 }).get(kind);
+      const n = tile.detail = poolDetail(land, tile);
+      b.vertices += (n + 1) ** 2;
+      b.indices += n * n * 6;
     }
-    for (const [kind, b] of by) if (b.idx.length) (this.pools ||= []).push(this.add(this.built(b, 'bed'), this.topMats.get(this.tops.get(kind).murky), true));
+    for (const b of by.values()) {
+      b.pos = new Float32Array(b.vertices * 3);
+      b.nor = new Float32Array(b.vertices * 3);
+      b.col = new Float32Array(b.vertices * 3);
+      b.lvl = new Float32Array(b.vertices);
+      b.wet = new Uint8Array(b.vertices);
+      b.idx = b.vertices > 65535 ? new Uint32Array(b.indices) : new Uint16Array(b.indices);
+    }
+    for (const tile of this.flooded.values()) {
+      const b = by.get(tile.source.kind), start = b.count;
+      poolTile(b, land, tile, tile.detail);
+      if (b.count > start) this.open.push(tile);
+    }
+    for (const [kind, b] of by) if (b.count) {
+      b.idx = b.idx.subarray(0, b.count);
+      const g = this.built(b, 'bed');
+      (this.pools ||= []).push(this.add(g, this.topMats.get(this.tops.get(kind).murky), true));
+    }
   }
   balance(land) {
     if(!this.lakes) return false;
@@ -627,10 +715,11 @@ export class Water {
       c.wasHole=hole;
       const {position,bed}=c.top.mesh.geometry.attributes;
       const n=bank?this.parts:1, first=bank?bank.first:this.plain.get(id);
+      const original = this.sunk.get(id);
       for(let j=0,q=0;j<=n;j++) for(let i=0;i<=n;i++,q++) {
         position.setY(c.first+q,level);
         bottom.level.setX(first+q,level);
-        const y=this.sunk.get(id)?.[q]??bottom.position.getY(first+q);
+        const y=original?.[q]??bottom.position.getY(first+q);
         const cut=hole?this.memo((c.x+i/n)*this.parts,(c.y+j/n)*this.parts):0;
         bed.setX(c.first+q,y-cut);
       }
@@ -657,18 +746,34 @@ export class Water {
   // ---- struck by magic ---------------------------------------------------------------------------------------
   // how much is dug out of its bed at a spot, m: nothing at the shore, whose own ground craters.js digs, nor under a bridge's foot
   deeper(x, z) {
+    // off() is exactly zero on dry land and protected shallows. Avoid
+    // replaying every lake strike for rubble over a flooded land crater.
+    const cell = this.cellAt(Math.floor(x / T), Math.floor(z / T));
+    if (!cell || (cell.wade && !this.shallows)) return 0;
     let y = 0;
     for (const c of this.strikes) if (Math.abs(x - c.x) < c.reach && Math.abs(z - c.z) < c.reach) { y = 1; break; }
     return y && (y = sunken(this.strikes, x, z)) ? y * this.off(x, z) : 0;
   }
   // Keep the banks pinned. Walkable shallows take a smaller cut so a crossing stays usable.
   off(x, z) {
-    const cx = Math.floor(x / T), cy = Math.floor(z / T); let d = 9, shallow = 9;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const c = this.cellAt(cx + i, cy + j);
-      if (c && !c.wade) continue;
-      const dist = Math.hypot(Math.max((cx + i) * T - x, 0, x - (cx + i + 1) * T), Math.max((cy + j) * T - z, 0, z - (cy + j + 1) * T));
-      if (c && this.shallows) shallow = Math.min(shallow, dist);
+    const cx = Math.floor(x / T), cy = Math.floor(z / T);
+    // The authored shoreline is fixed. Store the relevant neighbours only,
+    // but decide whether to pin a shallow crossing from the current history.
+    const cache = this.bankEdges ||= new Map(), key = cx * 65536 + cy;
+    let edges = cache.get(key);
+    if (!edges) {
+      edges = [];
+      for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+        const cell = this.cellAt(i, j);
+        if (!cell || cell.wade) edges.push({ x: i * T, z: j * T, wade: !!cell });
+      }
+      cache.set(key, edges);
+    }
+    if (!edges.length) return 1;
+    let d = 9, shallow = 9;
+    for (const edge of edges) {
+      const dist = Math.hypot(Math.max(edge.x - x, 0, x - (edge.x + T)), Math.max(edge.z - z, 0, z - (edge.z + T)));
+      if (edge.wade && this.shallows) shallow = Math.min(shallow, dist);
       else d = Math.min(d, dist);
     }
     return smooth(0, 1.3, d) * (0.1 + 0.9 * smooth(0, 1.3, shallow));
@@ -685,8 +790,42 @@ export class Water {
       }
       return floors.get(k);
     };
-    return (x, z) => {
-      const o = this.still(x, z) || (x % T === 0 || z % T === 0 ? this.still(x - 1e-3, z) || this.still(x, z - 1e-3) || this.still(x - 1e-3, z - 1e-3) : null);
+    // The wave grid and the original lake bed share exact sample points.
+    // Use the strike memo from sink() only for those points. A rewind
+    // rebuilds that memo, and off-grid seam probes still use interpolation.
+    const n = this.parts, step = T / n, base = this.bankLand || (this.dug && land);
+    const sample = (x, z) => {
+      const i = x / step, j = z / step;
+      if (!Number.isInteger(i) || !Number.isInteger(j) || n * 2 !== FINE) return this.still(x, z);
+      if (i < 0 || j < 0 || i >= this.w * n || j >= this.h * n) return null;
+      const key = Math.floor(i / n) + Math.floor(j / n) * this.w;
+      const cell = this.byCell.get(key);
+      if (!cell) {
+        const pool = this.flooded?.get(key);
+        if (!pool) return null;
+        const y = pool.floor + (this.bankLand || landOf(this.craters)).h(i * 2, j * 2);
+        return y < pool.level ? {y, level: pool.level, pool: true, opened: pool.opened} : null;
+      }
+      const bank = this.spots.get(key);
+      let y = cell.level + WATER.sunk - DEEP;
+      if (bank) {
+        const q = (j % n) * (n + 1) + i % n;
+        const weights = bank.weights ||= bank.near.map(d => 1 - smooth(1.1, 2.4, d));
+        y = bank.y[q] + (base ? base.h(i * 2, j * 2) * weights[q] : 0);
+      }
+      if (this.strikes.length) y -= this.memo(i, j);
+      return {y, level: surfaceOf(cell)};
+    };
+    const seam = (x, z) => {
+      // Most nodes on a tile boundary are on dry land. Only interpolate
+      // neighbouring water or connected pools, in the original probe order.
+      const cx = Math.floor(x / T), cy = Math.floor(z / T);
+      if (cx < 0 || cy < 0 || cx >= this.w || cy >= this.h) return null;
+      const id = cx + cy * this.w;
+      return this.byCell.has(id) || this.flooded?.has(id) ? this.still(x, z) : null;
+    };
+    const probe = (x, z) => {
+      const o = sample(x, z) || (x % T === 0 || z % T === 0 ? seam(x - 1e-3, z) || seam(x, z - 1e-3) || seam(x - 1e-3, z - 1e-3) : null);
       if (o) {
         // A new narrow channel can fill over time. Recentring for it
         // must not drain an older pool that has just entered the grid.
@@ -698,6 +837,78 @@ export class Water {
       if (y === null) return null;
       return { bed: y === 'slope' ? m.floorAt(x / T - 0.5, z / T - 0.5) * T : y + (land ? land.at(x, z) : 0) };
     };
+    // Waves.read visits four adjacent samples per map tile. Resolve the
+    // tile once. Shore seams, slopes, outside cells and arbitrary probes
+    // keep the precise interpolation above. The row reader consumes the
+    // result immediately, so it can reuse a single output record.
+    if (n === 4 && step === WAVES.cell && FINE === 8) {
+      // A dry node on a seam can only borrow a surface from the three
+      // neighbouring tiles. A dry point inside a flooded tile also has
+      // to check that tile just across the node, in the same order.
+      const neighbour = (id,x,z) => {
+        if (this.byCell.has(id)) return this.still(x,z);
+        const t = this.flooded?.get(id);
+        if (!t) return null;
+        const y = t.floor + (this.bankLand || land || landOf(this.craters)).at(x,z);
+        return y < t.level ? {y,level:t.level,opened:t.opened,pool:true} : null;
+      };
+      let last = -1, cell, pool, bank, bottom, heights, dryHeights, edge;
+      const out = {bed:0, level:null, dry:false, flood:false};
+      const waterAt = id => this.byCell.has(id) || this.flooded?.has(id);
+      probe.grid = (i,j) => {
+        const cx = i >> 2, cy = j >> 2;
+        if (cx < 0 || cy < 0 || cx >= this.w || cy >= this.h) return probe(i*step,j*step);
+        const id = cx + cy*this.w;
+        if (last !== id) {
+          last = id;
+          cell = this.byCell.get(id);
+          bank = cell && this.spots.get(id);
+          pool = !cell && this.flooded?.get(id);
+          bottom = cell ? null : under(cx,cy);
+          heights = (cell ? base : pool ? this.bankLand || land : land)?.tile?.(cx,cy)?.h;
+          dryHeights = pool && this.bankLand ? land?.tile?.(cx,cy)?.h : heights;
+          edge = !cell && ((cx && waterAt(id-1)) || (cy && waterAt(id-this.w)) || (cx && cy && waterAt(id-this.w-1)));
+          if (bank) bank.weights ||= bank.near.map(d => 1 - smooth(1.1, 2.4, d));
+        }
+        const x = i & 3, z = j & 3;
+        const drop = heights ? heights[z*16 + x*2] : 0;
+        out.dry = false;
+        out.flood = fresh === 'basin';
+        if (cell) {
+          const q = z*5+x;
+          const y = bank ? bank.y[q]+drop*bank.weights[q] : cell.level+WATER.sunk-DEEP;
+          out.bed = this.strikes.length ? y-this.memo(i,j) : y;
+          out.level = surfaceOf(cell);
+        } else if (pool && pool.floor+drop < pool.level) {
+          out.bed = pool.floor+drop;
+          out.level = pool.level;
+          out.dry = fresh === 'channel' && pool.opened;
+          out.flood = !out.dry;
+        } else {
+          if ((!x || !z) && (edge || pool)) {
+            const u=i*step, v=j*step;
+            const west=x?id:cx?id-1:-1, north=z?id:cy?id-this.w:-1;
+            const o=(west>=0 && neighbour(west,u-1e-3,v)) ||
+              (north>=0 && neighbour(north,u,v-1e-3)) ||
+              (west>=0 && north>=0 && neighbour(z?west:west-this.w,u-1e-3,v-1e-3));
+            if (o) {
+              out.bed=o.y;
+              out.level=o.level;
+              out.dry=fresh==='channel' && o.opened;
+              out.flood=fresh==='basin' || (o.pool && !out.dry);
+              return out;
+            }
+          }
+          if (bottom === 'slope') return probe(i*step,j*step);
+          if (bottom === null) return null;
+          out.bed = bottom + (dryHeights ? dryHeights[z*16 + x*2] : 0);
+          out.level = null;
+          out.flood = false;
+        }
+        return out;
+      };
+    }
+    return probe;
   }
   // the bed is another than what was read: about there, or anywhere
   grew(box = null) {
@@ -762,9 +973,72 @@ export class Water {
   }
   // the bed drawn as it is dug now, about a hole
   sink(c = null) {
+    if (!this.strikes.length) {
+      // On the last rewind crossing there is no remaining cut to sample.
+      // Restore just the hidden cells, including banks that moved meanwhile.
+      for (const id of this.sunk.keys()) this.bury(id, false);
+      this.hollow.clear();
+      if (this.depthHistory) this.depthHistory.length = 0;
+      this.memo = () => 0;
+      this.scooped = true;
+      return;
+    }
     const N = this.parts, cells = new Set();
-    for (const o of c ? [c] : [...this.strikes, ...(this.was || [])]) for (let y = Math.floor((o.z - o.reach) / T); y <= Math.floor((o.z + o.reach) / T); y++) for (let x = Math.floor((o.x - o.reach) / T); x <= Math.floor((o.x + o.reach) / T); x++) { const w = x >= 0 && y >= 0 && x < this.w && y < this.h && this.byCell.get(x + y * this.w); if (w && (!w.wade || this.shallows || this.sunk.has(x + y * this.w))) cells.add(w); }
-    const memo = new Map(), low = (gx, gz) => { const k = gx*65536 + gz; if (!memo.has(k)) memo.set(k, this.deeper(gx * T / N, gz * T / N)); return memo.get(k); };
+    // Bound even an extreme strike by the actual lake. Iteration order is
+    // left-to-right within a row on both paths, including after repair.
+    for (const o of c ? [c] : [...this.strikes, ...(this.was || [])]) {
+      const left = Math.max(0, Math.floor((o.x-o.reach)/T)), right = Math.min(this.w-1, Math.floor((o.x+o.reach)/T));
+      const top = Math.max(0, Math.floor((o.z-o.reach)/T)), bottom = Math.min(this.h-1, Math.floor((o.z+o.reach)/T));
+      const add = w => {
+        if (w && (!w.wade || this.shallows || this.sunk.has(w.x + w.y*this.w))) cells.add(w);
+      };
+      if (this.cells && (right-left+1)*(bottom-top+1) > this.cells.length*2) {
+        const sorted = this.bedOrder ||= this.cells.slice().sort((a,b) => a.y-b.y || a.x-b.x);
+        for (const w of sorted) if (w.y>=top && w.y<=bottom && w.x>=left && w.x<=right) add(w);
+      } else {
+        for (let y=top; y<=bottom; y++) for (let x=left; x<=right; x++) add(this.byCell.get(x+y*this.w));
+      }
+    }
+    // A rewind commonly returns to the exact preceding strike list. Heights
+    // here are the strike contribution only, independent of land and waves.
+    // Check the entire prefix, including the shallow crossing rule, so that
+    // a local repair or a new branch cannot reuse a future excavation.
+    const recent = this.depthHistory ||= [];
+    const found = recent.findIndex(row => row.shallows === !!this.shallows &&
+      row.list.length === this.strikes.length && row.list.every((hit, i) => hit === this.strikes[i]));
+    const prev = recent[0], list = this.strikes.slice();
+    const prefix = prev && prev.list.length + 1 === list.length &&
+      prev.list.every((strike,i) => strike === list[i]) ? prev.raw : null;
+    const row = found < 0 ? { list, shallows: !!this.shallows, memo: new Map() } : recent.splice(found, 1)[0];
+    recent.unshift(row);
+    if (recent.length > 3) recent.pop();
+    const {memo} = row;
+    if (this.depthSlots && !row.raw) {
+      row.raw = new Float64Array(this.depthSlots).fill(-1);
+      row.depth = new Float64Array(this.depthSlots).fill(-1);
+    }
+    const low = (gx, gz) => {
+      if (row.raw && gx >= 0 && gz >= 0 && gx < this.w*N && gz < this.h*N) {
+        const fx = gx - Math.floor(gx), fz = gz - Math.floor(gz);
+        if (fx === fz && (fx === 0 || fx === 0.5)) {
+          const cell = this.byCell.get((gx >> 2) + (gz >> 2)*this.w);
+          if (!cell || (cell.wade && !row.shallows)) return 0;
+          const index = cell.depthSlot + (gx & 3) + (gz & 3)*4 + fx*32;
+          if (row.depth[index] >= 0) return row.depth[index];
+          const x = gx*T/N, z = gz*T/N;
+          const raw = prefix && prefix[index] >= 0
+            ? bedDepth(list,x,z,list.length-1,prefix[index]) : bedDepth(list,x,z);
+          row.raw[index] = raw;
+          const depth = visibleDepth(raw);
+          return row.depth[index] = depth ? depth * this.off(x,z) : 0;
+        }
+      }
+      const k = gx*65536 + gz, known = memo.get(k);
+      if (known !== undefined) return known;
+      const depth = this.deeper(gx * T / N, gz * T / N);
+      if (memo.size < 32768 - (this.depthSlots || 0)) memo.set(k, depth);
+      return depth;
+    };
     for (const w of cells) {
       const id = w.x + w.y * this.w; let any = false;
       for (let j = 0; j <= N && !any; j++) for (let i = 0; i <= N && !any; i++) any = low(w.x * N + i, w.y * N + j) > 0;
@@ -783,32 +1057,122 @@ export class Water {
   // (once a frame at most, however many blows there were)
   scoop() {
     this.scooped = false;
-    this.hole?.geometry.dispose();
-    if (!this.hollow.size) { this.hole?.removeFromParent(); this.hole = null; return; }
-    const N = this.parts, b = { pos: [], nor: [], col: [], lvl: [], uv: [], idx: [] }, seen = new Map(), c = new THREE.Color();
+    if (!this.hollow.size) {
+      this.hole?.geometry.dispose();
+      this.hole?.removeFromParent(); this.hole = null; return;
+    }
+    const N = this.parts, vertices = this.hollow.size * (N + 1) ** 2;
+    // Each square always has the same index order. Even when the set of
+    // tiles changes, equal-sized edits can refill the existing GPU buffers.
+    const geometry = this.hole?.geometry, a = geometry?.attributes;
+    const reuse = a?.position.count === vertices;
+    const b = reuse ? {pos:a.position.array, nor:a.normal.array, col:a.color.array,
+      lvl:a.level.array, uv:a.uv.array, idx:geometry.index.array} :
+      { pos: new Float32Array(3 * vertices), nor: new Float32Array(3 * vertices),
+      col: new Float32Array(3 * vertices), lvl: new Float32Array(vertices), uv: new Float32Array(2 * vertices),
+      idx: new (vertices > 65535 ? Uint32Array : Uint16Array)(this.hollow.size * N * N * 6) };
+    // A bounded rectangle covers adjacent squares and the one-node normal
+    // stencil. Disjoint or very large excavations keep the sparse path.
+    let x0=Infinity, z0=Infinity, x1=-Infinity, z1=-Infinity;
+    for (const w of this.hollow.values()) {
+      x0=Math.min(x0,w.x*N-1); x1=Math.max(x1,(w.x+1)*N+1);
+      z0=Math.min(z0,w.y*N-1); z1=Math.max(z1,(w.y+1)*N+1);
+    }
+    const width=x1-x0+1, area=width*(z1-z0+1);
+    let heights;
+    if (area<=65536 && area<=vertices*4) {
+      if (!(this.holeScratch?.length>=area)) this.holeScratch=new Float64Array(area);
+      heights=this.holeScratch;
+      heights.fill(NaN,0,area);
+    }
+    const seen = heights ? null : new Map(), c = new THREE.Color(), as = this.bedMesh.geometry.attributes;
+    // The pigment depends only on the exact cut and lattice point.
+    // Never cache heights, normals, lake level or the original silt here.
+    const row = this.depthSlots && this.depthHistory?.[0];
+    const pigment = row && (row.pigment ||= new Float32Array(this.cells.length*(N+1)**2*3).fill(NaN));
+    const mud = [92,78,58], clayTone = [128,92,60], rockTone = [92,88,84], eTone = [0,0,0];
+    let count = 0, index = 0;
     // (a node is asked of a cell it belongs to, never of one beside it; where no water is, it is as high as who asks)
     const e = 1e-4, own = (gx, gz) => {
-      for (const [a, c] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+      for (let p = 0; p < 4; p++) {
+        const a = -(p & 1), c = -(p >> 1);
         const w = this.byCell.get(Math.floor((gx + a) / N) + Math.floor((gz + c) / N) * this.w), x = gx * T / N, z = gz * T / N;
-        if (w && (!w.wade || this.shallows) && gx + a >= 0 && gx + a < this.w * N) { const o = this.lying(clip(x, w.x * T + e, (w.x + 1) * T - e), clip(z, w.y * T + e, (w.y + 1) * T - e)); return o ? o.y : w.level + WATER.sunk - DEEP; }
+        if (w && (!w.wade || this.shallows) && gx + a >= 0 && gx + a < this.w * N) {
+          if (!this.spots.has(w.x + w.y * this.w)) return w.level + WATER.sunk - DEEP;
+          return this.lying(clip(x, w.x * T + e, (w.x + 1) * T - e), clip(z, w.y * T + e, (w.y + 1) * T - e)).y;
+        }
       }
       return null;
     };
-    const y = (gx, gz, or) => { const k = `${gx},${gz}`; if (!seen.has(k)) seen.set(k, [own(gx, gz), this.memo(gx, gz)]); const v = seen.get(k); return v[0] === null ? or : v[0] - v[1]; };
-    for (const w of this.hollow.values()) {
-      // (what a bank is drawn with it keeps)
-      const first = b.lvl.length, bank = this.spots.get(w.x + w.y * this.w), as = this.bedMesh.geometry.attributes;
-      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-        const f = bank ? bank.first + j * (N + 1) + i : -1;
-        const gx = w.x * N + i, gz = w.y * N + j, h = y(gx, gz, w.level), s = T / N, dx = y(gx - 1, gz, h) - y(gx + 1, gz, h), dz = y(gx, gz - 1, h) - y(gx, gz + 1, h), l = Math.hypot(dx, 2 * s, dz), d = seen.get(`${gx},${gz}`)[1], g = hash(gx * 0.7, gz * 0.7);
-        b.pos.push(gx * s, h, gz * s); b.nor.push(dx / l, 2 * s / l, dz / l); b.lvl.push(surfaceOf(w)); b.uv.push(bank ? [as.uv.getX(f), as.uv.getY(f)] : this.blank);
-        // (mud, then clay, then dark stone; each in bands)
-        const k = smooth(0, 0.5, d), band = 0.86 + 0.2 * Math.sin(d * 5 + g), clay = smooth(0.6, 1.8, d + g * 0.5), rock = smooth(2.2, 3.6, d + g * 0.8), mud = [92, 78, 58], e = [0, 1, 2].map(q => ((mud[q] * (1 - clay) + [128, 92, 60][q] * clay) * (1 - rock) + [92, 88, 84][q] * rock) * band);
-        const o = bank ? [as.color.getX(f), as.color.getY(f), as.color.getZ(f)] : this.silt(null, 9, w.level - h - d, w.tone); c.setRGB(e[0] / 255, e[1] / 255, e[2] / 255, THREE.SRGBColorSpace);
-        b.col.push(o[0] * (1 - k) + c.r * k, o[1] * (1 - k) + c.g * k, o[2] * (1 - k) + c.b * k);
+    const y = (gx, gz, fallback) => {
+      if (heights) {
+        const at=(gz-z0)*width+gx-x0;
+        let h=heights[at];
+        if (h!==h) {
+          const base=own(gx,gz);
+          heights[at]=h=base===null ? Infinity : base-this.memo(gx,gz);
+        }
+        return h===Infinity ? fallback : h;
       }
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = first + j * (N + 1) + i; b.idx.push(a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2); }
+      const key = gx * 65536 + gz;
+      let value = seen.get(key);
+      if (value === undefined) {
+        const base = own(gx, gz);
+        value = base === null ? null : base - this.memo(gx, gz);
+        seen.set(key, value);
+      }
+      return value ?? fallback;
+    };
+    const step = T / N;
+    for (const w of this.hollow.values()) {
+      const first = count, bank = this.spots.get(w.x + w.y * this.w), level = surfaceOf(w);
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++, count++) {
+        const f = bank ? bank.first + j * (N + 1) + i : -1;
+        const gx = w.x * N + i, gz = w.y * N + j, h = y(gx, gz, w.level);
+        const dx = y(gx - 1, gz, h) - y(gx + 1, gz, h), dz = y(gx, gz - 1, h) - y(gx, gz + 1, h);
+        const l = Math.hypot(dx, 2 * step, dz), d = this.memo(gx, gz);
+        const at = count * 3;
+        b.pos[at] = gx * step; b.pos[at+1] = h; b.pos[at+2] = gz * step;
+        b.nor[at] = dx/l; b.nor[at+1] = 2*step/l; b.nor[at+2] = dz/l;
+        b.lvl[count] = level;
+        b.uv[count*2] = bank ? as.uv.getX(f) : this.blank[0];
+        b.uv[count*2+1] = bank ? as.uv.getY(f) : this.blank[1];
+        const paint = pigment && ((w.depthSlot/32)*(N+1)**2 + count-first)*3;
+        if (pigment && d>=0.5 && !Number.isNaN(pigment[paint])) {
+          b.col[at]=pigment[paint]; b.col[at+1]=pigment[paint+1]; b.col[at+2]=pigment[paint+2];
+          continue;
+        }
+        const g = hash(gx * 0.7, gz * 0.7);
+        const k = smooth(0, 0.5, d), band = 0.86 + 0.2 * Math.sin(d * 5 + g);
+        const clay = smooth(0.6, 1.8, d + g * 0.5), rock = smooth(2.2, 3.6, d + g * 0.8);
+        for (let q = 0; q < 3; q++) eTone[q] = ((mud[q]*(1-clay) + clayTone[q]*clay)*(1-rock) + rockTone[q]*rock)*band;
+        c.setRGB(eTone[0]/255, eTone[1]/255, eTone[2]/255, THREE.SRGBColorSpace);
+        // Fully exposed clay and rock have no remaining silt component.
+        // Away from banks the original deep bed has a constant tint.
+        if (k === 1) {
+          b.col[at] = c.r; b.col[at+1] = c.g; b.col[at+2] = c.b;
+          if (pigment) { pigment[paint]=c.r; pigment[paint+1]=c.g; pigment[paint+2]=c.b; }
+        } else {
+          const depth = w.level - h - d;
+          const o = bank ? null : depth >= 1.3 ? (w.deepSilt ||= this.silt(null,9,1.3,w.tone)) : this.silt(null,9,depth,w.tone);
+          b.col[at] = (bank ? as.color.getX(f) : o[0])*(1-k) + c.r*k;
+          b.col[at+1] = (bank ? as.color.getY(f) : o[1])*(1-k) + c.g*k;
+          b.col[at+2] = (bank ? as.color.getZ(f) : o[2])*(1-k) + c.b*k;
+        }
+      }
+      if (reuse) continue;
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const a = first + j * (N + 1) + i;
+        b.idx[index++] = a; b.idx[index++] = a+N+1; b.idx[index++] = a+1;
+        b.idx[index++] = a+1; b.idx[index++] = a+N+1; b.idx[index++] = a+N+2;
+      }
     }
+    if (reuse) {
+      for (const attr of Object.values(a)) attr.needsUpdate=true;
+      geometry.boundingSphere=geometry.boundingBox=null;
+      return;
+    }
+    geometry?.dispose();
     const g = this.built(b, 'level');
     if (this.hole) this.hole.geometry = g; else { this.hole = this.add(g, this.bedMat, false); this.hole.name = 'lake-hole'; }
   }
@@ -816,7 +1180,18 @@ export class Water {
   mend(since, at = null, r = 0, playback = false) {
     if (!this.group || !this.strikes.length && !this.waves.on) return;
     const left = this.strikes.filter(c => (at ? Math.hypot(c.x - at.x, c.z - at.z) > r : c.born < since));
-    if (left.length < this.strikes.length) { this.was = this.strikes; this.strikes = left; this.shallows = left.some(s => s.shallows); this.sink(); this.was = null; this.settleBed(); this.scoop(); this.grew(); }
+    if (left.length < this.strikes.length) {
+      this.was = this.strikes;
+      this.strikes = left;
+      this.shallows = left.some(s => s.shallows);
+      this.sink();
+      this.was = null;
+      this.settleBed();
+      // flow(0) publishes the bed before rendering a held Time frame.
+      // Merge bank edits and strike removal into one visible mesh.
+      if (!playback || !this.playingHistory) this.scoop();
+      this.grew();
+    }
     // RewindScene supplies the full dynamic patch during playback.
     if (playback) return;
     if (!at && since === -Infinity) { this.waves.stop(); this.cold = []; } else if (this.waves.on) this.reread(this.probe());
@@ -862,23 +1237,37 @@ export class Water {
     const u = this.uniforms, r = this.renderer, M = WATER.mirror;
     if (!u) return;
     if (!r || !scene || !camera || r.xr?.isPresenting || this.broken) { u.mirrorOn.value = 0; return; }
-    let best = null, near = M.far;
+    // A held camera sees the same plane until the lake changes. Reuse its
+    // matrix and visibility test too, including during reverse playback.
+    const now = performance.now(), took = Math.min(200, now - (this.last || now));
+    this.last = now; this.slow = (this.slow || 0) * 0.9 + took * 0.1;
+    const busy = this.slow > M.busy || this.playingHistory;
+    // Only hold a stable plane. A fresh drawdown sets away immediately.
+    const hold = this.playingHistory ? 105 : busy ? 90 : 36;
+    camera.updateWorldMatrix(true, false);
+    whole.multiplyMatrices(camera.projectionMatrix, seen.copy(camera.matrixWorld).invert());
+    if (!this.away && u.mirrorOn.value && this.reflectedView?.equals(whole) &&
+        this.reflectedHead?.equals(head) && now - this.reflectedAt < hold) return;
+    let best = null, near = M.far*M.far;
     const consider=c=>{
-      const d=Math.hypot((c.x+.5)*T-head.x,(c.y+.5)*T-head.z);
+      const dx=(c.x+.5)*T-head.x, dz=(c.y+.5)*T-head.z;
+      const d=dx*dx+dz*dz;
       if(d<near && head.y>surfaceOf(c)) { near=d; best=c; }
     };
     this.cells.forEach(consider);
     this.open.forEach(consider);
     if (!best) { u.mirrorOn.value = 0; return; }
-    const now = performance.now(), took = Math.min(200, now - (this.last || now));
-    this.last = now; this.slow = (this.slow || 0) * 0.9 + took * 0.1;
-    // (not when no water is to be seen, seldom while there is much to do; and at once when it comes into view)
-    camera.updateWorldMatrix(true, false);
-    sight.setFromProjectionMatrix(whole.multiplyMatrices(camera.projectionMatrix, seen.copy(camera.matrixWorld).invert()));
+    sight.setFromProjectionMatrix(whole);
     const visible=c=>sight.intersectsSphere(tile.set(spot.set((c.x+.5)*T,surfaceOf(c),(c.y+.5)*T),T));
     if (!this.cells.some(visible) && !this.open.some(visible)) { this.away = true; return; }
-    const busy = this.slow > M.busy;
-    if (this.frame++ % (busy ? M.seldom : M.every) && !this.away && u.mirrorOn.value && Math.abs(surfaceOf(best) - u.mirrorAt.value) < 0.01) return;
+    // Reuse the planar reflection while looking at the same stretch of
+    // water. Bound the age so moving actors still update in a fixed view.
+    const stable = !this.away && u.mirrorOn.value && Math.abs(surfaceOf(best) - u.mirrorAt.value) < 0.01;
+    if (stable && this.reflectedView?.equals(whole) && now - this.reflectedAt < hold) return;
+    if (this.frame++ % (busy ? M.seldom : M.every) && stable && now - this.reflectedAt < 110) return;
+    (this.reflectedView ||= new THREE.Matrix4()).copy(whole);
+    (this.reflectedHead ||= new THREE.Vector3()).copy(head);
+    this.reflectedAt = now;
     this.away = false;
     const size = r.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(64, Math.floor(size.x * M.scale)), h = Math.max(64, Math.floor(size.y * M.scale));
     if (!this.sheet || this.sheet.width !== w || this.sheet.height !== h) {
@@ -904,7 +1293,7 @@ export class Water {
     u.mirrorFrom.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse);
     // (nor the player's own hands and windows, nor the water)
     let own = camera; while (own.parent && own.parent !== scene) own = own.parent;
-    const hide = [own, this.group, ...scene.children.filter(o => ['motes', 'world-weather', 'exit-markers'].includes(o.name)), ...(busy ? scene.children.find(o => o.name === 'combat')?.children.filter(o => o.name === 'chunks' || o.name === 'breakables') || [] : [])].filter(o => o.visible), auto = scene.matrixWorldAutoUpdate, target = r.getRenderTarget(), wasAuto = r.autoClear;
+    const hide = [own, this.group, ...scene.children.filter(o => ['motes', 'world-weather', 'exit-markers'].includes(o.name)), ...(this.slow > M.busy ? scene.children.find(o => o.name === 'combat')?.children.filter(o => o.name === 'chunks' || o.name === 'breakables') || [] : [])].filter(o => o.visible), auto = scene.matrixWorldAutoUpdate, target = r.getRenderTarget(), wasAuto = r.autoClear;
     for (const o of hide) o.visible = false;
     // (where all was a moment ago is near enough: the picture itself comes at once after)
     scene.matrixWorldAutoUpdate = false;

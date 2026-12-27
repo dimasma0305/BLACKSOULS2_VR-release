@@ -11,6 +11,30 @@ const TAU = Math.PI * 2, dice = n => { const s = Math.sin(n * 127.1 + 11.7) * 43
 export const waterSkin = () => worldFx(new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, specular: 0xdfeef5, shininess: 70, emissive: 0x0d161a }), 'map');
 export const dropSkin = () => worldFx(new THREE.MeshPhongMaterial({ color: 0xc4dbe4, transparent: true, opacity: 0.82, depthWrite: false, specular: 0xffffff, shininess: 90, emissive: 0x1a262b }), 'map');
 
+// Each ring shares its angles. Keep the last jet vertex at 2π, while
+// the torn crown wraps exactly to zero as it did before.
+const angles = Array.from({length:SPLASH.round+1},(_,k)=>{
+  const a = k / SPLASH.round * TAU;
+  return {a,x:Math.cos(a),z:Math.sin(a)};
+});
+const profiles = new WeakMap();
+function fingers(g, seed) {
+  let f = profiles.get(g);
+  if (f && f.seed === seed) return f;
+  if (!f) {
+    const column = () => new Float64Array(SPLASH.round);
+    f = {spur:column(),slow:column(),tear:column()};
+    profiles.set(g,f);
+  }
+  f.seed = seed;
+  for (let k=0;k<SPLASH.round;k++) {
+    f.spur[k] = 0.65*dice((k>>2)+seed*31) + 0.35*dice(k+seed*17);
+    f.slow[k] = 0.5 + 0.5*Math.sin(angles[k].a*3+seed*5);
+    f.tear[k] = 0.3 + 0.7*dice(k*7+seed)**0.7;
+  }
+  return f;
+}
+
 // an empty crown: rings of points from the water (row 0) to its torn top, then the same for the jet
 export function crownGeometry() {
   const { round, rows } = SPLASH, n = (round + 1) * rows * 2, idx = [], g = new THREE.BufferGeometry();
@@ -27,25 +51,35 @@ export function crownGeometry() {
 // how it stands t seconds after the blow. power 0-1.5 (a stone - a meteor), wide: m from the middle to where it breaks out
 export function shapeCrown(g, t, power, wide, seed = 1) {
   const { round, rows, pull } = SPLASH, p = g.attributes.position, c = g.attributes.color, up = 1.6 + 3.4 * power, emit = 0.1 + 0.1 * power;
+  const f = fingers(g,seed), thin = Math.max(0,1-t/(0.42+0.3*power));
   let high = 0;
-  for (let r = 0; r < rows; r++) for (let k = 0; k <= round; k++) {
-    // (the top left the water first; every finger as hard as it likes)
-    const a = k % round / round * TAU, s = r / (rows - 1), i = r * (round + 1) + k, spur = 0.65 * dice((k % round >> 2) + seed * 31) + 0.35 * dice(k % round + seed * 17), slow = 0.5 + 0.5 * Math.sin(a * 3 + seed * 5);
-    const v = up * (0.5 + 0.24 * slow + 0.62 * spur * spur * s), age = Math.max(0, t - (1 - s) * emit), out = wide + (0.7 + 1.1 * power) * (0.75 + 0.4 * spur) * age + wide * 0.35 * (1 - s) * Math.min(1, t * 4);
-    const y = Math.max(-0.05, v * age - pull * age * age / 2) * (0.25 + 0.75 * s);
-    p.setXYZ(i, Math.cos(a) * out, y, Math.sin(a) * out);
-    high = Math.max(high, y);
-    // (it thins as it widens, and tears from the top)
-    const thin = Math.max(0, 1 - t / (0.42 + 0.3 * power)), torn = Math.max(0, 1 - Math.max(0, s - 0.2) * (0.25 + 2.6 * (1 - spur))) * (0.3 + 0.7 * dice(k % round * 7 + seed) ** 0.7) * (r === rows - 1 ? 0 : 1), foam = 0.35 + 0.65 * s;
-    c.setXYZW(i, 0.42 + 0.42 * foam, 0.55 + 0.37 * foam, 0.60 + 0.36 * foam, Math.min(0.8, 0.95 * thin * torn * Math.min(1, y * 14 + 0.25)));
+  for (let r=0;r<rows;r++) {
+    const s = r/(rows-1), age = Math.max(0,t-(1-s)*emit), foam = 0.35+0.65*s;
+    const drift = wide*0.35*(1-s)*Math.min(1,t*4);
+    for (let k=0;k<=round;k++) {
+      const col=k%round, i=r*(round+1)+k, a=angles[col], spur=f.spur[col];
+      const v = up*(0.5+0.24*f.slow[col]+0.62*spur*spur*s);
+      const out = wide+(0.7+1.1*power)*(0.75+0.4*spur)*age+drift;
+      const y = Math.max(-0.05,v*age-pull*age*age/2)*(0.25+0.75*s);
+      p.setXYZ(i,a.x*out,y,a.z*out);
+      high = Math.max(high,y);
+      const torn = Math.max(0,1-Math.max(0,s-0.2)*(0.25+2.6*(1-spur)))*f.tear[col]*(r===rows-1?0:1);
+      c.setXYZW(i,0.42+0.42*foam,0.55+0.37*foam,0.60+0.36*foam,Math.min(0.8,0.95*thin*torn*Math.min(1,y*14+0.25)));
+    }
   }
-  const from = 0.16 + 0.12 * power, jet = Math.max(0, t - from), base = (round + 1) * rows, w = power > 0.3 ? 1 : 0;
-  for (let r = 0; r < rows; r++) for (let k = 0; k <= round; k++) {
-    const a = k / round * TAU, s = r / (rows - 1), age = Math.max(0, jet - (1 - s) * 0.12), y = Math.max(-0.05, (2.4 + 3.3 * power) * age - pull * age * age / 2) * (0.2 + 0.8 * s) * w;
-    const thick = wide * (0.42 * (1 - s) ** 1.6 + 0.07 + 0.05 * Math.sin(s * 11 + seed)) * Math.min(1, jet * 8), i = base + r * (round + 1) + k;
-    p.setXYZ(i, Math.cos(a) * thick + (dice(seed) - 0.5) * 0.3 * s * y, y, Math.sin(a) * thick);
-    high = Math.max(high, y);
-    c.setXYZW(i, 0.72, 0.84, 0.89, y > 0 ? 0.6 * Math.max(0, 1 - jet / (0.7 + 0.35 * power)) * (s > 0.99 ? 0 : 1) : 0);
+  const jet = Math.max(0,t-(0.16+0.12*power)), base = (round+1)*rows, w = power>0.3?1:0;
+  const offset=(dice(seed)-0.5)*0.3;
+  for (let r=0;r<rows;r++) {
+    const s=r/(rows-1), age=Math.max(0,jet-(1-s)*0.12);
+    const y=Math.max(-0.05,(2.4+3.3*power)*age-pull*age*age/2)*(0.2+0.8*s)*w;
+    const thick=wide*(0.42*(1-s)**1.6+0.07+0.05*Math.sin(s*11+seed))*Math.min(1,jet*8);
+    const alpha=y>0?0.6*Math.max(0,1-jet/(0.7+0.35*power))*(s>0.99?0:1):0;
+    high=Math.max(high,y);
+    for (let k=0;k<=round;k++) {
+      const i=base+r*(round+1)+k;
+      p.setXYZ(i,angles[k].x*thick+offset*s*y,y,angles[k].z*thick);
+      c.setXYZW(i,0.72,0.84,0.89,alpha);
+    }
   }
   p.needsUpdate = c.needsUpdate = true;
   smooth(g);

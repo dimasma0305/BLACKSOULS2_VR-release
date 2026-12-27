@@ -1,15 +1,17 @@
+import { jobArray } from './destruction-cpu.js';
 import { Land, idOf } from './land.js';
 import { reachOf } from './craters.js';
 
 // Use two contiguous copies. No shared data from a past or live floor
 // can become detached, even on a cancelled worker transfer.
-export function packLand(land, plan, previous) {
+export function packLand(land, plan, previous, worker = false) {
   const tiles = [], r = plan ? reachOf(plan) + 5 : Infinity;
   for (const [key, t] of land.tiles) {
     if (previous?.tiles.get(key) === t || plan && (Math.abs(t.cx * 1.5 - plan.x) > r || Math.abs(t.cy * 1.5 - plan.z) > r)) continue;
     tiles.push(t);
   }
-  const meta = new Float64Array(tiles.length * 5), heights = new Float32Array(tiles.length * 64);
+  const meta = worker ? jobArray(Float64Array,tiles.length*5) : new Float64Array(tiles.length*5);
+  const heights = worker ? jobArray(Float32Array,tiles.length*64) : new Float32Array(tiles.length*64);
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i], k = i * 5;
     meta[k] = t.cx; meta[k + 1] = t.cy; meta[k + 2] = t.floor; meta[k + 3] = t.n;

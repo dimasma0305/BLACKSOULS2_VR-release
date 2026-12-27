@@ -26,7 +26,7 @@ export class WaterHistory {
       this.source = w; this.stop = null;
       this.rows.length = 0;
     }
-    if (force) { this.stop = water.uniforms.richTime.value; this.playedGrid = null; }
+    if (force) { water.playingHistory = false; this.stop = water.uniforms.richTime.value; this.playedGrid = this.heldRow = null; }
     const rows = this.rows, last = rows.at(-1);
     if (!w.on && !last?.on) return;
     if (!force && w.on && last?.on && time - last.time < 0.125 - 1e-6) return;
@@ -50,6 +50,7 @@ export class WaterHistory {
     const w = water?.waves;
     if (!w || w !== this.source || this.stop == null) return;
     w.gpu?.invalidate();
+    water.playingHistory = true;
     water.uniforms.richTime.value = this.stop - back;
     const rows = this.rows;
     let i = rows.length - 1;
@@ -57,19 +58,29 @@ export class WaterHistory {
     const a = rows[i], b = rows[i + 1];
     water.burst = 0;
     if (!a?.on) {
+      this.heldRow = null;
       if (w.on) { w.stop(); water.shown(); }
       water.cold = [];
       return;
     }
     // Do not blend across a recentered patch or a different lakebed.
     const f = b?.on && a.grid === b.grid ? (at - a.time) / (b.time - a.time) : 0;
+    // A discontinuity (shore repair, recenter) holds the previous grid
+    // exactly. Keep its uploaded image until the next distinct sample.
+    const same = !f && w.on && this.heldRow === a && this.playedGrid === a.grid &&
+      this.playedRevision === w.revision && w.time === a.solver.time && !water.grown &&
+      this.imageVersion === water.uniforms.live?.value?.version;
+    this.heldRow = f ? null : a;
     Object.assign(w, a.solver);
     w.on = true;
     if (this.playedGrid !== a.grid || this.playedRevision !== w.revision) {
       for (const k of ['bed', 'block', 'rest']) w[k].set(a.grid[k]);
       this.playedGrid = a.grid; this.playedRevision = w.revision;
     }
-    if (!playSurface(w,a,b,f,FIELDS)) {
+    if (same) {
+      // Restore even if a local action changed ice or current at a frozen clock.
+      for (const k of FIELDS) w[k].set(a[k]);
+    } else if (!playSurface(w,a,b,f,FIELDS)) {
       for (const k of FIELDS) blend(w[k], a[k], b?.[k], f);
       w.paint();
     }
@@ -78,11 +89,16 @@ export class WaterHistory {
     water.liveOwn.stand.value = a.stand;
     water.liveOwn.murk.value = a.murk;
     water.liveMat.color.setHex(a.tone);
-    water.shown();
+    if (!same) {
+      water.shown();
+      this.imageVersion = water.uniforms.live?.value?.version;
+    }
   }
   resume(water, time) {
     if (!water?.waves || this.source !== water.waves) return;
     while (this.rows.length && this.rows.at(-1).time > time) this.rows.pop();
+    water.playingHistory = false;
+    if (water.scooped) water.scoop();
     const u = water.uniforms;
     // A discarded ripple must not fire again as the clock runs forward.
     for (const ring of u.ring.value) if (ring.z > u.richTime.value) ring.w = 0;
@@ -95,6 +111,6 @@ export class WaterHistory {
     }
     // Future captures must never associate a rewound bed with a later revision.
     if (this.playedGrid) { water.waves.revision++; this.playedGrid = null; }
-    this.stop = null;
+    this.stop = this.heldRow = null;
   }
 }

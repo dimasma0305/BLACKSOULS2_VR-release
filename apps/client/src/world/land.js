@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { impactGrid } from './surface-cpu.js';
 import { whole } from '../core/bit-by-bit.js';
-import { dipOf, isGreat, reachOf } from './craters.js';
+import { dipOf, isGreat, reachOf, sandOf } from './craters.js';
 
 const T = 1.5;                                        // metres a tile (mapmesh.js)
 export const FINE = 8, COARSE = 4, STEP = T / FINE;
@@ -76,7 +76,11 @@ export class Land {
     const accelerated = impactGrid(w*d);
     if (!accelerated && scratch.length < w*d) scratch = new Float32Array(w*d);
     const h = accelerated?.grid || scratch;
-    h.fill(0, 0, w*d);
+    const batch = accelerated?.preview && cols <= 52 && rows <= 52;
+    if (batch) {
+      accelerated.fields[11].set(down);
+      accelerated.packed.fill(0, 0, w*d);
+    } else h.fill(0, 0, w*d);
     const none = new Set(c.keep.filter(k => k[2]).map(k => idOf(k[0], k[1])));
     const opened = new Set((c.exposed || []).map(([x, y]) => idOf(x, y)));
     const tiles = new Map(this.tiles), changed = [];
@@ -87,6 +91,13 @@ export class Land {
       if (!locked) for (let j = 0; j < 3 && !hit; j++) {
         const a = k + j * n;
         hit = !!(down[a] || down[a + 1] || down[a + 2]);
+      }
+      if (batch) {
+        const idInGrid = y * cols + x;
+        accelerated.fields[12][idInGrid] = +hit;
+        if (old) accelerated.packed.set(old.h, idInGrid * 64);
+        if (hit) changed.push({id, cx, cy, old});
+        continue;
       }
       if (!hit) {
         if (old) for (let j=0; j<FINE; j++) {
@@ -106,15 +117,17 @@ export class Land {
       }
       changed.push({ id, start, cx, cy, old });
     }
-    if (accelerated) accelerated.limit(w,d,LAND.slope*STEP);
+    if (batch) accelerated.preview(cols, rows, LAND.great, LAND.slope*STEP);
+    else if (accelerated) accelerated.limit(w,d,LAND.slope*STEP);
     else whole(limitSlope(h, w, d));
     // Share a single backing store for the changed tiles of this impact.
     const store = new Float32Array(changed.length * 64);
+    if (batch) store.set(accelerated.packed.subarray(0, store.length));
     let offset = 0;
     for (const { id, start, cx, cy, old } of changed) {
       const values = store.subarray(offset, offset + 64);
       offset += 64;
-      for (let j = 0; j < FINE; j++) for (let i = 0; i < FINE; i++) values[j * FINE + i] = h[start + j * w + i];
+      if (!batch) for (let j = 0; j < FINE; j++) for (let i = 0; i < FINE; i++) values[j * FINE + i] = h[start + j * w + i];
       tiles.set(id, { cx, cy, h: values, floor: old && !old.none ? old.floor : c.floor, n: old?.n || COARSE, shore: old?.shore || !!c.shore, impact: true });
     }
     return new Land(tiles);
@@ -128,18 +141,14 @@ export class Land {
     const exposed = new Set((c.exposed || []).map(([x, y]) => idOf(x, y)));
     let n = 0;
     for (let cy = j0 >> 3; cy <= j1 >> 3; cy++) for (let cx = i0 >> 3; cx <= i1 >> 3; cx++) {
-      const fine = !great || this.grid(cx, cy) === FINE, by = fine ? 1 : 2;
-      const locked = none.has(idOf(cx, cy)), old = this.tile(cx, cy);
+      const id = idOf(cx, cy), locked = none.has(id), old = this.tiles.get(id);
+      const coarse = great && old?.n !== FINE;
       if (locked && !this.tiles.size) continue;
       for (let j = Math.max(j0, cy * 8); j <= Math.min(j1, cy * 8 + 7); j++) for (let i = Math.max(i0, cx * 8); i <= Math.min(i1, cx * 8 + 7); i++) {
         const o = (j - j0) * w + i - i0, had = old ? old.h[(j & 7) * 8 + (i & 7)] : 0;
-        h[o] = had;
-        // (between the points of a coarse one: below)
-        if (by === 2 && (i & 1 || j & 1) && i > i0 && i < i1 && j > j0 && j < j1) { h[o] = NaN; continue; }
-        if (locked) continue;
-        const v = dipOf(c, i * STEP, j * STEP);
-        if (!v) continue;
-        h[o] = dugHeight(had, v, bed);
+        if (coarse && (i & 1 || j & 1) && i > i0 && i < i1 && j > j0 && j < j1) { h[o] = NaN; continue; }
+        const v = locked ? 0 : dipOf(c, i * STEP, j * STEP);
+        h[o] = v ? dugHeight(had, v, bed) : had;
       }
       if (++n % 6 === 0) yield;
     }
@@ -152,21 +161,42 @@ export class Land {
         h[o] = (h[o - a - b] + h[o + a + b]) / 2;
       }
     }
-    yield* limitSlope(h, w, d);
+    // Borrow the shared water/impact workspace only between yields.
+    const accelerated = impactGrid(h.length);
+    if (accelerated) {
+      accelerated.grid.set(h);
+      accelerated.limit(w, d, LAND.slope * STEP);
+      h.set(accelerated.grid.subarray(0, h.length));
+    } else yield* limitSlope(h, w, d);
     yield;
     for (let cy = j0 >> 3; cy <= j1 >> 3; cy++) for (let cx = i0 >> 3; cx <= i1 >> 3; cx++) {
       if (++n % 64 === 0) yield;
       const id = idOf(cx, cy), had = tiles.get(id), opened = had?.none && exposed.has(id);
-      const t = { cx, cy, h: had ? had.h.slice() : new Float32Array(64), floor: had && !opened ? had.floor : c.floor, n: Math.max(had?.n || 0, great ? COARSE : FINE), none: (had?.none && !opened) || none.has(id), shore: had?.shore || !!c.shore };
-      let much = !!had || none.has(id);
-      for (let j = Math.max(j0, cy * 8); j <= Math.min(j1, cy * 8 + 7); j++) for (let i = Math.max(i0, cx * 8); i <= Math.min(i1, cx * 8 + 7); i++) { const v = h[(j - j0) * w + i - i0]; t.h[(j & 7) * 8 + (i & 7)] = v; if (v) much = true; }
-      // (its corners are its neighbours' first points)
-      if (much || h.length && this.edged(h, w, i0, j0, i1, j1, cx, cy)) tiles.set(id, t);
+      // Copy on the first changed sample. Keep tile metadata and the
+      // one-tile rim even when all of a new tile's own samples are zero.
+      let values = had?.h;
+      for (let j = Math.max(j0, cy * 8); j <= Math.min(j1, cy * 8 + 7); j++) {
+        let o = (j - j0) * w + Math.max(i0, cx * 8) - i0;
+        for (let i = Math.max(i0, cx * 8); i <= Math.min(i1, cx * 8 + 7); i++, o++) {
+          const k = (j & 7) * 8 + (i & 7), v = h[o];
+          if (values ? values[k] === v : !v) continue;
+          if (!values) values = new Float32Array(64);
+          else if (values === had?.h) values = values.slice();
+          values[k] = v;
+        }
+      }
+      if (!values && !none.has(id) && !this.edged(h, w, i0, j0, i1, j1, cx, cy)) continue;
+      const floor = had && !opened ? had.floor : c.floor, resolution = Math.max(had?.n || 0, great ? COARSE : FINE);
+      const protectedTile = (had?.none && !opened) || none.has(id), shore = had?.shore || !!c.shore;
+      if (had && values === had.h && !had.impact && floor === had.floor && resolution === had.n && protectedTile === had.none && shore === had.shore) continue;
+      tiles.set(id, { cx, cy, h: values || new Float32Array(64), floor, n: resolution, none: protectedTile, shore });
     }
     return new Land(tiles);
   }
   edged(h, w, i0, j0, i1, j1, cx, cy) {
-    for (let k = 0; k <= 8; k++) for (const [i, j] of [[cx * 8 + 8, cy * 8 + k], [cx * 8 + k, cy * 8 + 8]]) if (i >= i0 && i <= i1 && j >= j0 && j <= j1 && h[(j - j0) * w + i - i0]) return true;
+    const x = cx * 8 + 8, y = cy * 8 + 8;
+    if (x <= i1) for (let j = Math.max(j0, y - 8); j <= Math.min(j1, y); j++) if (h[(j - j0) * w + x - i0]) return true;
+    if (y <= j1) for (let i = Math.max(i0, x - 8); i <= Math.min(i1, x); i++) if (h[(y - j0) * w + i - i0]) return true;
     return false;
   }
 }
@@ -178,7 +208,8 @@ let prepared = false;
 export function warmImpact() {
   if (prepared) return;
   prepared = true;
-  const c = { x: 32, z: 32, r: 18, depth: 6, floor: 0, keep: [[17, 22, true], [26, 22, false]] };
+  const c = { x: 32, z: 32, r: 18, depth: 6, floor: 0, keep: Array.from({length: 12}, (_, i) => [17+i, 22, i < 3]) };
+  sandOf(c, x => x < 20);
   const land = FLAT.impact(c).impact(c), pixels = new Uint16Array(8 * 8 * 4);
   for (const t of land.tiles.values()) writeHeights(pixels, 8, 8, t, 0, land);
 }
@@ -303,6 +334,14 @@ function writeHeights(data, n, m, t, floor, land) {
   }
 }
 let shown = new Map(), size = [0, 0], middle = [0, 0], last = null;
+// An unchanged tile can gain or lose a bare grass margin on rewind.
+function sameBorder(land, id) {
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) {
+    const k = id + x * 16384 + y;
+    if (shown.get(k) !== land.tiles.get(k)) return false;
+  }
+  return true;
+}
 export function showLand(land, { w = 0, h = 0, x = 0, z = 0, opening = [] } = {}) {
   last = { w, h };
   DUG.dugOn.value = land.tiles.size || opening.length ? 1 : 0;
@@ -328,17 +367,27 @@ export function showLand(land, { w = 0, h = 0, x = 0, z = 0, opening = [] } = {}
     Math.abs((t.cx + 0.5) * T - middle[0]) < wide + 2 * T && Math.abs((t.cy + 0.5) * T - middle[1]) < long + 2 * T;
   const data = DUG.dugMap.value.image.data, next = new Map(), stay = opening.map(o => ({ ...o, a: Math.cos(o.c.way), b: Math.sin(o.c.way), R: reachOf(o.c) }));
   let some = false;
-  const row = (t, fill) => { for (let q = 0; q < 8; q++) for (let p = 0; p < 8; p++) { const o = (((t.cy * 8 + q) % m + m) % m * n + ((t.cx * 8 + p) % n + n) % n) * 4; fill(o, p, q); } some = true; };
+  let leftPixel = n, rightPixel = 0, topPixel = m, bottomPixel = 0;
+  const touch = t => {
+    const u = (t.cx * 8 % n + n) % n, v = (t.cy * 8 % m + m) % m;
+    leftPixel = Math.min(leftPixel, u); rightPixel = Math.max(rightPixel, u + 8);
+    topPixel = Math.min(topPixel, v); bottomPixel = Math.max(bottomPixel, v + 8);
+  };
+  const row = (t, fill) => { touch(t); for (let q = 0; q < 8; q++) for (let p = 0; p < 8; p++) { const o = (((t.cy * 8 + q) % m + m) % m * n + ((t.cx * 8 + p) % n + n) % n) * 4; fill(o, p, q); } some = true; };
   for (const [id, t] of shown) if (t && land.tiles.get(id) !== t) { if (!land.tiles.has(id) || !near(t)) row(t, o => { data[o] = data[o + 1] = data[o + 2] = data[o + 3] = 0; }); }
   for (const [id, t] of land.tiles) {
     if (!near(t)) continue;
-    const by = !stay.length ? stay : stay.filter(o => Math.abs((t.cx + 0.5) * T - o.c.x) < o.R + T && Math.abs((t.cy + 0.5) * T - o.c.z) < o.R + T);
+    let by = !stay.length ? stay : stay.filter(o => Math.abs((t.cx + 0.5) * T - o.c.x) < o.R + T && Math.abs((t.cy + 0.5) * T - o.c.z) < o.R + T);
+    // A long cut sweeps a thin line through a large bounding square.
+    // If every previous height is shared, the opening cannot affect it.
+    if (!t.impact && by.length && by.every(o => o.was.tiles?.get(id)?.h === t.h)) by = [];
     // (the bare strip about it reaches over from the next tile)
-    if (!by.length && shown.get(id) === t) { next.set(id, t); continue; }
+    if (!by.length && shown.get(id) === t && (t.impact || sameBorder(land, id))) { next.set(id, t); continue; }
     const floor = half(t.floor);
     // No opening blades here. Upload the live surface row by row and let
     // the final pass expand the grass-free margin around the rim.
     if (!by.length) {
+      touch(t);
       writeHeights(data, n, m, t, floor, land);
       some = true; next.set(id, t); continue;
     }
@@ -352,7 +401,12 @@ export function showLand(land, { w = 0, h = 0, x = 0, z = 0, opening = [] } = {}
   }
   for (const [id] of shown) if (!shown.get(id) && !next.has(id)) { const cx = Math.floor(id / 16384) - 4096, cy = id % 16384 - 4096; row({ cx, cy }, o => { data[o] = data[o + 1] = data[o + 2] = 0; }); }
   shown = next;
-  if (some) DUG.dugMap.value.needsUpdate = true;
+  if (some) {
+    const t = DUG.dugMap.value;
+    t.needsUpdate = true;
+    t.userData.dirtyRect = { version: t.version, x: leftPixel, y: topPixel,
+      width: rightPixel - leftPixel, height: bottomPixel - topPixel };
+  }
 }
 // on a map wider than the drawing: whether it has to be drawn anew for one who has gone on
 export const astray = (x, z) => !!last && (size[0] === LAND.view || size[1] === LAND.view) && (Math.abs(x - middle[0]) > 24 || Math.abs(z - middle[1]) > 24);

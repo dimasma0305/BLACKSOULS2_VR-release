@@ -6,7 +6,7 @@ This guide describes the current client. Source paths below are relative to `app
 
 ## Painted character art
 
-Living enemies show the original 2D artwork and face the viewer. The field sprite option uses the original walking sheet for roaming enemies. Solid artwork still controls the painted 3D models for map characters, companions, remote players and scenery.
+Living enemies show the original 2D artwork and face the viewer. The field sprite option uses the original walking sheet for roaming enemies. Map NPCs and companions also use their original 2D artwork. Walkers turn and step using their character sheets. Summons keep the pictures, battler art or portrait assigned by their rules. Solid artwork controls scenery and remote players. It does not change how you talk to NPCs or how allies fight.
 
 On supported solo maps and in the sandbox, direct hits that remove HP from a surviving enemy produce a brief blood spray. A hit that takes 1%, 10% or 50% of maximum HP produces 5, 8 or 15 drops respectively. Larger hits also produce bigger drops that travel farther. Misses, zero damage, MP loss alone and healing produce none. Hits held by Time Fracture show the effect when damage lands.
 
@@ -112,11 +112,19 @@ All normal skills, weapon arts and cheat spells use the same skill library. A sk
 | Break | When the armed hit connects, or on firing Gun Break | Arming costs nothing. A missed or expired melee preparation spends nothing. Break also has a shared recovery and uses stamina. |
 | Automatic follow-up or evasion counter | When the follow-up commits | Recheck cost, equipment, seals and cooldown before spending. A delayed counter cannot spend resources the player already used. |
 | Companions and enemies | When that combatant commits a skill | Each uses its own resources and cooldowns. Enemy selection still follows the encounter. Explicit scripted forced actions keep their original exception. |
-| Cheat book | On starting a cast unless the entry specifies another payment point | Equipping is free. A spell can require full charge, upkeep or all remaining MP. Co-op and scripted stage restrictions still apply. |
+| Cheat book | On starting a cast unless the entry specifies another payment point | Equipping is free. Some spells require full charge or upkeep. Co-op and scripted stage restrictions still apply. |
 
 Native entries retain their database IDs, damage formulas, repeats and effects. Book spells have separate IDs. Basic swings and the dedicated Dodge command keep their existing stamina rules. Sandbox Free Magic only waives costs for the sandbox party. It never grants enemies free casts.
 
 ### Shared destruction rules
+
+Large groups of visual debris can keep using GPU culling during Time on WebGPU. Pieces follow the rewind clock and receive the world tint. The reflection of a stationary view can reuse a recent frame while the actual water continues to move. A lake level change invalidates the reflection. Wave steps, the amount of water, freeze and thaw rules and damage timing are unchanged.
+
+[Destruction and rewind calculations](developer-notes.md#rust-destruction-and-rewind) use Rust WebAssembly where available. The same hit order, foundation checks, blade planes, movement and rewind limits apply on all paths. A late mesh or physics reply belongs to the world that requested it. A new cast after a rewind starts from the surviving pieces and the restored ground.
+
+A lake strike applies its impulse before the terrain queue can yield. Large marks can finish over several frames. Detached masonry uses the same cut surfaces for its mesh and collision shapes. Rewinding past the break discards pending shapes so an old worker reply cannot put the obstacle back. These scheduling changes leave damage, reach, MP and travel permissions unchanged.
+
+An overlapping blast digs into the surface left by the previous hit. Protected foundations and slopes still apply. A whole building that disappears leaves no standing collider. If only part falls, each surviving section still needs a path to support. Piles supported only by each other can fall together. Rewinding across a hit restores its terrain and masonry. On release, debris samples the restored ground again before reusing any floor height.
 
 Use [the destruction library](../apps/client/src/game/destruction-library.js) alongside [the skill library](../apps/client/src/game/skill-library.js). The skill library owns eligibility, price, recovery and combat formulas. The destruction library chooses the impact type, footprint, wave front, surface response and debris detail. The map still decides where an opening is safe. Damage, revival, rewards and quest events stay with their original systems.
 
@@ -176,7 +184,7 @@ The table lists base prices for all 49 book spells. The book quotes the cost for
 | `flash` | 20 | — | A dash, then every foe and wall passed is cut |
 | `mind` | 8 | 3 | Hold, swing and throw a foe or a piece of the place |
 | `arise` | 38 | — | Up to six shadow soldiers for 45 seconds |
-| `punch` | 40 | — | All remaining MP in one blow, 40 at least |
+| `punch` | 60 | — | One strike, charged for up to 1.2 seconds |
 | `infinity` | 8 | 4 | Stop what flies at you and send it back |
 | `mark` | 8 | — | A thrown knife. Pay again to appear beside it |
 | `return` | 40 | — | One minute of insurance against a single death |
@@ -213,7 +221,7 @@ The actor's MP cost rate applies separately to the cast and upkeep. Each paid am
 - **Flash** moves 8 to 26 meters by charge, along ground you could walk. Nothing is hurt until the blade is sheathed 0.5 seconds later. A foe is hit once however many cuts cross it.
 - **Mind** takes the foe you look at, then a loose piece, a tree, the top of a sandbox building or a boulder, in that order. With none of them it makes a stone. Bosses cannot be held.
 - **Arise** raises foes that fell within 24 meters during the last two minutes, or your own shadow when there are none. A shadow takes six blows and enemies can target it.
-- **Punch** scales from 35% to 100% by the share of maximum MP paid, and again by charge. Aimed at the floor it digs a crater instead of a lane.
+- **Serious Punch** costs 60 base MP once at cast start. Charge raises its power from 40% to 100% over 1.2 seconds. Current and maximum MP have no effect on damage, reach or destruction. ATK and MAT still scale the strike, favoring ATK. Aimed at the floor it digs a crater instead of a lane.
 - **Infinity** holds up to 60 enemy shots about 1.2 meters away while held. Releasing it returns each to its owner. You cannot be hurt meanwhile.
 - **Mark** goes to the nearest cell to the knife that you could reach on foot. It never crosses a wall, a closed way or an active event.
 - **Return** stores place, health and the places of foes for five seconds. A fall restores them with at least 30% HP, rewinds recent destruction and ends the oath. Switches, items and rewards stay as they are. A defeat run by an event script is left alone. Automatic revival effects are used first.
@@ -230,7 +238,7 @@ The actor's MP cost rate applies separately to the cast and upkeep. Each paid am
 - **Absolute Zero** spreads from you and holds foes as it reaches them. Nothing is hurt until release. Damage grows from 45% to 100% over a foe's first two seconds in the ice. It releases itself after seven seconds and stops shots that come within 3.5 meters.
 - **Heaven's Sword** reaches 14 to 46 meters by charge. It falls 0.42 seconds after release and hits each foe on its narrow line once.
 - **Thousand Petals** cut every 0.16 seconds and destroy enemy shots they touch. Letting go scatters them for one wider cut.
-- **Weightless** lifts foes without harm and hurts them on release. A foe that floated takes the full blow, others 60%. It releases itself after eight seconds.
+- **Weightless** lifts foes without harm and hurts them on release. A foe caught during the lift takes the full blow even if immune to movement. A foe caught only at impact takes 60%. It releases itself after eight seconds.
 
 ### The ten legends
 
@@ -239,7 +247,7 @@ The actor's MP cost rate applies separately to the cast and upkeep. Each paid am
 - **Worldbreaker** reaches 16 to 46 meters by charge, before the caster's strength. It spreads as it goes and hits each foe once, from 100% down to 60% at its far end. Loose pieces and foes that are not bosses sway sideways for about three seconds. The camera does not tilt.
 - **Guardian Giant** takes 0.8 seconds to stand. A tap sweeps everything ahead within about 12 meters. Holding for 0.45 seconds brings the sword down for 1.7 times the damage and a crater. It stops enemy blows for 6 MP each and leaves when you put the spell away or cannot pay. Blows marked as certain pass through.
 - **No Mind** leaves your hands free for weapons and other spells. Each blow it slips costs 4 MP and gives 0.28 seconds of safety. A foe within 4.5 meters is struck back, at most every 0.35 seconds. Cast it again to end it for free. Certain blows and damage over time still hurt.
-- **Rubber World** leaves a bouncing field 5 to 13 meters wide for 6.5 seconds. Foes in it are thrown up three times and hurt a little at each landing. Enemy shots that enter go back.
+- **Rubber World** leaves a bouncing field 5 to 13 meters wide for 6.5 seconds. Foes in it are thrown up three times and hurt a little at each landing. Bosses take the same three impacts while grounded. Enemy shots that enter go back.
 - **Bomb Touch** holds up to six bombs for 45 seconds. A bomb on a foe moves with it. A seventh sets off the first. Holding for 0.4 seconds sets off all of them, 0.13 seconds apart.
 - **Dissection Room** grows from 6 to 15 meters by the first press and lasts 14 seconds at most. Cuts part scenery at once, but foes only take up to six stored cuts when it closes. Holding for 0.4 seconds trades places with a foe or a loose piece. You land only on a cell you could have walked to, or the trade fails.
 - **Undying Black Fire** keeps up to 26 patches for eight seconds each. It clings to a foe for six seconds and burns twice a second with dark damage. Water, ice and wind do not end it. It eats props and stone slowly.
@@ -261,7 +269,11 @@ Loose masonry, ground chunks, falling trees, airborne props and chips still in t
 
 ## Damage and destruction use different numbers
 
-**Against an enemy**, `blowOf` builds a formula from the individual hit's share and the combatants' stats. Cleave, Shrine, Armory, Flash, Punch, Heaven's Sword, Thousand Petals, No Mind and Dissection Room use `(4 × ATK + MAT) × 240 × share / (100 + target DEF)`. Other damaging book spells swap ATK and MAT and use target MDF. A boss receives 0.4 times the normal share and resists forced movement. These are intermediate calculations. The normal combat pipeline still resolves the hit.
+**Against an enemy**, the book uses the caster's current stats on each hit. Cleave, Shrine, Armory, Flash, Punch, Heaven's Sword, Thousand Petals, No Mind and Dissection Room favor ATK and use target DEF. Other damaging book spells favor MAT and use target MDF.
+
+- Specialty power is 80% of the favored stat plus 20% of the other. Spell power averages that specialty with the higher of ATK and MAT.
+- Each contact deals `4 × spell power × hit share × 100 / (100 + relevant defense)` before combat modifiers and rounding. With equal ATK and MAT and zero defense, one share equals an ordinary uncharged four-ATK strike. A full Explosion has 9 shares, a Cleave stroke 2.5 and each Final Light tick 0.39. A miss or early release can cost part of the total.
+- Bosses take the same shares as ordinary enemies. Their own defenses, resistances, phase rules and immunity to forced movement remain. Sea of Trees can squeeze them and Absolute Zero can build exposure without restraining them. Perfect Illusion uses the redirected attacker's own damage. Growth, Time, Return by Death and Perfect Illusion deal no direct spell damage.
 
 **Against scenery**, `game/destruction-library.js` uses a weighted offense. Physical hits favor ATK, magical hits favor MAT and untyped hits favor the higher stat. The favored stat contributes 80% and the other 20%.
 
@@ -285,6 +297,10 @@ Cleave can also split buildings, loose pieces and defeated enemies. Its final ap
 
 ### When a spell breaks the world
 
+When you hold Time, each fragment disappears as you reach the moment it broke free. Releasing and casting again creates a new history from that point. Overlapping hits add to the displaced lakebed in cast order. Rewinding or healing one hit restores only the remaining cuts, and the waterline is recalculated from the connected basin.
+
+The first crater surface is also the floor for movement while detailed terrain finishes. A second blast builds on that floor. Protected ground and soft banks still shape the hole. Rewinding discards future previews, and continuing after a rewind samples the restored water and ground. Drawing an explosion in a reflection never applies a second hit.
+
 Travel follows the same clock as the moving spell. Slowing the world slows scheduled impacts, including prop hits, while a pause or time stop holds them. Explosion, Singularity and Cleave keep their deliberate windup before release. Rewinding or fully repairing the scene cancels pending hits. Support, defensive and restoration spells keep their existing roles.
 
 Explosion's descending spark reaches the ground at 0.42 seconds. Sandbox buildings lose their central support at impact. Outer sections, trees and overworld walls are struck as the wave reaches them. Rail advances at 260 meters per second and contacts enemies, props and building sections along that path. Absolute Zero shatters ice and hits targets with the expanding ring after a 0.12 second windup. A lightning bolt strikes the floor on the same update as its flash.
@@ -305,6 +321,8 @@ Overlapping blasts can also isolate a small patch of turf or paving. When the la
 
 ### Falling structures and water
 
+During rewind, a lake reconnecting to a crater follows its recorded waves. It does not start another splash. Releasing Time refreshes any changed bed before the next wave step. The water supply still comes from the connected lake. The local and worker physics paths apply the same test to combine small pieces into a collision hull.
+
 In the sandbox, bring a wall down onto exposed props to break more objects with a single cast. A slab of at least 14 stones moving at least 6 m/s can wear down props on its first qualifying landing. The effect reaches at most 2.4 m and adds up to 7 wear based on bulk and speed. Anchored and hanging props are exempt. This impact spends no extra MP and awards no combat damage or loot. A direct cut is more precise when you want nearby props to survive.
 
 A connected bank can flood the new crater. On compatible devices, the GPU predicts the next 1/60-second wave step on the 128 × 128 grid. New disturbances invalidate stale predictions. A late or unavailable result falls back to the CPU immediately. The same water surface guides movement and floating debris. Rewind restores terrain and water from history and discards obsolete work when the timeline changes.
@@ -313,7 +331,13 @@ A connected bank can flood the new crater. On compatible devices, the GPU predic
 
 Loose slabs and chunks share a Rapier world in a dedicated worker when available. The map supplies swept floor samples, water levels, standing walls and the player's collision capsule. A result takes effect on the next available forward update. Kicks and pulls made while the solver is busy carry into that update. Removing a piece or releasing rewind invalidates its old motion. Cleave, spell timing, costs and quest checks still resolve on the gameplay thread.
 
-The desktop app requests WebGPU for the entire game view. At 2,048 visual chip slots across visible pools, supported GPUs can cull and draw the surviving chips directly against the scene depth. Small pools, reflections, stage transitions and held time keep the same renderer and switch to ordinary instancing. Browser and VR play use WebGL 2 with instanced chips. All versions follow the same launch clock. A visual chip never adds a gameplay collision.
+The desktop app requests WebGPU for the entire game view. At 2,048 visual chip slots across visible pools, supported GPUs can cull and draw the surviving chips directly against the scene depth. Small pools, reflections, stage transitions and the frozen screen-noise effect switch to ordinary instancing. During rewind the main view can keep indirect draws and skip the depth test for occlusion on small scenes. Pieces still respect the scene depth when drawn. Browser and VR play use WebGL 2 with instanced chips. All versions follow the same launch clock. A visual chip never adds a gameplay collision.
+
+In crowded desktop scenes, the GPU checks individual trees, furniture, rubble, grass and crater tiles against the camera view and current depth. Breaking a wall exposes what was behind it immediately. Rewind restores the wall and its visibility together. Hidden objects still take hits, collide and rewind. Closed boards and solid chips skip inward faces. Leaves and exposed cut surfaces remain visible from either side. Overlapping impacts can reuse the same ground mesh while the visible height and the walkable floor change together.
+
+A distant grove switches to a shared sheet of tree silhouettes. Approaching it brings back the branches, leaves and individual trunks. Both views use the same break and restore records. Enemy artwork, building collision, Cleave and spell reach are independent of viewing distance.
+
+Desktop WebGPU can lower world resolution to 87.5% or 75% per axis under sustained load and return to full size when the load drops. The HUD and menus retain display resolution. WebGL 2 and VR keep their existing resolution. The water reflection can be reused briefly when you stand still. The water surface, waves and swimming continue updating separately.
 
 When a pool has more than 420 moving chips, the game automatically uses hardware WebGPU if its startup check passed. Gravity, spin, water drag, bounce and nearby chip contacts can run on the GPU. Smaller groups use the CPU. If the device falls behind or becomes unavailable, the CPU takes over. Individual chips may settle differently between devices.
 

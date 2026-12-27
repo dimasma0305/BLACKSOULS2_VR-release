@@ -68,7 +68,7 @@ export class Breakables {
     const mesh = G.view?.mesh || null;
     if (mesh === this.mesh) return;
     this.prefetch.clear();
-    this.mesh = mesh; this.byCell.clear(); this.looks.clear(); this.pictures.clear(); this.works.drop(); this.musing.drop();
+    this.mesh = mesh; this.byCell.clear(); this.occupiedRows = null; this.looks.clear(); this.pictures.clear(); this.works.drop(); this.musing.drop();
     const old = this.state;
     this.state = new Map();
     for (const prop of mesh?.props || []) {
@@ -78,6 +78,12 @@ export class Breakables {
       st.prop = prop; this.state.set(this.key(prop), st); old.delete(this.key(prop));
       if (st.broken) this.hide(prop);
     }
+    // A high-stat wave can cover more tiles than the entire map. Walk
+    // occupied cells in the original row order to preserve ties and rolls.
+    this.occupiedRows = Array.from(this.byCell, ([key, props]) => {
+      const [x, y] = key.split(',').map(Number);
+      return {x, y, props};
+    }).sort((a,b) => a.y-b.y || a.x-b.x);
     for (const st of old.values()) { this.drop(st); this.ways.close(st.prop.feet); }
   }
   // ---- where nothing is left ----------------------------------------------------------------------
@@ -157,8 +163,8 @@ export class Breakables {
     for (const log of [st.log, st.twin]) if (log) { this.debris?.removeStump(log.mesh); this.logs = this.logs.filter(l => l !== log); }
     st.stump = st.log = st.twin = null;
   }
-  hide(prop) { for (const p of prop.parts) hidePart(p, seat => this.copies(seat)); this.block(prop, false); }
-  show(prop) { for (const p of prop.parts) showPart(p, seat => this.copies(seat)); this.block(prop, true); }
+  hide(prop) { for (const p of prop.parts) hidePart(p, seat => this.copies(seat)); this.block(prop, false); G.scenery?.invalidateLighting?.(); }
+  show(prop) { for (const p of prop.parts) showPart(p, seat => this.copies(seat)); this.block(prop, true); G.scenery?.invalidateLighting?.(); }
   // (a table or a stone that is part of the ground: shots, steps and pieces ask the map's view whether it is there)
   block(prop, there) {
     if (!prop.block || !there && this.chaos?.anchored(...prop.feet[0])) return;
@@ -200,7 +206,7 @@ export class Breakables {
     this.prefetch.clear(); this.cuts = new WeakMap(); this.bodies = new WeakMap();
     this.works.drop(); this.musing.drop(); this.ways.clear(); this.settle(); this.chunks?.dispose(); this.chunks = null;
     for (const st of this.state.values()) if (st.broken && this.mesh === G.view?.mesh) this.show(st.prop);
-    this.waitingRestore.clear(); this.state.clear(); this.logs = []; this.fires = []; this.byCell.clear(); this.looks.clear(); this.pictures.clear(); this.mesh = null;
+    this.waitingRestore.clear(); this.state.clear(); this.logs = []; this.fires = []; this.byCell.clear(); this.occupiedRows = null; this.looks.clear(); this.pictures.clear(); this.mesh = null;
     this.blood?.dispose(); this.blood = null;
     this.debris?.dispose(); this.debris = null;
   }
@@ -262,6 +268,16 @@ export class Breakables {
   near(fx, fy, n = NEAR) {
     this.sync();
     const out = new Set(), x0 = Math.round(fx), y0 = Math.round(fy);
+    const rows = this.occupiedRows;
+    if (rows && rows.length === this.byCell.size && !G.map.loopX && !G.map.loopY &&
+        (2*n+1)**2 > rows.length) {
+      for (const cell of rows) {
+        if (cell.y < y0-n || cell.x < x0-n || cell.x > x0+n) continue;
+        if (cell.y > y0+n) break;
+        for (const prop of cell.props) if (!this.state.get(this.key(prop))?.broken) out.add(prop);
+      }
+      return out;
+    }
     for (let y = y0 - n; y <= y0 + n; y++) for (let x = x0 - n; x <= x0 + n; x++) {
       for (const prop of this.byCell.get(`${G.map.wrapX(x)},${G.map.wrapY(y)}`) || []) if (!this.state.get(this.key(prop))?.broken) out.add(prop);
     }
@@ -1237,7 +1253,7 @@ export class Breakables {
     if (this.ways.waiting.length) this.ways.update();
     if (this.chunks?.all.length) this.chunks.update(Math.min(dt, 0.05), (x, z) => this.floorAt(x, z), (x, z, y) => this.wallAt(x, z, y));
     if (!this.debris) return;
-    this.debris.update(Math.min(dt, 0.05), (x, z) => this.floorAt(x, z), (x, z, y) => this.wallAt(x, z, y));
+    this.debris.update(Math.min(dt, 0.05), (x, z) => this.floorAt(x, z), G.sandbox?.works?.rubbleWalls?.() ?? ((x, z, y) => this.wallAt(x, z, y)));
     if (G.map.loopX || G.map.loopY) for (const st of this.state.values()) if (st.stump) {
       st.stump.position.x = (G.map.nearX(st.prop.x, G.map.playerChar.fx) + 0.5) * T;
       st.stump.position.z = (G.map.nearY(st.prop.y, G.map.playerChar.fy) + 0.5) * T;

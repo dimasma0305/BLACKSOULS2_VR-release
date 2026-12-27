@@ -99,7 +99,10 @@ test('Rubber World: what stands on it is thrown up and hurt a little each time, 
   const w = world(t), e = w.enemy(8, 6), boss = w.enemy(9, 7, { boss: true }); let up = 0; w.cast('bounce', 1.6, 0.6);
   assert.ok(hits(w, e).length >= 1); const f = of(w, 'bounce'); assert.ok(f?.at);
   const p = { owner: 'enemy', enemy: e, skill: { id: 5 }, life: 9, mesh: { position: new THREE.Vector3(f.at.x, 1, f.at.z) }, vel: new THREE.Vector3() }; w.combat.projectiles.push(p); w.run(0.05); assert.equal(w.combat.reflected.length, 1);
-  w.combat.projectiles.length = 0; w.run(4, false, () => { up = Math.max(up, e.lift || 0); assert.ok(!(boss.lift > 0)); }); assert.ok(up > 0.8, `${up}`); w.run(6); assert.ok(!e.swept); assert.equal(e.lift || 0, 0);
+  w.combat.projectiles.length = 0; w.run(4, false, () => { up = Math.max(up, e.lift || 0); assert.ok(!(boss.lift > 0)); }); assert.ok(up > 0.8, `${up}`);
+  assert.equal(f.bodies.get(boss)?.n, 3);
+  assert.ok(hits(w, boss).length >= 3);
+  w.run(6); assert.ok(!e.swept); assert.equal(e.lift || 0, 0);
 });
 
 test('Bomb Touch: each bomb is paid, setting them off is free, the seventh pushes out the first', t => {

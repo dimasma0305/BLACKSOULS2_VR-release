@@ -81,7 +81,7 @@ void main() {
     ${shadow?`
       vec4 sc=lightFrom*vec4(atWorld+nWorld*shadowInfo.y,1.);
       vec3 proj=sc.xyz/sc.w;
-      if(all(greaterThanEqual(proj,vec3(0)))&&all(lessThanEqual(proj,vec3(1)))) {
+      if(dot(sunDir,nWorld)>0. && all(greaterThanEqual(proj,vec3(0)))&&all(lessThanEqual(proj,vec3(1)))) {
         float occ=0.;
         for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++){
           float z=textureLod(shadeTex,vec2(proj.x,1.-proj.y)+vec2(i,j)*shadowInfo.z,0.).r;
@@ -89,11 +89,14 @@ void main() {
         }
         visibility-=shadowInfo.w*occ/9.;
       }`:''}
+    vec3 direct=sunColor*visibility*max(dot(sunDir,nWorld),0.);
+    vec3 lighting=ambient+mix(groundLight,skyLight,nWorld.y*.5+.5)+direct;
+    if(any(greaterThan(lampColor.rgb,vec3(0.)))){
     vec3 lightDelta=lamp.xyz-atWorld;
     float dLamp=max(.01,length(lightDelta));
     float attenuation=pow(max(0.,1.-pow(dLamp/max(.001,lamp.w),4.)),2.)/max(.01,pow(dLamp,lampColor.w));
-    vec3 direct=sunColor*visibility*max(dot(sunDir,nWorld),0.);
-    vec3 lighting=ambient+mix(groundLight,skyLight,nWorld.y*.5+.5)+direct+lampColor.rgb*attenuation*max(dot(lightDelta/dLamp,nWorld),0.);
+    lighting+=lampColor.rgb*attenuation*max(dot(lightDelta/dLamp,nWorld),0.);
+    }
     for(int i=0; i<spotCount; ++i) {
       vec3 delta=spotFrom[i].xyz-atWorld;
       float dist=max(length(delta),.01);
@@ -141,7 +144,7 @@ void main() {
     color_vertex:useColor?'vColor='+ (m.vertexColors&&g.attributes.color?'color':colorType+'(1.)')+';'+(o.instanceColor?'vColor.rgb*=instanceColor;':''):'',
     color_fragment:useColor?(rgba?'diffuseColor*=vColor;':'diffuseColor.rgb*=vColor;'):'',
     map_fragment:m.map?'vec4 sampledDiffuseColor=texture(map,vMapUv); diffuseColor*=sampledDiffuseColor;':'',map_particle_fragment:'',
-    alphatest_fragment:(m.alphaMap?'diffuseColor.a*=texture(alphaMap,vMapUv).g;':'')+'if(diffuseColor.a<alphaTest) discard;',
+    alphatest_fragment:(m.alphaMap?'diffuseColor.a*=texture(alphaMap,vMapUv).g;':'')+(m.alphaTest>0?'if(diffuseColor.a<alphaTest) discard;':''),
     specularmap_fragment:'float specularStrength=1.;',
     normal_fragment_begin:'vec3 normal=normalize(vNormal); if(!gl_FrontFacing) normal=-normal; vec3 nonPerturbedNormal=normal;',
     normal_fragment_maps:'',emissivemap_fragment:'',

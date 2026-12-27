@@ -147,6 +147,7 @@ test('Chaos respects normal hits, scales fixed skills and passes Cleave planes o
   const seen = [], cuts = [{ n: [0, 1, 0] }], c = cheatOf('cleave');
   combat.breakables = { shatterEnemy(e, planes) { seen.push([e, planes]); return true; } };
   const cut = () => combat.applyUsableToEnemy(enemy, blowOf(c, c.share), null, { canCounter: false, cuts });
+  target.hp = target.mhp; // Stronger Cleave would finish the wounded target.
   assert.ok(cut() > 0 && target.hp > 0);
   target.hp = 1;
   combat.autoReviveEnemy = () => { target.hp = 1; return true; };

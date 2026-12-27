@@ -3,6 +3,7 @@
 // world/physics.js; here is what a piece is made of and how it comes apart. No drawing here.
 import * as THREE from 'three';
 import { cornerOf, halved, midOf, pieces, bulkOf, settled, shapes, shapeOf } from './severing.js';
+import { slabShapes } from './slab-shapes.js';
 import { STONE, STONE_DENSITY } from './stones.js';
 
 // m3 of the least that holds together, and of what is broken no further by a fall; how many at once, and from how many on they break
@@ -12,13 +13,15 @@ const KICK = 0.42;                                     // s after the last cut
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 
 export const clusters = stones => pieces(stones);
-export const placeOf = (s, out = new THREE.Vector3()) => (s.parts ? out.fromArray(midOf(s)) : out.fromArray(cornerOf(s)).addScalar(STONE / 2));
+export const placeOf = (s, out = new THREE.Vector3()) => s.parts ? out.fromArray(midOf(s)) :
+  out.set((s.i + 0.5) * STONE, s.floor + s.k * STONE + STONE / 2, (s.j + 0.5) * STONE);
 
 export class Slab {
   // stones: joined (as they were built, with what blades left of them); from: the one it broke off, whose way of moving it keeps
   constructor(stones, from = null) {
-    this.stones = stones; this.set = new Map(stones.map(s => [s.i + s.j * 512 + s.k * 262144, s])); this.home = new THREE.Vector3(); this.bulk = 0;        // home: its middle as it was built
+    this.stones = stones; this.set = new Map(); this.home = new THREE.Vector3(); this.bulk = 0;        // home: its middle as it was built
     for (const s of stones) {
+      this.set.set(s.i + s.j * 512 + s.k * 262144, s);
       if (!s.parts) {
         const mass = STONE**3;
         this.bulk += mass;
@@ -48,16 +51,13 @@ export class Slab {
   speedAt(at, out = new THREE.Vector3()) { return out.copy(this.w).cross(v1.copy(at).sub(this.p)).add(this.v); }
   // a plane in the world (n . x = n . p) as it lies in what it was built as
   plane(p, n) { const q = this.q.clone().invert(), m = n.clone().normalize().applyQuaternion(q), a = p.clone().sub(this.p).applyQuaternion(q).add(this.home); return [m.x, m.y, m.z, m.dot(a)]; }
+  takeShapes() {
+    const list = this.colliders || shapes(this.stones, this.home);
+    this.colliders = null;
+    return list;
+  }
   shapes(solids = null) {
-    const list = shapes(this.stones, this.home);
-    // (one that is a lump goes as a lump: far less to feel for than all its splinters)
-    if (solids && list.length > 3 && this.bulk < 9) {
-      const all = [];
-      for (const o of list) if (o.hull) all.push(...o.hull); else for (let n = 0; n < 8; n++) all.push(...o.at.map((v, a) => v + (n >> a & 1 ? 1 : -1) * o.box[a]));
-      const hull = new Float32Array(all);
-      if (solids.bulk(hull) < this.bulk * (this.bulk < 1 ? 1.9 : 1.45)) return [{ hull }];
-    }
-    return list.length > 40 ? list.filter(o => !o.hull || o.hull.length > 72 || solids?.bulk(o.hull) > 0.02) : list;
+    return slabShapes(this.takeShapes(), this.bulk, solids);
   }
   get dense() { return STONE_DENSITY[this.stones[this.stones.length >> 1].mat]; }
 }
@@ -90,10 +90,12 @@ export class Slabs {
   split(stones, plane) {
     let cut = false, lo = false, hi = false;
     plane = settled(plane, stones[0].floor);
+    const half = STONE / 2 * (Math.abs(plane[0]) + Math.abs(plane[1]) + Math.abs(plane[2]));
     const now = stones.map(s => {
-      const parts = halved(s, plane);
+      const far = (s.i + 0.5) * STONE * plane[0] + (s.floor + s.k * STONE + STONE / 2) * plane[1] +
+        (s.j + 0.5) * STONE * plane[2] - plane[3];
+      const parts = Math.abs(far) < half && halved(s, plane);
       if (parts) { cut = true; return { ...s, of: s.of || s, parts }; }
-      const c = cornerOf(s), far = (c[0] + STONE / 2) * plane[0] + (c[1] + STONE / 2) * plane[1] + (c[2] + STONE / 2) * plane[2] - plane[3];
       if (far > 0) hi = true; else lo = true;
       return s;
     });
@@ -181,13 +183,20 @@ export class Slabs {
   // before the bodies move
   ready() {
     for (const slab of [...this.all]) if (!slab.body && !slab.unmade) {
-      slab.body = this.solids.add(slab, slab.shapes(this.solids), { dense: slab.dense, rest: 'asleep', reach: slab.reach, slick: slab.slick > 0, grip: 0.62 });
+      // The worker can run the volume tests alongside collider creation.
+      // If every piece might be filtered away, decide here so crumble()
+      // still happens on this tick.
+      const parts = slab.takeShapes();
+      const defer = this.solids.remote && parts.length > 3 &&
+        (parts.length <= 40 || parts.some(p => !p.hull || p.hull.length > 72));
+      const list = defer ? parts : slabShapes(parts, slab.bulk, this.solids);
+      slab.body = this.solids.add(slab, list, { slabBulk: defer ? slab.bulk : undefined, dense: slab.dense, rest: 'asleep', reach: slab.reach, slick: slab.slick > 0, grip: 0.62 });
       if (!slab.body) this.crumble(slab);
     }
   }
   // ... and after
-  update(dt) {
-    this.ready();
+  update(dt, prepared = false) {
+    if (!prepared) this.ready();
     let crackedAt = null;
     for (const slab of [...this.all]) {
       const b = slab.body;

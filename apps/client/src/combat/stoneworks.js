@@ -1,3 +1,4 @@
+import { jobArray } from '../world/destruction-cpu.js';
 // The sandbox's buildings of loose stones (world/stones.js has the rules): drawn, and joined to the game's blows, shots,
 // magic, fire and walking. Only there while the sandbox is (game/sandbox.js); breach.js and great-spells.js pass on what
 // strikes, collision.js, gamemap.js and main.js ask what stands.
@@ -25,11 +26,44 @@ const FELLS = 5, HEAVY = 14;                           // how often what falls m
 const DUST = [0xa39a8c, 0x9c8466, 0x9d7768, 0xd8d2c6, 0x6d6872], PIECE = ['rock', 'splinter', 'tile', 'rock', 'rock'];
 
 // the buildings, a part at a time (Stones.chunks): only what changed is made anew
-class StonesView {
+export class StonesView {
+  // Keep a bounded copy of pristine GPU-ready chunks. Include every
+  // neighbour consulted when generating the rim, even across chunk edges.
+  originals = new Map();
+  retained = 0;
+  releaseOriginals() {
+    for (const [q, item] of this.originals) {
+      if (this.parts.get(q)?.geometry !== item.geometry) item.geometry.dispose();
+    }
+    this.originals.clear();
+    this.retained = 0;
+  }
+  geometry(q, list, field) {
+    const saved = this.originals.get(q);
+    const whole = s => s.gone === null && !s.hurt && !s.parts;
+    if (saved && saved.deps.every(whole)) return saved.geometry;
+    const deps = !saved && this.retained < 12 * 1024 * 1024 && list.length === field.chunks.get(q).length &&
+      list.every(whole) ? new Set(list) : null;
+    const geometry = stoneGeometry(list, (i,j,k,s) => s.gone === null, (i,j,k) => {
+      const by = field.was(i,j,k);
+      if (by && deps) deps.add(by);
+      return by;
+    });
+    if (deps) {
+      const bytes = Object.values(geometry.attributes).reduce((n,a) => n + a.array.byteLength, 0);
+      const all = [...deps];
+      if (this.retained + bytes <= 12 * 1024 * 1024 && all.every(whole)) {
+        this.retained += bytes;
+        this.originals.set(q, { geometry, deps: all });
+      }
+    }
+    return geometry;
+  }
   jobs = new EarthJobs();
   constructor(parent) { this.root = new THREE.Group(); this.root.name = 'stoneworks'; parent.add(this.root); this.parts = new Map(); this.material = masonry(); this.works = new BitByBit(); this.batch = null; this.late = 0; this.waits = new Set(); }
   mesh(geometry) {
     const m = new THREE.Mesh(geometry, this.material);
+    m.userData.occlusion = true;
     m.castShadow = m.receiveShadow = true;
     this.root.add(m);
     return m;
@@ -40,14 +74,23 @@ class StonesView {
     // built. A distant falling roof must not hold up a new hole in a wall.
     const start = this.initialized ? performance.now() : Infinity;
     this.initialized = true;
+    if (field !== this.cacheField || field.all.size !== this.cacheSize) {
+      this.releaseOriginals();
+      this.cacheField = field;
+      this.cacheSize = field.all.size;
+    }
     const slice = workSlice(3, 0.55);
     for (const q of field.stale) {
       if (performance.now() - start > slice) return false;
       if (this.late < LATE && this.waits.size && [...this.waits].some(batch => batch.chunks.has(q))) continue;
       field.stale.delete(q);
       const list = (field.chunks.get(q) || []).filter(s => s.gone === null), old = this.parts.get(q);
-      if (old) { old.removeFromParent(); old.geometry.dispose(); this.parts.delete(q); }
-      if (list.length) this.parts.set(q, this.mesh(stoneGeometry(list, (i, j, k, s) => s.gone === null, (i, j, k) => field.was(i, j, k))));
+      if (old) {
+        old.removeFromParent();
+        if (old.geometry !== this.originals.get(q)?.geometry) old.geometry.dispose();
+        this.parts.delete(q);
+      }
+      if (list.length) this.parts.set(q, this.mesh(this.geometry(q, list, field)));
     }
     return field.stale.size === 0;
   }
@@ -68,14 +111,15 @@ class StonesView {
         for (const [key, s] of field.all) { layout[n++] = key; layout[n++] = s.mat; }
         this.layout = layout; this.layoutSize = field.all.size; this.layoutField = field;
       }
-      const rows = new Float64Array(stones.length * 6), parts = [];
+      const rows = jobArray(Float64Array,stones.length * 6), parts = [];
       for (let i = 0, p = 0; i < stones.length; i++, p += 6) {
         const s = stones[i];
         rows[p] = s.i; rows[p+1] = s.j; rows[p+2] = s.k; rows[p+3] = s.floor;
         rows[p+4] = s.mat; rows[p+5] = +!!s.hurt;
         if (s.parts) parts.push([i, s.parts]);
       }
-      const job = this.jobs.request({ layout: this.layout, stones: { rows, parts } }, [rows.buffer]);
+      const { x, y, z } = slab.home;
+      const job = this.jobs.request({ layout: this.layout, stones: { rows, parts, home: { x, y, z } } }, [rows.buffer]);
       if (job) { job.layout = this.layout; job.until = performance.now() + 40; }
       return job;
     }
@@ -87,6 +131,9 @@ class StonesView {
       // wait by both elapsed time and frame count before local fallback.
       const result = yield* this.jobs.result(job, 10);
       if (result && job.layout === this.layout && this.layoutSize === field.all.size) {
+        // The worker used the very same snapshot and centre as this mesh.
+        // Dropped slabs and late replies must not install future colliders.
+        if (slab.unmade) slab.colliders = result.colliders;
         const g = unpackShape(result);
         g.groups = result.groups;
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(result.sphere[0]), result.sphere[1]);
@@ -121,9 +168,9 @@ class StonesView {
   // broken: its parts take its place as soon as they are made
   drop(slab, broken = false) {
     if (slab.mesh) { if (broken && this.batch) this.batch.old.push(slab.mesh); else this.remove(slab.mesh); }
-    slab.mesh = null; slab.unmade = false;
+    slab.mesh = null; slab.unmade = false; slab.colliders = null;
   }
-  dispose() { this.jobs.close(); this.works.drop(); this.waits.clear(); this.batch = null; this.root.removeFromParent(); this.root.traverse(o => o.geometry?.dispose()); this.parts.clear(); }
+  dispose() { this.releaseOriginals(); this.jobs.close(); this.works.drop(); this.waits.clear(); this.batch = null; this.root.removeFromParent(); this.root.traverse(o => o.geometry?.dispose()); this.parts.clear(); }
 }
 
 // the breaking gone through on a wall and a hut nobody sees, a small part at a time: code that runs for the first time is slow, and
@@ -162,6 +209,20 @@ export class StoneWorks {
   topUnder(x, z, y) {
     if (this.has(Math.floor(x / T), Math.floor(z / T))) return this.field.under(x, z, y);
     return G.solidTopAt(Math.floor(x / T), Math.floor(z / T)) * T;
+  }
+  // Within this synchronous debris step map walls are constant by tile.
+  // A building can have holes and tilted cuts, so always probe it exactly.
+  rubbleWalls() {
+    const tops = this.wallTops ||= new Map();
+    tops.clear();
+    return (x, z, y) => {
+      const i = Math.floor(x / T), j = Math.floor(z / T);
+      if (this.has(i, j)) return this.field.under(x, z, y);
+      const key = i * 65536 + j;
+      let top = tops.get(key);
+      if (top === undefined) { top = G.solidTopAt(i, j) * T; tops.set(key, top); }
+      return top;
+    };
   }
   lieOn(x, z, y) { return Math.max(G.floorAt(x / T - 0.5, z / T - 0.5), this.topUnder(x, z, y)); }
 
@@ -496,17 +557,25 @@ export class StoneWorks {
   // the bodies of what stands, by the same parts as its drawing: only what changed is made anew
   stand() {
     if (this.stood === this.field.revision || !this.solids.on) return;
-    this.stood = this.field.revision;
-    const left = new Set(this.firm.keys());
-    for (const [q, list] of this.field.chunks) {
-      let sum = 0;
-      const now = [];
-      for (const s of list) if (s.gone === null) { now.push(s); sum = (Math.imul(sum, 31) + s.i * 7 + s.j * 1031 + s.k * 65537 + (s.parts ? Math.round(s.parts.reduce((n, p) => n + p.reduce((k, o) => k + o[3] * 977 + o[0] * 311, 5), 17)) : 0)) | 0; }
-      left.delete(q);
-      if (this.firm.get(q) === sum) continue;
-      this.firm.set(q, sum); this.solids.stand(`stones${q}`, shapes(now));
+    // Rebuild only changed collision chunks. Cleave replaces its part
+    // arrays, so identity also distinguishes two different cuts of one stone.
+    const { chunks, collisions } = this.field;
+    const keys = this.stood < 0 ? chunks.keys() : collisions;
+    for (const q of keys) {
+      const now = [], previous = this.firm.get(q);
+      let same = !!previous;
+      for (const s of chunks.get(q)) if (s.gone === null) {
+        const i = now.length;
+        if (same && (previous.stones[i] !== s || previous.parts[i] !== s.parts)) same = false;
+        now.push(s);
+      }
+      if (same && previous.stones.length === now.length) continue;
+      if (now.length) this.firm.set(q, { stones: now, parts: now.map(s => s.parts) });
+      else if (!this.firm.delete(q)) continue;
+      this.solids.stand(`stones${q}`, now.length ? shapes(now) : []);
     }
-    for (const q of left) { this.firm.delete(q); this.solids.stand(`stones${q}`, []); }
+    collisions.clear();
+    this.stood = this.field.revision;
   }
   // the tiles that great pieces which lie still take up, at the height of a body. None where somebody stands
   lay(none = false) {
@@ -528,9 +597,9 @@ export class StoneWorks {
   update(dt, paused) {
     if (!paused) {
       this.field.time += dt;
-      this.debris.update(Math.min(dt, 0.05), (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5), (x, z, y) => this.topUnder(x, z, y));
+      this.debris.update(Math.min(dt, 0.05), (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5), this.rubbleWalls());
       this.stand(); this.slabs.ready(); if (this.own) this.solids.update(Math.min(dt, 0.05));
-      this.slabs.update(Math.min(dt, 0.05)); if (this.slabs.all.length && G.player?.headWorld) this.slabs.spare(G.player.headWorld(new THREE.Vector3()), 0.9, G.player.footing?.impact);
+      this.slabs.update(Math.min(dt, 0.05), true); if (this.slabs.all.length && G.player?.headWorld) this.slabs.spare(G.player.headWorld(new THREE.Vector3()), 0.9, G.player.footing?.impact);
       this.dusted = Math.max(0, this.dusted - 30 * dt);
       for (const hit of this.next.splice(0)) this.impact(hit);
       for (const s of this.slabs.all) if (!s.asleep && s.mesh) this.view.place(s);
@@ -542,7 +611,10 @@ export class StoneWorks {
       if (this.time >= this.burnAt) { this.burnAt = this.time + BURN_STEP; this.burn(); }
     }
     this.view.go?.(this.combat.effectsStart);
-    if (this.shown !== this.field.revision && this.view.show(this.field) !== false) { this.shown = this.field.revision; this.field.stale.clear(); }
+    if (this.shown !== this.field.revision && this.view.show(this.field) !== false) {
+      this.shown = this.field.revision; this.field.stale.clear();
+      if (!dt || !this.slabs.moving) G.scenery?.invalidateLighting?.();
+    }
   }
   dispose() { this.slabs.clear(); this.lying.clear(); this.resting?.clear(); for (const q of this.firm.keys()) this.solids.stand(`stones${q}`, []); if (this.own) this.solids.clear(); this.view.dispose(); this.debris.dispose(); this.burning.clear(); clearEdgeCache(); }
 }

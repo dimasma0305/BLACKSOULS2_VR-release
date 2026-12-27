@@ -7,7 +7,7 @@ import { clamp01 } from './great-forms.js';
 export { blastProgress, blastArrival } from '../game/destruction-library.js';
 
 // Keep the original imports available to map tools and existing tests.
-export { BOSS, CHEATS, blowOf, cheatOf, cheatSkill } from '../game/skill-library.js';
+export { CHEATS, blowOf, cheatOf, cheatSkill } from '../game/skill-library.js';
 
 export const smooth = k => { k = clamp01(k); return k * k * (3 - 2 * k); };
 // between two sizes, by how long it was held of `full` s

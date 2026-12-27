@@ -20,7 +20,7 @@ const at3 = new THREE.Vector3(), go3 = new THREE.Vector3();
 const KINDS = 5;
 // how long a piece is each way, of its size: stone, wood, a roof's tile
 const FORMS = { glass: [[1.3, 0.08, 0.72], [0.74, 0.06, 0.45]], metal: [[1.1, 0.16, 0.46], [0.81, 0.42, 0.25]], rock: [[1, 0.78, 0.86], [1, 0.55, 0.8], [0.9, 0.86, 0.94], [1, 0.62, 0.66]], splinter: [[1.7, 0.2, 0.34], [1.35, 0.26, 0.26], [1.9, 0.16, 0.5]], tile: [[1, 0.2, 0.8], [0.8, 0.18, 0.62]] };
-const m4 = new THREE.Matrix4(), s3 = new THREE.Vector3(), size3 = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), way = new THREE.Vector3();
+const axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), way = new THREE.Vector3();
 // how a piece lies: its three ways, kept beside it
 function frame(b) {
   const { x, y, z, w } = b.q, a = b.ax ||= new Float64Array(9);
@@ -59,6 +59,17 @@ function rough(seed) {
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
+}
+
+// Collision already expanded the quaternion into three axes. Use the
+// same basis for live prediction and history, including a hidden slot.
+function writePose(a,j,b,predict) {
+  if (!b.size) { a.fill(0,j,j+16); a[j+15]=1; return; }
+  for (let k=0;k<3;k++) {
+    const d=j+k*4, s=b.half[k]*2, p=k*3;
+    a[d]=b.ax[p]*s; a[d+1]=b.ax[p+1]*s; a[d+2]=b.ax[p+2]*s; a[d+3]=0;
+  }
+  a[j+12]=b.x+b.vx*predict; a[j+13]=b.y+b.vy*predict; a[j+14]=b.z+b.vz*predict; a[j+15]=1;
 }
 
 export class Debris {
@@ -111,7 +122,10 @@ export class Debris {
     // (what lay on the one it takes the place of: looked after)
     if (this.blocks[i]?.rest) this.watch = this.max * 2;
     const forms = kind === 'ice' ? FORMS.glass : FORMS[kind] || FORMS.rock, form = forms[Math.floor(this.random() * forms.length)], R = () => this.random() - 0.5;
-    this.blocks[i] = { simple: detail !== FULL, grip: chipOf(kind).grip, bounce: chipOf(kind).bounce, x: at.x, y: at.y, z: at.z, vx: vel.x, vy: vel.y, vz: vel.z, size, half: form.map(k => k * size / 2), r: size * (form[0] + form[1] + form[2]) / 6 * 0.92,
+    // Keep the same fields on dry, wet, sleeping and GPU-updated chips.
+    // Changing the layout mid-flight slows every hot loop over the pool.
+    this.blocks[i] = { ax: new Float64Array(9), big: 0, land: 0, air: 0, held: false, tries: 0, wet: false,
+      simple: detail !== FULL, grip: chipOf(kind).grip, bounce: chipOf(kind).bounce, x: at.x, y: at.y, z: at.z, vx: vel.x, vy: vel.y, vz: vel.z, size, half: form.map(k => k * size / 2), r: size * (form[0] + form[1] + form[2]) / 6 * 0.92,
       q: new THREE.Quaternion(R(), R(), R(), R() || 0.1).normalize(), w: new THREE.Vector3(R(), R(), R()).multiplyScalar(2 * spin), rest: false, set: false, low: 0, age: 0, floats: kind === 'splinter', lean: kind === 'rock' ? 0.04 + 0.4 * this.random() ** 1.6 : 0.03 };
     const mesh = this.meshes[i % KINDS], n = Math.floor(i / KINDS);
     mesh.count = Math.max(mesh.count, n + 1);
@@ -124,30 +138,47 @@ export class Debris {
   // recompute a matrix from a quaternion we just expanded for collision.
   playHistory(tracks,time) {
     this.gpu?.cancel();
-    let changed=0;
-    for (let i=0;i<this.blocks.length;i++) {
-      const b=this.blocks[i];
+    // Slots only disappear during a hold. Keep the live indices packed,
+    // and resolve each history once instead of walking a sparse pool and
+    // probing the WeakMap every frame. Launches, branches and transfers
+    // invalidate the list, even when the ring wraps at the same length.
+    let pass=this.playback;
+    if (!pass || pass.source!==tracks || pass.thrown!==this.thrown) {
+      const slots=this.playSlots ||= new Uint32Array(this.max);
+      const rows=[];
+      for (let i=0;i<this.blocks.length;i++) {
+        const b=this.blocks[i], track=b.size && tracks.get(b);
+        if (!track) continue;
+        slots[rows.length]=i;
+        rows.push(track);
+      }
+      pass=this.playback={source:tracks, thrown:this.thrown, slots, rows};
+    }
+    const {slots,rows}=pass;
+    let changed=0, live=0;
+    for (let n=0;n<rows.length;n++) {
+      const i=slots[n], b=this.blocks[i], track=rows[n];
       if (!b.size) continue;
-      const track=tracks.get(b);
-      if (!track) continue;
       const mesh=this.meshes[i%KINDS], a=mesh.instanceMatrix.array, j=Math.floor(i/KINDS)*16;
       if (time<=track.born) {
         b.size=0; b.rest=b.set=true;
         a.fill(0,j,j+16); a[j+15]=1;
       } else {
+        // Contacts belong to the discarded future, even when a sleeping
+        // track can keep the same pose across several rewind samples.
+        slots[live]=i;
+        rows[live++]=track;
+        b.air = 0; b.held = false;
         if (!track.play(b,time,true)) continue;
         frame(b);
-        for (let k=0;k<3;k++) {
-          const d=j+k*4, s=b.half[k]*2, p=k*3;
-          a[d]=b.ax[p]*s; a[d+1]=b.ax[p+1]*s; a[d+2]=b.ax[p+2]*s; a[d+3]=0;
-        }
-        a[j+12]=b.x; a[j+13]=b.y; a[j+14]=b.z; a[j+15]=1;
+        writePose(a,j,b,0);
         b.set=b.rest;
       }
       changed|=1<<(i%KINDS);
     }
+    rows.length=live;
     if (changed) {
-      this.dirty=true; this.watch=this.max*2;
+      this.sorted = -1; this.dirty=true; this.watch=this.max*2;
       for (let k=0;k<KINDS;k++) if (changed & (1<<k)) {
         const mesh=this.meshes[k], attr=mesh.instanceMatrix;
         while (mesh.count && !this.blocks[(mesh.count-1)*KINDS+k]?.size) mesh.count--;
@@ -157,13 +188,17 @@ export class Debris {
       }
     }
   }
-  repose(b) { frame(b); b.set = false; this.dirty = true; }
+  repose(b) { this.settledGrid = false; frame(b); b.set = false; this.dirty = true; }
   // floorAt(x, z): the floor there in metres; wallAt(x, z, y): the top of a wall there, or -Infinity (y: how high the piece is)
   update(dt, floorAt, wallAt) {
     this.launched = 0;
+    if (dt > 0) this.playback = null;
     this.visual?.advance(dt);
     if (this.gpu) dt = this.gpu.receive(this, dt);
-    const crowd = this.crowd = this.blocks.reduce((n, b) => n + !b.rest, 0), moving = crowd > 0;
+    let crowd = 0;
+    for (let i = 0; i < this.blocks.length; i++) if (!this.blocks[i].rest) crowd++;
+    this.crowd = crowd;
+    const moving = crowd > 0;
     if (dt > 0 && moving) {
       if (crowd > CROWD) this.gpu ||= RubbleGPU.create(this.max);
       if (crowd <= CROWD || !this.gpu?.send(this, dt, GRAVITY * WEIGHT.k, POND, floorAt, wallAt)) {
@@ -171,7 +206,7 @@ export class Debris {
         for (let n = 0; n < steps; n++) this.step(dt / steps, floorAt, wallAt);
       }
     }
-    if (moving) this.watch = this.max * 2;
+    if (moving) { this.watch = this.max * 2; this.settledGrid = false; }
     if (dt > 0 && this.watch > 0) this.lookAfter(floorAt, wallAt);
     if (!moving && !this.dirty && !this.moving) return;
     const predict = this.gpu?.carry || 0;
@@ -180,11 +215,9 @@ export class Debris {
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i];
       if (b.rest && b.set) continue;
-      s3.set(b.x, b.y, b.z);
-      if (predict && !b.rest) { s3.x += b.vx * predict; s3.y += b.vy * predict; s3.z += b.vz * predict; }
-      m4.compose(s3, b.q, b.size ? size3.set(b.half[0] * 2, b.half[1] * 2, b.half[2] * 2) : size3.setScalar(0));
       const mesh = this.meshes[i % KINDS];
-      mesh.setMatrixAt(Math.floor(i / KINDS), m4); changed |= 1 << (i % KINDS);
+      writePose(mesh.instanceMatrix.array, Math.floor(i / KINDS)*16, b, b.rest ? 0 : predict);
+      changed |= 1 << (i % KINDS);
       b.set = b.rest;
     }
     for (let k = 0; k < KINDS; k++) if (changed & (1<<k)) {
@@ -199,7 +232,10 @@ export class Debris {
   // whatever lies still lies on something: a few are asked each frame, for as long as anything here has changed. One with nothing
   // under it falls again; one that will not come to rest anywhere is gone
   lookAfter(floorAt, wallAt) {
-    if (!this.moving) this.sort();
+    if (!this.moving && (!this.settledGrid || this.sorted !== this.thrown)) {
+      this.sort();
+      this.settledGrid = true;
+    }
     const n = this.blocks.length;
     for (let k = Math.min(LOOK, n); k > 0; k--, this.watch--) {
       const i = this.turn = (this.turn + 1) % n, b = this.blocks[i];
@@ -298,7 +334,10 @@ export class Debris {
       else {
         b.w.multiplyScalar(Math.max(0, 1 - 12 * dt));
         const off = Math.acos(Math.min(1, up.y));
-        if (off > b.lean + 0.01) b.q.premultiply(turnBy.setFromAxisAngle(axis.set(-up.z, 0, up.x).normalize(), Math.min(off - b.lean, 9 * dt))).normalize();
+        if (off > b.lean + 0.01) {
+          b.q.premultiply(turnBy.setFromAxisAngle(axis.set(-up.z, 0, up.x).normalize(), Math.min(off - b.lean, 9 * dt))).normalize();
+          frame(b);
+        }
         if (b.low > 0.12 && Math.abs(b.vy) < 1 && fast < STILL && (off <= b.lean + 0.02 || b.low > 1.5)) { b.rest = true; b.set = false; b.vx = b.vy = b.vz = 0; }
       }
       if (b.low > 4 || b.wet && b.age > 9 || b.age > 7 && fast < 1.5) { b.rest = true; b.set = false; b.vx = b.vy = b.vz = 0; }
@@ -390,8 +429,11 @@ export class Debris {
     const v = Math.hypot(vx, vz);
     if (v < 0.4) return;
     for (const b of this.blocks) {
-      const dx = b.x - x, dz = b.z - z, d = Math.hypot(dx, dz);
-      if (!b.size || d > 0.42 + b.r || b.y > y + 0.9 || b.y < y - 0.4 || dx * vx + dz * vz < 0) continue;
+      if (!b.size || b.y > y + 0.9 || b.y < y - 0.4) continue;
+      const dx = b.x - x, dz = b.z - z, reach = 0.42 + b.r;
+      if (Math.abs(dx) > reach || Math.abs(dz) > reach || dx * vx + dz * vz < 0) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > reach) continue;
       if (b.rest) this.stir(b);
       const k = Math.min(v, 5) * 0.55 * Math.min(1, 0.22 / b.size);
       b.vx = Math.max(-4, Math.min(4, vx / v * k + dx / (d || 1) * k)); b.vz = Math.max(-4, Math.min(4, vz / v * k + dz / (d || 1) * k)); b.vy = Math.max(b.vy, 0.25 * k);
@@ -436,7 +478,7 @@ export class Debris {
     for (const s of [...this.stumps.children]) this.removeStump(s);
     for (const m of this.meshes) { m.dispose(); m.geometry.dispose(); }
     this.material.dispose(); this.stumpMaterial.dispose();
-    this.blocks = [];
+    this.blocks = []; this.playback = null;
   }
 }
 

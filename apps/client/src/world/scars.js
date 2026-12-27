@@ -4,7 +4,7 @@
 // eats holes. A scar is one sheet draped over the ground and the bowl of the crater in it, and what stands up out of it.
 // Looks only, all of it worked out here: no picture, and nothing of the game's passage.
 import * as THREE from 'three';
-import { smooth } from './normals.js';
+import { smooth, smoothSteps } from './normals.js';
 import { whole } from '../core/bit-by-bit.js';
 import { worldFx } from './worldfx.js';
 import { FINE, PIT, dip, landOf, relief, spanOf } from './craters.js';
@@ -64,40 +64,97 @@ export function scar(list, { x, z, floor, r, kind, born, seed = Math.random() * 
 // and it fades out before it (attribute soft: how much of it is left, less under water too)
 // calm: whether nothing ends near a spot, so that its surroundings need not be felt for
 export function scarGeometry(...of) { return whole(scarSheet(...of)); }
+const directions = Array.from({ length: 8 }, (_, i) => [Math.cos(i * 0.7854), Math.sin(i * 0.7854)]);
 // (a tile at a time: core/bit-by-bit.js)
-export function* scarSheet(s, craters, ok, { lay = null, ends = null, calm = null, grid = null } = {}) {
-  const g = PIT.grid, tile = g * FINE, R = s.r * SCARS[s.kind].wide, pos = [], at = [], soft = [], idx = [], known = new Map();
-  const near = craters.filter(c => Math.hypot(c.x - s.x, c.z - s.z) < R + spanOf(c) * PIT.rim && Math.abs(c.floor - s.floor) < 0.05), land = relief(near.length ? landOf(craters) : landOf([]), lay);
+export function* scarSheet(s, craters, ok, { lay = null, ends = null, calm = null, grid = null, cellPermissions = false, hasBank = lay } = {}) {
+  const g = PIT.grid, tile = g * FINE, R = s.r * SCARS[s.kind].wide;
+  // The two columns bordering a tile are shared with its neighbours.
+  // Bound scratch for extreme radii and keep sparse sheets on the Map path.
+  const x0 = Math.floor((s.x - R) / tile), z0 = Math.floor((s.z - R) / tile);
+  const side = (Math.ceil(2 * R / tile) + 2) * FINE + 1;
+  const dense = side <= 768 ? new Uint32Array(side * side) : null, known = dense ? null : new Map();
+  // Keep each suspended generator independent. Size for coarse tiles
+  // initially, then grow only the streams a detailed shoreline needs.
+  const capacity = Math.min(8192, Math.ceil(side / 2) ** 2);
+  let pos = new Float32Array(capacity * 3), at = new Float32Array(capacity * 2);
+  let soft = new Float32Array(capacity), idx = new Uint32Array(capacity * 6);
+  let vertices = 0, indices = 0;
+  const grow = a => { const b = new a.constructor(a.length * 2); b.set(a); return b; };
+  const edgeFree = new Map();
+  const clear = (x, z) => {
+    if (!cellPermissions) return calm?.(x, z);
+    // The three fade rings extend less than a tile in every direction.
+    const cx = Math.floor(x / tile), cy = Math.floor(z / tile), id = cx * 65536 + cy;
+    if (edgeFree.has(id)) return edgeFree.get(id);
+    let free = true;
+    for (let i = -1; i <= 1 && free; i++) for (let j = -1; j <= 1 && free; j++) {
+      free = !ends((cx + i + 0.5) * tile, (cy + j + 0.5) * tile);
+    }
+    edgeFree.set(id, free);
+    return free;
+  };
+  const near = craters.filter(c => Math.hypot(c.x - s.x, c.z - s.z) < R + spanOf(c) * PIT.rim && Math.abs(c.floor - s.floor) < 0.05), land = relief(near.length ? landOf(craters) : landOf([]), lay, false);
   const corner = (i, j) => {
-    const k = (i + 32768) * 65536 + j + 32768;
-    if (known.has(k)) return known.get(k);
+    const k = dense ? (i - x0 * FINE) * side + j - z0 * FINE : (i + 32768) * 65536 + j + 32768;
+    const seen = dense ? dense[k] : known.get(k);
+    if (seen) return seen - 1;
     const x = i * g, z = j * g, bank = lay?.(x, z);
-    const y = (bank ? bank.y : s.floor) + (near.length ? land.at(i, j) : 0) + 0.014, n = pos.length / 3;
+    const y = (bank ? bank.y : s.floor) + (near.length ? land.at(i, j, bank) : 0) + 0.014, n = vertices++;
     let left = bank ? 1 - Math.min(1, Math.max(0, (bank.level - y) / 0.55)) : 1;
-    if (ends && !calm?.(x, z)) for (let r = 1; r <= 3 && left > 0; r++) for (let q = 0; q < 8; q++) if (ends(x + Math.cos(q * 0.7854) * g * r, z + Math.sin(q * 0.7854) * g * r)) { left = Math.min(left, (r - 1) / 3); break; }
-    pos.push(x, y, z); at.push(x - s.x, z - s.z); soft.push(left);
-    known.set(k, n);
+    if (ends && left && !clear(x, z)) {
+      rings: for (let r = 1; r <= 3; r++) for (const [dx, dz] of directions) {
+        if (ends(x + dx * g * r, z + dz * g * r)) {
+          left = Math.min(left, (r - 1) / 3);
+          break rings;
+        }
+      }
+    }
+    if (n === soft.length) { pos = grow(pos); at = grow(at); soft = grow(soft); }
+    pos[3*n] = x; pos[3*n+1] = y; pos[3*n+2] = z;
+    at[2*n] = x - s.x; at[2*n+1] = z - s.z; soft[n] = left;
+    if (dense) dense[k] = n + 1; else known.set(k, n + 1);
     return n;
   };
   // (finely where the ground is broken, where a lake is or where it has to fade; a flat tile needs hardly any)
   for (let cx = Math.floor((s.x - R) / tile); cx * tile < s.x + R; cx++) for (let cy = Math.floor((s.z - R) / tile); cy * tile < s.z + R; cy++) {
     if (grid?.valid && !grid.valid(cx, cy)) continue;
     if (Math.hypot(Math.max(cx * tile - s.x, 0, s.x - (cx + 1) * tile), Math.max(cy * tile - s.z, 0, s.z - (cy + 1) * tile)) > R) continue;
-    const wet = !!lay && [0, 0.5, 1].some(a => [0, 0.5, 1].some(b => lay((cx + a) * tile, (cy + b) * tile)));
+    // Production bank membership is per tile. The right and bottom edges
+    // belong to adjacent tiles. Custom probes retain all nine checks.
+    let wet = false;
+    if (lay) {
+      const step = cellPermissions ? 1 : 0.5;
+      for (let a = 0; a <= 1 && !wet; a += step) for (let b = 0; b <= 1; b += step) {
+        if (hasBank((cx+a)*tile, (cy+b)*tile)) { wet = true; break; }
+      }
+    }
     // Dry terrain uses a single permission per map cell. Never tessellate a whole protected tile.
     if (grid && !wet && !ok((cx + 0.5) * tile, (cy + 0.5) * tile)) continue;
     const n = Math.max(wet || ends && !calm?.((cx + 0.5) * tile, (cy + 0.5) * tile) ? FINE : 2, near.length ? land.grid(cx, cy) : 0), step = FINE / n;
+    const checked = cellPermissions && grid && !wet;
+    const reach = R + (n < FINE ? step*g : 0);
+    const dx = Math.abs((cx+0.5)*tile-s.x) + tile/2;
+    const dz = Math.abs((cy+0.5)*tile-s.z) + tile/2;
+    const inside = dx*dx + dz*dz < reach*reach;
     for (let p = 0; p < n; p++) for (let q = 0; q < n; q++) {
       const i = cx * FINE + p * step, j = cy * FINE + q * step, x = (i + step / 2) * g, z = (j + step / 2) * g;
-      if (Math.hypot(x - s.x, z - s.z) > R + (n < FINE ? step * g : 0) || !ok(x, z)) continue;
+      if ((!inside && Math.hypot(x - s.x, z - s.z) > reach) || (!checked && !ok(x, z))) continue;
       const a = corner(i, j), b = corner(i + step, j), c = corner(i, j + step), d = corner(i + step, j + step);
-      idx.push(a, c, b, b, c, d);
+      if (indices === idx.length) idx = grow(idx);
+      idx[indices++] = a; idx[indices++] = c; idx[indices++] = b;
+      idx[indices++] = b; idx[indices++] = c; idx[indices++] = d;
     }
     yield;
   }
   const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('uv', new THREE.Float32BufferAttribute(at, 2));
-  out.setAttribute('soft', new THREE.Float32BufferAttribute(soft, 1)); out.setIndex(idx); smooth(out); out.computeBoundingSphere();
+  out.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, vertices * 3), 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(at.slice(0, vertices * 2), 2));
+  out.setAttribute('soft', new THREE.BufferAttribute(soft.slice(0, vertices), 1));
+  const faces = vertices > 65535 ? idx.slice(0, indices) : new Uint16Array(idx.subarray(0, indices));
+  out.setIndex(new THREE.BufferAttribute(faces, 1));
+  if (indices > 24576) yield;
+  yield* smoothSteps(out);
+  out.computeBoundingSphere();
   return out;
 }
 

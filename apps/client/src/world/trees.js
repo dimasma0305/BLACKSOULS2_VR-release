@@ -1,11 +1,12 @@
 // Trees that are trees: a trunk with bark and roots, boughs that part, and leaves by the hundred that move in the wind, grown
 // here from what the original's drawing says of each - how high and wide it is, how it narrows, whether it is bare, a fir or
 // a broad crown, and the colours of its leaves (snow and blossom with them) and of its wood. Nothing of the drawing itself is
-// shown. A few of every kind are grown and each tree on the map is one of them, turned and a little larger or smaller.
+// shown up close. The distant grove reuses its silhouette in one patch draw.
 // Looks only: a tree stands on the cells it was drawn for, and combat/breakables.js fells it as it does any tall thing.
 import * as THREE from 'three';
 import { propModel, propMaterials, turnOf, footDark } from './props.js';
 import { worldFx } from './worldfx.js';
+import { groveAtlas, distantGrove } from './grove-atlas.js';
 import { RICH } from './surface.js';
 import { STAIN_LEAF_PARS, wears } from './stains.js';
 
@@ -58,7 +59,9 @@ export function readTree(p, mid, leafy, unit, told = null) {
   };
   const bark = mean(light(wood, 0.35)), brown = [104, 82, 62];
   const high = drawn * grown, out = wide * unit * (kind === 'bush' ? 1.1 : 1 + (grown - 1) * 0.75);
-  return { kind, high, wide: kind === 'fir' ? Math.max(wide * unit * (1 + (grown - 1) * 0.3), high * 0.25) : out, low: kind === 'broad' ? Math.max(low, 0.36) : kind === 'fir' ? Math.max(low * 0.6, 0.1) : low,
+  const foot = mid[end - 1] ?? p.w / 2;
+  const card = wide > 0 ? { px: p.px, w: p.w, top, end, foot, span: wide } : null;
+  return { kind, card, high, wide: kind === 'fir' ? Math.max(wide * unit * (1 + (grown - 1) * 0.3), high * 0.25) : out, low: kind === 'broad' ? Math.max(low, 0.36) : kind === 'fir' ? Math.max(low * 0.6, 0.1) : low,
     out: k => at(k) / Math.max(1, wide), leaf, wood: kind === 'bare' ? weathered(mean(light(every, 0.35)) || brown) : bark && lum(...bark) > 30 ? bark.map((v, i) => v * 0.6 + brown[i] * 0.4) : brown, scale: grown };
 }
 
@@ -358,6 +361,8 @@ let darkPlane = null;
 export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leaves, GROVE.all / Math.max(1, list.length))), P = 1.5 } = {}) {
   const group = new THREE.Group(), mats = { ...treeMaterials(), ...Object.fromEntries(Object.entries(propMaterials()).map(([k, m]) => [`p-${k}`, m])), dark: footDark() }, models = new Map(), patches = new Map(), at = new Map();
   group.name = 'trees';
+  const atlas = groveAtlas(list);
+  if (atlas) mats.distant = atlas.material;
   const spot = (x, z, k) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
   list.forEach(t => {
     const kind = Math.floor(spot(t.x, t.z, 1) * GROVE.kinds), key = `${t.id}#${kind}`;
@@ -366,7 +371,7 @@ export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leave
       const thing = t.look.kind === 'prop' ? propModel(t.look, seed) : null;
       models.set(key, thing ? { near: thing, far: thing, look: t.look } : { near: growTree(t.look, seed, { cards }), far: growTree(t.look, seed, { cards: cards * 0.3, fine: 0.3 }), look: t.look });
     }
-    const S = GROVE.patch * P, pk = `${Math.floor(t.x / S)},${Math.floor(t.z / S)}`;
+    const S = GROVE.patch * P, pk = `${Math.floor(t.x / S)},${Math.floor(t.z / S)},${!!t.look.card}`;
     if (!patches.has(pk)) patches.set(pk, new Map());
     const p = patches.get(pk);
     if (!p.has(key)) p.set(key, []);
@@ -385,7 +390,15 @@ export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leave
       [model.near, model.far].forEach((g, level) => {
         for (const [geometry, mat, leaves] of [[g.wood, g.skin ? mats[`p-${g.skin}`] : mats.wood, false], [g.leaves, ['fir', 'palm'].includes(g.kind) ? mats.needles : mats.leaves, true]]) {
           if (!geometry) continue;
-          const mesh = new THREE.InstancedMesh(geometry, mat, trees.length);
+          // Only intact planks/fruit are closed solids. A broken prop still
+          // uses the original two-sided skin for open ends and slice faces.
+          let skin = mat;
+          if (['crate', 'darkcrate', 'bin', 'emptybin'].includes(model.look.model)) {
+            skin = mats.planks ||= worldFx(new THREE.MeshLambertMaterial({
+              map: mat.map, vertexColors: true, side: THREE.FrontSide,
+            }), 'map');
+          }
+          const mesh = new THREE.InstancedMesh(geometry, skin, trees.length);
           mesh.name = 'tree'; mesh.userData.seats = `tree${seat++}`;
           trees.forEach((t, i) => {
             const one = at.get(`${t.x},${t.z}`), v = spot(t.x, t.z, 4);
@@ -409,9 +422,14 @@ export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leave
       levels[0].add(mesh);
     }
     lod.addLevel(levels[0], 0); lod.addLevel(levels[1], GROVE.near + box.getSize(pos).length() / 2, 0.08);
+    const patch = [...kinds.values()].flat();
+    if (atlas && patch[0].look.card) {
+      const distance = Math.max(58, ...patch.map(t => t.look.high * 8)) + box.getSize(pos).length() / 2;
+      lod.addLevel(distantGrove(patch, mid, at, atlas), distance, 0.1);
+    }
     group.add(lod);
   }
   // (they stand where they stand)
   group.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
-  return { group, at, models, mats, dispose() { for (const x of Object.values(mats)) x.dispose(); } };
+  return { group, at, models, mats, dispose() { atlas?.material.map.dispose(); for (const x of Object.values(mats)) x.dispose(); } };
 }

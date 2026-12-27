@@ -80,7 +80,16 @@ export function hidePart(part, copies = () => []) {
     if (part.saved) return;
     const a = part.seat.instanceMatrix.array;
     part.saved = a.slice(part.i * 16, part.i * 16 + 16);
-    for (const mesh of [part.seat, ...copies(part.seat)]) { mesh.instanceMatrix.array.fill(0, part.i * 16, part.i * 16 + 16); mesh.instanceMatrix.needsUpdate = true; }
+    for (const mesh of [part.seat, ...copies(part.seat)]) {
+      mesh.instanceMatrix.array.fill(0, part.i * 16, part.i * 16 + 16);
+      mesh.instanceMatrix.needsUpdate = true;
+      // Most tree patches contain just one or two seats. Stop submitting
+      // a destroyed patch, including loop copies and shadow/reflection views.
+      if (mesh.visible && !mesh.instanceMatrix.array.some(Boolean)) {
+        mesh.visible = false;
+        mesh.userData.emptySeats = true;
+      }
+    }
     return;
   }
   if (part.saved) return;
@@ -92,7 +101,14 @@ export function hidePart(part, copies = () => []) {
 export function showPart(part, copies = () => []) {
   if (!part.saved) return;
   if (part.seat) {
-    for (const mesh of [part.seat, ...copies(part.seat)]) { mesh.instanceMatrix.array.set(part.saved, part.i * 16); mesh.instanceMatrix.needsUpdate = true; }
+    for (const mesh of [part.seat, ...copies(part.seat)]) {
+      mesh.instanceMatrix.array.set(part.saved, part.i * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.userData?.emptySeats) {
+        delete mesh.userData.emptySeats;
+        mesh.visible = true;
+      }
+    }
   } else { part.geometry.index.array.set(part.saved, part.start); part.geometry.index.needsUpdate = true; }
   part.saved = null;
 }

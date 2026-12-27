@@ -4,6 +4,7 @@
 // changes where one can walk.
 import * as THREE from 'three';
 import { G } from '../core/globals.js';
+import { slabShapes } from './slab-shapes.js';
 import { WEIGHT, POND } from './medium.js';
 
 let R = null, asked = null;
@@ -13,6 +14,11 @@ export const physicsReady = () => !!R;
 
 const T = 1.5, GRAVITY = 14, STEP = 1 / 60, MOST = 3, CROWD = 170;    // s one step is; the most of them in a frame; bodies and their parts that make a crowd
 const BLOCK = 4, FINE = 16;                             // cells along a patch of ground; how finely an uneven one is felt
+const patchOffsets = [];
+for (const fine of [FINE, FINE/2]) {
+  const wide = BLOCK*T;
+  patchOffsets[fine] = Float64Array.from({length:fine+1}, (_,i) => Math.min(wide-.001, Math.max(.001, i/fine*wide)));
+}
 const KEEP = 160;                                       // patches kept at once
 const FIXED = 1, HEAVY = 2, LIGHT = 4, WALKER = 8;
 const groups = (is, meets) => (is << 16) | meets;
@@ -23,15 +29,19 @@ export class Solids {
   // floorAt(x, z): the ground (m); topAt(cx, cy): the top (m) of a wall that fills a cell, or -Infinity
   constructor({ floorAt, topAt = () => -Infinity }) {
     this.floorAt = floorAt; this.topAt = topAt; this.all = new Set(); this.frozen = new Set(); this.patches = new Map(); this.walls = new Map(); this.time = 0; this.left = 0; this.walker = null; this.cost = 0; this.woken = []; this.of = new Map(); this.names = new Map(); this.round = null;
+    this.patchVisits = new Int32Array(1024);
+    this.patchKeys = new Float64Array(1024);
+    this.batch = 0; this.sweeping = false;
     if (R && !this.remote) this.begin();
   }
   get on() { return !!R; }
   begin() { this.world = new R.World({ x: 0, y: -GRAVITY, z: 0 }); this.world.timestep = STEP; this.ground = this.world.createRigidBody(R.RigidBodyDesc.fixed()); }
   // a piece. shapes: [{ box: [hx, hy, hz], at: [x, y, z] } | { hull: Float32Array }] about its own middle; dense: t/m3; rest: the name
   // of its flag for lying still. Returns its body's record, or null
-  add(o, shapes, { dense = 2.2, grip = 0.6, bounce = 0.08, slick = false, rest = 'rest', reach = 1 } = {}) {
+  add(o, shapes, { slabBulk, dense = 2.2, grip = 0.6, bounce = 0.08, slick = false, rest = 'rest', reach = 1 } = {}) {
     if (!R || !shapes.length) return null;
     if (!this.world) this.begin();
+    if (slabBulk !== undefined) shapes = slabShapes(shapes, slabBulk, this);
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(o.p.x, o.p.y, o.p.z).setRotation(o.q).setLinvel(o.v.x, o.v.y, o.v.z).setAngvel(o.w)
       .setAngularDamping(0.25).setLinearDamping(0.02).setCcdEnabled(reach < 0.9));
     let bulk = 0;
@@ -91,8 +101,24 @@ export class Solids {
     if (r.i < r.list.length) return;
     this.round = null;
     // (what still moves bears what lies on it until it goes; what was taken away since the round began is not asked)
-    const lie = r.list.filter(b => this.frozen.has(b) && this.all.has(b) && b.body && b.on), held = new Set(lie.filter(b => [...b.on].some(o => typeof o === 'string' || !o.frozen)));
-    for (let n = -1; n !== held.size;) { n = held.size; for (const b of lie) if (!held.has(b) && [...b.on].some(o => held.has(o)) ) held.add(b); }
+    // Follow each support edge once, even when a tower froze top first.
+    // A cycle with no path to the ground must wake as a whole.
+    const dependents = new Map(), held = new Set(), lie = [];
+    for (const b of r.list) {
+      if (!this.frozen.has(b) || !this.all.has(b) || !b.body || !b.on) continue;
+      lie.push(b);
+      for (const o of b.on) {
+        if (typeof o === 'string' || !o.frozen) { held.add(b); break; }
+        let above = dependents.get(o);
+        if (!above) dependents.set(o, above = []);
+        above.push(b);
+      }
+    }
+    // Set iteration visits newly added dependents, but never visits one twice.
+    for (const b of held) {
+      const above = dependents.get(b);
+      if (above) for (const o of above) held.add(o);
+    }
     for (const b of lie) if (!held.has(b)) this.doubt(b);
   }
   // let go, to see whether it falls. (One that did not a moment ago is not asked again so soon, or a heap would never come to rest)
@@ -151,11 +177,12 @@ export class Solids {
     if (had) this.lift(k, had);
     const fine = !close && stats.busy ? FINE / 2 : FINE;
     const pool = (this.samples ||= [])[fine] ||= [];
+    const offsets = patchOffsets[fine];
     const h = pool.pop() || new Float32Array((fine + 1) ** 2), boxes = [];
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i <= fine; i++) for (let j = 0; j <= fine; j++) {
       // (a hair within, or an edge would be the next patch's)
-      const x = x0 + Math.min(wide - 1e-3, Math.max(1e-3, i / fine * wide)), z = z0 + Math.min(wide - 1e-3, Math.max(1e-3, j / fine * wide)), pond = POND.at?.(x, z);
+      const x = x0 + offsets[i], z = z0 + offsets[j], pond = POND.at?.(x, z);
       let y = pond ? pond.y : this.floorAt(x, z);
       if (!Number.isFinite(y)) y = -40;
       h[j + i * (fine + 1)] = y; lo = Math.min(lo, y); hi = Math.max(hi, y);
@@ -181,6 +208,7 @@ export class Solids {
   lift(k, p) {
     for (const c of p.list) this.world.removeCollider(c, false);
     this.patches.delete(k);
+    this.patchVisits[(k ^ (k >> 11)) & 1023] = 0;
     if (p.h && this.samples[p.fine].length < KEEP) this.samples[p.fine].push(p.h);
   }
   // the ground is another from now on, r m round a place
@@ -195,9 +223,24 @@ export class Solids {
     this.wake(x, z, r + 1);
   }
   wake(x, z, r) { for (const b of this.all) if ((b.p.x-x)**2 + (b.p.z-z)**2 < (r+b.reach)**2) this.thaw(b); }
+  // A pile may sweep the same patch hundreds of times. Deduplicate
+  // only within one dispatch, in first-contact order. lift() invalidates
+  // immediately even on a zero-time dig or a rewind.
+  beginSweep() {
+    this.sweeping = true;
+    if (++this.batch >= 2147483647) { this.patchVisits.fill(0); this.batch = 1; }
+  }
   feel(b) {
     const fast = 0.1 + STEP * 2, x = b.p1.x + b.v.x * fast, z = b.p1.z + b.v.z * fast, w = BLOCK * T, r = b.reach + 0.3;
-    for (let i = Math.floor((Math.min(x, b.p1.x) - r) / w); i <= Math.floor((Math.max(x, b.p1.x) + r) / w); i++) for (let j = Math.floor((Math.min(z, b.p1.z) - r) / w); j <= Math.floor((Math.max(z, b.p1.z) + r) / w); j++) this.patch(i, j);
+    const right = Math.floor((Math.max(x, b.p1.x) + r) / w), bottom = Math.floor((Math.max(z, b.p1.z) + r) / w);
+    const top = Math.floor((Math.min(z, b.p1.z) - r) / w);
+    for (let i = Math.floor((Math.min(x, b.p1.x) - r) / w); i <= right; i++) for (let j = top; j <= bottom; j++) {
+      const k = i * 65536 + j, slot = (k ^ (k >> 11)) & 1023;
+      if (this.sweeping && this.patchVisits[slot] === this.batch && this.patchKeys[slot] === k) continue;
+      this.patch(i, j);
+      this.patchKeys[slot] = k;
+      this.patchVisits[slot] = this.batch;
+    }
   }
   // whoever walks here pushes what is light out of the way. Null: nobody
   walk(at, r = 0.3, high = 1.5) {
@@ -236,10 +279,11 @@ export class Solids {
   update(dt) {
     if (!this.world) return;
     this.time += dt;
+    this.beginSweep();
     this.audit(G.combat?.destruction?.busy ? 1 : 3);
     let awake = 0;
     for (const b of this.all) { this.heed(b); b.hit = 0; if (!this.quiet(b)) awake += 2 + b.list.length; }
-    if (!awake) { this.left = 0; for (const b of this.all) this.show(b, 1); return; }
+    if (!awake) { this.sweeping = false; this.left = 0; for (const b of this.all) this.show(b, 1); return; }
     // (a great collapse goes by longer steps: half as many of them)
     const h = this.h = awake > CROWD ? STEP * 2 : awake < CROWD / 2 ? STEP : this.h || STEP;
     this.world.timestep = h; this.world.gravity.y = -GRAVITY * WEIGHT.k;
@@ -269,6 +313,7 @@ export class Solids {
       }
       if (start && performance.now() - start > 9) { this.left = Math.min(this.left, h * 0.5); break; }
     }
+    this.sweeping = false;
     if (start) this.cost += (performance.now() - start - this.cost) * 0.1;
     const k = this.left / h;
     for (const b of this.all) this.show(b, k);
@@ -282,8 +327,8 @@ export class Solids {
   }
   // wood floats, stone sinks slowly
   swim(b) {
-    const pond = b.waterLevel !== undefined ? { level:b.waterLevel } : POND.at?.(b.p1.x, b.p1.z);
-    if (pond && b.p1.y < pond.level) { if (b.wet) return; b.body.setLinearDamping(2.4); b.body.setAngularDamping(2.4); b.wet = true; } else if (b.wet) { b.wet = false; b.body.setLinearDamping(0.02); b.body.setAngularDamping(0.25); }
+    const level = b.waterLevel ?? POND.at?.(b.p1.x, b.p1.z)?.level;
+    if (b.p1.y < level) { if (b.wet) return; b.body.setLinearDamping(2.4); b.body.setAngularDamping(2.4); b.wet = true; } else if (b.wet) { b.wet = false; b.body.setLinearDamping(0.02); b.body.setAngularDamping(0.25); }
   }
   // where it touches what it struck: the spot that presses hardest, or its lowest point
   spot(b, out = new THREE.Vector3()) {
@@ -293,7 +338,7 @@ export class Solids {
     }));
     return most >= 0 ? out : out.copy(b.p1).setY(b.p1.y - b.reach * 0.6);
   }
-  clear() { for (const b of this.all) { b.dead = true; b.body = null; } this.world?.free(); this.world = null; this.all.clear(); this.frozen.clear(); this.of.clear(); this.patches.clear(); this.walls.clear(); this.names.clear(); this.round = null; this.walker = null; this.left = 0; }
+  clear() { for (const b of this.all) { b.dead = true; b.body = null; } this.world?.free(); this.world = null; this.all.clear(); this.frozen.clear(); this.of.clear(); this.patches.clear(); this.patchVisits.fill(0); this.walls.clear(); this.names.clear(); this.round = null; this.walker = null; this.left = 0; }
 }
 
 // everything once, on things nobody sees: the first step of a fresh engine takes a hundred times as long as those after it

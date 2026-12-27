@@ -1,5 +1,8 @@
+import { prepareDestruction } from './destruction-cpu.js';
 import { packShape, unpackShape } from './fragment-buffers.js';
 import { fracture } from './fracture.js';
+
+void prepareDestruction();
 
 globalThis.onmessage = ({ data: { shape, n, options } }) => {
   const buffers = [];

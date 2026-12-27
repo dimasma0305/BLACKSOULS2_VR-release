@@ -5,6 +5,8 @@ import { characterPropProfile, characterPropFrame, characterTableGeometry } from
 import { CharacterSprite } from '../src/entities/sprites.js';
 import { initAssets } from '../src/data/assets.js';
 import { G } from '../src/core/globals.js';
+import { T } from '../src/world/mapmesh.js';
+import { sheetDesigns } from '../src/world/sculpt-cards.js';
 
 function environment(t) {
   const saved = { ...G }, descriptors = Object.fromEntries(['document', 'Image'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
@@ -33,7 +35,7 @@ function environment(t) {
     }, { get: (object, key) => key in object ? object[key] : () => {} });
     return { width: 0, height: 0, getContext: () => ctx };
   } } });
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ files: ['!$Map1_c', '!Map1_b'].map(name => `Graphics/Characters/${name}.png`) }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ files: ['!$Map1_c', '!Map1_b', 'Townfolk', '!蟹', '人形'].map(name => `Graphics/Characters/${name}.png`) }));
   return initAssets();
 }
 function character(name, index = 0, direction = 8, pattern = 1) {
@@ -41,6 +43,48 @@ function character(name, index = 0, direction = 8, pattern = 1) {
     priorityType: 1, through: false, moveType: 0, stepAnime: false, directionFix: true, x: 27, y: 17, realX: 27, realY: 17,
     opacity: 255, page: {}, jumping: () => false };
 }
+
+test('catalogued NPCs skip the 3D bake even on object-prefixed sheets', t => {
+  const settings = G.settings;
+  G.settings = { ...settings, solidArt: true };
+  const ch = character(''), sprite = new CharacterSprite(ch, new THREE.Group(), { isWall: () => false });
+  t.after(() => { G.settings = settings; sprite.dispose(); });
+  for (const slot of Object.keys(sheetDesigns)) {
+    const split = slot.lastIndexOf('#');
+    ch.characterName = slot.slice(0, split); ch.characterIndex = Number(slot.slice(split + 1));
+    if (sprite.isCorpseGraphic() || characterPropProfile(ch)) continue;
+    assert.doesNotMatch(sprite.graphicKey(), /\/3d/, slot);
+  }
+});
+
+test('NPCs sample the original sheet from every side and keep scripted poses, even with 3D props', async t => {
+  await environment(t);
+  G.settings = { ...G.settings, solidArt: true };
+  const ch = character('Townfolk', 5, 2), sprite = new CharacterSprite(ch, new THREE.Group(), { isWall: () => false });
+  t.after(() => sprite.dispose());
+  for (const [name, index] of [['Townfolk', 5], ['!蟹', 4], ['人形', 6]]) {
+    ch.characterName = name; ch.characterIndex = index;
+    const key = sprite.graphicKey();
+    assert.doesNotMatch(key, /\/3d/);
+    await sprite.rebuild(key);
+    assert.equal(sprite.mesh.geometry.type, 'PlaneGeometry');
+    assert.equal(sprite.mesh.material.map, sprite.sheetTex);
+    assert.equal(sprite.sheetTex.magFilter, THREE.NearestFilter);
+    assert.deepEqual(sprite.sheetTex.repeat.toArray(), [1 / 12, 1 / 8]);
+    for (const [dx, dz, row] of [[0, 5, 0], [5, 0, 1], [-5, 0, 2], [0, -5, 3]]) {
+      ch.pattern = row % 3;
+      sprite.place(new THREE.Vector3((ch.x + 0.5) * T + dx, 1.6, (ch.y + 0.5) * T + dz));
+      assert.equal(sprite.mesh.rotation.y, Math.atan2(dx, dz));
+      assert.deepEqual(sprite.sheetTex.offset.toArray(), [(index % 4 * 3 + ch.pattern) / 12, 1 - (5 + (name === '人形' ? 0 : row)) / 8]);
+    }
+    assert.equal(ch.direction, 2);
+    assert.equal(ch.priorityType, 1);
+  }
+  for (const name of ['!Door', '!Chest', '!Map1_b']) {
+    ch.characterName = name;
+    assert.match(sprite.graphicKey(), /\/3d/);
+  }
+});
 
 test('only the verified torture rack and bed frames become tables; hanging shackles and upright instruments remain intact', () => {
   for (const direction of [2, 4, 6, 8]) assert.equal(characterPropProfile(character('!$Map1_c', 0, direction, 1))?.kind, 'table');

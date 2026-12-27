@@ -73,6 +73,10 @@ internal static class EngineRuntimeTests
                 string url = "http://localhost:" + port + "/";
                 Check(client.DownloadString(url + "api/ping").Contains("BlacksoulsVR"), "Source-built engine serves its live loopback API");
                 Check(client.DownloadString(url).Contains("synthetic test"), "Source-built engine serves the supplied app entry");
+                Check(client.ResponseHeaders["Cross-Origin-Opener-Policy"] == null, "Browser and VR page retain existing policies");
+                client.DownloadString(url + "?lang=en&renderer=webgpu");
+                Check(client.ResponseHeaders["Cross-Origin-Opener-Policy"] == "same-origin"
+                    && client.ResponseHeaders["Cross-Origin-Embedder-Policy"] == "require-corp", "Desktop game requests isolated simulation memory");
                 Check(client.DownloadData(url + "game/Data/System.rvdata2").SequenceEqual(original), "Game file response preserves original bytes");
                 Check(client.DownloadData(url + "game/Graphics/" + Uri.EscapeDataString("тест.png")).SequenceEqual(archived), "Unicode asset paths preserve original archive bytes");
                 Check(client.DownloadString(url + "api/manifest").Contains("System.rvdata2"), "Manifest exposes original data through the existing frontend contract");

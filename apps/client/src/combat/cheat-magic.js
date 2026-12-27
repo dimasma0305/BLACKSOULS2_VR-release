@@ -1,7 +1,7 @@
 // The cheat magic (game/skill-library.js: the book of it and its numbers, world/cheat-view.js: how it looks): spells for playing with
 // the world that BLACK SOULS II does not have, apart from its own skills and never among them. Taken in hand from their own menu or
 // a quick slot. Readying is free, casting costs MP. In the story too, but never in co-op or on a stage play's stage.
-// Damage uses the caster's stats and the game's own combat rules. Bosses take less and are never moved. Walls go by the
+// Damage uses the caster's stats and the game's own combat rules. Bosses resist forced movement. Walls go by the
 // rules of breach.js, what stands by those of breakables.js, and one only comes down where one could have walked to.
 import * as THREE from 'three';
 import { G } from '../core/globals.js';
@@ -35,7 +35,7 @@ export class CheatMagic {
   rest() { this.live = []; this.soon = []; this.falls = []; this.time = 0; this.slowedBy = 0; this.act = null; this.cool = 0; this.asked = 0; this.flow = 1; this.still = null; this.brush = null; this.slow = 0; this.shade = null; this.tone = null; this.shots = 0; this.shotAt = -9;
     this.fallen = []; this.counted = new WeakSet(); this.knife = null; this.oath = null; this.mirage = null; this.split = null; this.trance = null; this.armed = [];
     this.motion = new RewindMotion(); this.sceneMotion = new RewindScene(); this.sampleIn = this.samplePhase = this.sampleGroups = 0;
-    this.castClock = 0; this.readyAt = new Map(); this.paid = null; }
+    this.castClock = 0; this.readyAt = new Map(); }
   // the powers' part in what others do (power-magic.js): whom an enemy goes for, who else a blow can land on, whether one falls
   lure(e) { return lure(this, e); }
   stand() { return stand(this); }
@@ -90,14 +90,13 @@ export class CheatMagic {
   }
   // One payment per cast, never per target, projectile impact or burn.
   pay(c, { check = false, sustain = false } = {}) {
-    const { actor, mp, upkeep, free } = cheatPrice(c), due = sustain ? upkeep : mp;
+    const { actor, mp, upkeep } = cheatPrice(c), due = sustain ? upkeep : mp;
     if (!canPay(actor, { mp: due })) {
       this.dry = true;
       G.ui?.toast?.(tr('MP가 부족합니다'));
       G.audio?.playSystemSe?.(3);
       return false;
     }
-    if (!check && !sustain) this.paid = { actor, due, free };
     if (!check && due) spend(actor, { mp: due });
     return true;
   }
@@ -226,7 +225,7 @@ export class CheatMagic {
   // ---- what it does ------------------------------------------------------------------------------------------
   hurt(s, e, share, at, cuts = null) {
     if (!e?.alive || e.hidden || e.untargetable || e.offStage || e.puppet || !(share > 0)) return;
-    this.combat.applyUsableToEnemy(e, enemyBlow(s.c, share, e), at3(at), { seen: true, canCounter: false, canReflect: false, knock: 0, cuts });
+    this.combat.applyUsableToEnemy(e, enemyBlow(s.c, share), at3(at), { seen: true, canCounter: false, canReflect: false, knock: 0, cuts });
   }
   hurtAll(s, at, r, share, { fling = 0, toss = 0 } = {}) {
     if (r > 1.5) r = 1.5 + (r - 1.5) * footprint(spellType(s.c));
@@ -235,6 +234,8 @@ export class CheatMagic {
     return near;
   }
   // held where it is, so that it does nothing of its own (great-spells.js clears it when the spell is over)
+  // Damage can build up on a boss without ever assigning it to e.swept.
+  catchForDamage(s, e) { return e.boss ? !!e.battle && e.alive : this.seize(s, e); }
   seize(s, e) { if (!e.battle || !e.alive || this.great.heavy(e) || e.swept && e.swept !== s) return false; e.swept = s; return true; }
   loose(s) { for (const e of this.combat.enemies || []) if (e.swept === s) e.swept = null; }
   // the ground dug, as wide as it is asked and the place allows (craters.js). deep: at least so deep, m; quiet: nothing flies about
@@ -754,7 +755,7 @@ export const DEEDS = registerEffects({
       }
       // (flames run before it)
       const f = m.groundMagic?.on && m.groundMagic.field;
-      if (f?.fires()) { let lit = 0; for (const o of [...f.cells.values()]) if (o.kind === 'fire' && lit < 3 && Math.hypot((o.x + 0.5) * T - s.x, (o.y + 0.5) * T - s.z) < s.wide + 1) { lit++; const p = V((o.x + 0.5) * T + s.dx * 2.4, 0, (o.y + 0.5) * T + s.dz * 2.4); p.y = me.floor(p.x, p.z); m.groundMagic.burst(blowOf(FIRE, 0.03), p, 1.6); for (let i = 0; i < 5; i++) m.spawnGlow?.(at3(p, 0.4), { color: 0xffa040, size: 0.1, life: 0.8, grow: 0.6, grav: -0.6, vel: V(s.dx * 7 + R() * 3, 1 + 2 * Math.random(), s.dz * 7 + R() * 3) }); } }
+      if (f?.fires()) { let lit = 0; for (const o of [...f.cells.values()]) if (o.kind === 'fire' && lit < 3 && Math.hypot((o.x + 0.5) * T - s.x, (o.y + 0.5) * T - s.z) < s.wide + 1) { lit++; const p = V((o.x + 0.5) * T + s.dx * 2.4, 0, (o.y + 0.5) * T + s.dz * 2.4); p.y = me.floor(p.x, p.z); m.groundMagic.burst(blowOf(FIRE, FIRE.share * 0.25), p, 1.6); for (let i = 0; i < 5; i++) m.spawnGlow?.(at3(p, 0.4), { color: 0xffa040, size: 0.1, life: 0.8, grow: 0.6, grav: -0.6, vel: V(s.dx * 7 + R() * 3, 1 + 2 * Math.random(), s.dz * 7 + R() * 3) }); } }
       m.breach?.clods?.(at3(s), s.wide * 0.6, Math.round(2 + 4 * s.k), null);
       if (now >= s.far) me.fade(s, 0.35);
     },
@@ -979,7 +980,7 @@ export const DEEDS = registerEffects({
       const r = 5 + 11 * k, at = { x: s.x, y: s.y, z: s.z };
       me.loose(s); me.flash([255, 200, 140], 200, 24);
       me.havoc(s, at, { wave: waveOf(c, k), kind: 'fire', fire: 4 + (c.fire - 4) * k, cracks: Math.round(4 + 4 * k) }); me.throwOut(at, 14, 15);
-      if (m.groundMagic?.on) for (let i = 0; i < 7; i++) me.after(0.06 * i, () => { const a = i * 1.05, d = i ? r * 0.7 : 0, p = V(at.x + Math.cos(a) * d, 0, at.z + Math.sin(a) * d); p.y = me.floor(p.x, p.z); m.groundMagic.burst(blowOf(FIRE, 0.06), p, 2.6); });
+      if (m.groundMagic?.on) for (let i = 0; i < 7; i++) me.after(0.06 * i, () => { const a = i * 1.05, d = i ? r * 0.7 : 0, p = V(at.x + Math.cos(a) * d, 0, at.z + Math.sin(a) * d); p.y = me.floor(p.x, p.z); m.groundMagic.burst(blowOf(FIRE, FIRE.share * 0.5), p, 2.6); });
       me.after(0.4, () => me.kindle(s, at, r * 1.6)); me.hurtAll(s, at, r + 1.5, c.share * (0.35 + 0.65 * k), { fling: 0.55, toss: 1.8 });
       me.spew(at3(at, 0.8), Math.round(70 * k + 20), 13);
       g.sound('Explosion2', 100, 50, at); g.sound('Earth9', 100, 60, at); g.shake(at, 1.5, 90); me.over(s);
@@ -1151,7 +1152,7 @@ export const DEEDS = registerEffects({
       for (let i = 0; i < 3 + Math.round(3 * k); i++) me.after(0.28 + 0.13 * i, () => me.bolt(s, V(at.x + (i ? R() * r : 0), at.y, at.z + (i ? R() * r : 0)), { k: i ? 0.8 : 1.2 + k, dig: i ? 0.5 : 0, high: 30 }));
       me.after(0.34, () => {
         me.flash([215, 230, 255], 130 + 60 * k, 16); me.havoc(s, at, { wave: waveOf(c, k), cracks: Math.round(3 + 4 * k) }); me.spread(s, at, r + 0.6); me.kindle(s, at, r + 1.5);
-        if (me.combat.groundMagic?.on) for (let i = 0; i < 3; i++) { const a = i * 2.1 + s.seed, p = V(at.x + Math.cos(a) * r, 0, at.z + Math.sin(a) * r); p.y = me.floor(p.x, p.z); me.combat.groundMagic.burst(blowOf(FIRE, 0.03), p, 1.6); }
+        if (me.combat.groundMagic?.on) for (let i = 0; i < 3; i++) { const a = i * 2.1 + s.seed, p = V(at.x + Math.cos(a) * r, 0, at.z + Math.sin(a) * r); p.y = me.floor(p.x, p.z); me.combat.groundMagic.burst(blowOf(FIRE, FIRE.share * 0.25), p, 1.6); }
         me.hurtAll(s, at, r + 0.6, c.share * (0.25 + 0.6 * k), { fling: 0.25 + 0.25 * k, toss: 1 }); me.throwOut(at, 5, 9); me.great.sound('Explosion2', 90, 90, at); me.great.shake(at, 0.5 + 0.5 * k, 50);
       });
     },

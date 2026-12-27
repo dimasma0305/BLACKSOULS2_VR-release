@@ -110,3 +110,26 @@ test('a mark is the same whether or not its calm places are felt for', async () 
   const go = rehearseScars(); let n = 1;
   while (go()) assert.ok(++n < 40);
 });
+
+test('large shoreline marks retain shared corners and wide indices across concurrent builds', async () => {
+  const { scarSheet } = await import('../src/world/scars.js');
+  const mark = { x: -3, z: 0, floor: 0, r: 15, kind: 'fire' };
+  const lay = x => x < 0 ? { level: 0.2, y: 0, k: 1 } : null;
+  const make = hasBank => scarSheet(mark, [], () => true, {
+    lay, hasBank, ends: () => false, cellPermissions: true,
+  });
+  const a = make(), b = make(x => x < 0);
+  let first, second;
+  do {
+    first = a.next(); second = b.next();
+    assert.equal(first.done, second.done);
+  } while (!first.done);
+  const g = first.value;
+  assert.ok(g.attributes.position.count > 65535);
+  assert.ok(g.index.array instanceof Uint32Array);
+  assert.equal(g.index.array.some(i => i >= 65535), true);
+  assert.ok(g.index.array.every(i => i < g.attributes.position.count));
+  assert.deepEqual(g.index.array, second.value.index.array);
+  for (const name of ['position', 'uv', 'normal', 'soft'])
+    assert.deepEqual(g.attributes[name].array, second.value.attributes[name].array);
+});

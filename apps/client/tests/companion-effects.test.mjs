@@ -5,6 +5,7 @@ import { canvasContext } from './helpers/canvas.mjs';
 import { reflectionsLandAtOnce } from './helpers/reflection.mjs';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
+import { initAssets } from '../src/data/assets.js';
 import { BattlerBase } from '../src/game/state.js';
 import { AllySystem } from '../src/entities/allies.js';
 import { Interpreter } from '../src/game/interpreter.js';
@@ -55,6 +56,41 @@ async function environment(t) {
   return { actor, leader, combat, allies, unit, enemy, popups, sounds, jobs,
     hit: attack => unit.takeHit(enemy, attack, { push: 0 }) };
 }
+
+test('companion pictures, portraits and sparse walking sheets stay flat with solid artwork on', async t => {
+  const { unit } = await environment(t);
+  G.settings.solidArt = true;
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'Image');
+  t.after(() => { if (old) Object.defineProperty(globalThis, 'Image', old); else delete globalThis.Image; });
+  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class {
+    set src(url) {
+      this.width = url.includes('Faces') ? 384 : 96;
+      this.height = url.includes('Faces') ? 192 : 128;
+      queueMicrotask(() => this.onload());
+    }
+  } });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ files: [
+    'Graphics/Characters/$Single.png', 'Graphics/Faces/Friends.png', 'Graphics/Pictures/Spirit.png',
+  ] }));
+  await initAssets();
+  t.mock.method(globalThis.document, 'createElement', () => ({ getContext: () => canvasContext({
+    getImageData(x, y, w, h) {
+      const data = new Uint8ClampedArray(w * h * 4);
+      if (x === 32 && y === 32) data.fill(255);
+      return { data };
+    },
+  }) }));
+  assert.ok(await unit.addPicture('Graphics/Pictures', 'Spirit', 0, 0, false));
+  assert.ok(await unit.addFace('Friends', 5, 1.2));
+  assert.deepEqual(unit.parts.at(-1).mat.map.offset.toArray(), [0.25, 0]);
+  assert.ok(await unit.addChip('$Single', 0));
+  for (const { mesh } of unit.parts) assert.equal(mesh.geometry.type, 'PlaneGeometry');
+  unit.moving = true;
+  for (const z of [-1, 1]) for (let i = 0; i < 4; i++) {
+    unit.chipFrame({ x: 0, z }, { x: 0, z: 0 }, 0.16);
+    assert.deepEqual(unit.chip.tex.offset.toArray(), [1 / 3, 0.5]);
+  }
+});
 
 test('companion rechecks seals and equipment after selecting a skill', async t => {
   const e = await environment(t), intent = { by: e.actor, skill: skill(), enemy: e.enemy };

@@ -5,7 +5,7 @@ import { G } from '../core/globals.js';
 import { $data } from '../data/data.js';
 import { T } from '../world/mapmesh.js';
 import { tr } from '../ui/i18n.js';
-import { BOSS, spellType, waveOf } from '../game/skill-library.js';
+import { spellType, waveOf } from '../game/skill-library.js';
 import { between, sheetOf, smooth } from '../world/cheat-forms.js';
 import { clamp01 } from '../world/great-forms.js';
 import { lineOfSight, nextStep, resolveCircle } from '../world/collision.js';
@@ -165,7 +165,7 @@ class Mistaken {
   takeHit(e, skill) {
     const m = this.me.combat, f = this.foe;
     if (this.spares(e) || !f.alive || ![1, 5].includes(skill?.damage?.type)) return;
-    const dmg = Math.max(1, Math.round(m.computeDamage(e.b, f.b, skill) * (f.boss ? BOSS : 1)));
+    const dmg = Math.max(1, m.computeDamage(e.b, f.b, skill));
     m.applyResourceDamage(e.b, f.b, { ...skill, damage: { ...skill.damage, type: 1 } }, dmg);
     f.flash = 0.18; if (f.bar) f.bar.visible = true; f.drawBar?.();
     const p = f.worldPos(V()); m.popup(p.setY(p.y + this.h * 0.8), String(dmg), '#e0b0ff');
@@ -506,10 +506,10 @@ export const POWERS = {
     release(me, s) { s.goes = true; },
   },
 
-  // all one has, in one blow
+  // Charge controls the strike and its footprint independently of the MP pool.
   punch: {
     form: 'blow',
-    begin(me, s, a) { const { free, actor } = me.paid || {}; Object.assign(s, { go: 0, way: a.d.clone(), k: free ? 1 : clamp01(0.35 + 0.65 * (me.paid?.due || 0) / Math.max(1, actor?.mmp || 1)) }); toHand(me, s); me.great.sound('Wind1', 60, 50, s); },
+    begin(me, s, a) { Object.assign(s, { go: 0, way: a.d.clone() }); toHand(me, s); me.great.sound('Wind1', 60, 50, s); },
     step(me, s, dt) {
       if (!s.held) { if (s.t > s.let + 2.4) me.fade(s, 0.3); return; }
       s.go = grown(s); toHand(me, s); s.way.copy(me.ray().d); me.tint(-30, -30, -30, 90, s.go);
@@ -519,7 +519,7 @@ export const POWERS = {
     release(me, s) {
       s.goes = true;
       if (me.combat.fracture?.defer(() => { if (!s.gone) POWERS.punch.release(me, s); })) return;
-      const c = s.c, m = me.combat, h = me.head(), { d } = me.ray(), power = s.k * (0.4 + 0.6 * s.go), far = c.reach * (0.35 + 0.65 * power), flat = V(d.x, 0, d.z), level = flat.length(), n = Math.round(4 + 10 * power), type = spellType(c), base = footprint(type), hit = new Set();
+      const c = s.c, m = me.combat, h = me.head(), { d } = me.ray(), power = 0.4 + 0.6 * s.go, far = c.reach * (0.35 + 0.65 * power), flat = V(d.x, 0, d.z), level = flat.length(), n = Math.round(4 + 10 * power), type = spellType(c), base = footprint(type), hit = new Set();
       flat.divideScalar(level || 1); Object.assign(s, { goes: true, let: s.t, free: false, len: far, power, from: h.clone(), way: d.clone() }); me.put(s, h.clone().addScaledVector(d, 0.8));
       me.flash([255, 255, 255], 90 + 130 * power, 14); me.great.sound('Blow8', 100, 50, s); me.great.sound('Explosion2', 100, 45, s); me.great.sound('Wind5', 100, 60, s); me.great.shake(s, 0.8 + 0.7 * power, 90); G.input.haptic?.('right', 1, 300);
       if (d.y > -0.5) me.split = { x: flat.x, z: flat.z, k: 0.35 + 0.65 * power, t: 0, stay: 16 };

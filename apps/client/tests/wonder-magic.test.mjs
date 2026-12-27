@@ -47,6 +47,19 @@ test('none of the eight moves the player or a boss, none holds a boss, and none 
   }
 });
 
+test('boss immunity to restraint does not cancel exposure, squeeze or slam damage', t => {
+  for (const id of ['grove', 'zero', 'drift']) {
+    const w = world(t), x = id === 'grove' ? 9 : 5;
+    const normal = w.enemy(x, 6), boss = w.enemy(x, 6, { boss: true });
+    w.cast(id, 4, 6);
+    const damage = e => hits(w, e).map(h => h.v);
+    assert.ok(damage(normal).length === (id === 'grove' ? 5 : 1), id);
+    assert.deepEqual(damage(boss), damage(normal), id);
+    assert.ok(!boss.swept && !boss.lift, id);
+    assert.deepEqual([boss.fx, boss.fy], [x, 6]);
+  }
+});
+
 test('none of the eight goes off in co-op, or costs anything there', t => {
   for (const id of ALL) { const w = world(t), e = w.enemy(8, 6), was = G.coop; G.coop = { active: true }; try { w.player.mp = 1000; w.cheat.take(id); w.run(0.2); w.run(1.5, true); w.run(2); assert.equal(w.player.mp, 1000, id); assert.equal(e.b.hp, e.b.mhp, id); } finally { G.coop = was; } }
 });

@@ -1,3 +1,4 @@
+import { terrainIndex } from '../world/destruction-cpu.js';
 // Walls that give way (setting: breakWalls): enough strong blows, spells or explosions on one spot
 // break a hole through the wall there, and one can walk, see and shoot through it. Only where the far side is a place one
 // could walk to anyway at that moment (world/tunnels.js planBreach): a shortcut, never a way past the story. Cracks show on
@@ -7,6 +8,9 @@
 // What kind of magic it was shows: each leaves its own scar on the ground (world/scars.js).
 // Not in co-op (the others would still have the wall), and not on maps that go round.
 import * as THREE from 'three';
+import { FloorMarker } from './telegraph.js';
+import { Glows } from '../world/glows.js';
+import { VisualDebris } from '../world/visual-debris.js';
 import { BitByBit, whole } from '../core/bit-by-bit.js';
 import { G, magicOn } from '../core/globals.js';
 import { Chaos, invisibleBarrier } from './chaos.js';
@@ -147,9 +151,10 @@ export class Breach {
   }
   floorAt(fx, fy) {
     const ground = this.contactLand || (this.craters.length ? landOf(this.craters) : null);
-    const demolished = this.chaos?.on && this.chaos.cell(Math.round(fx), Math.round(fy));
+    const active = this.chaos?.on;
+    const demolished = active && this.chaos.cell(Math.round(fx), Math.round(fy));
     if (demolished?.wall) return demolished.floor + (ground ? ground.at((fx + 0.5) * T, (fy + 0.5) * T) : 0);
-    if (this.chaos?.on) {
+    if (active) {
       const local = this.chaos.dentFloor(fx, fy);
       if (local !== null) return local;
       const water = G.scenery?.water;
@@ -170,11 +175,13 @@ export class Breach {
       }
       if (this.chaos.loop) return null;
     }
-    const h = this.cells.size ? this.cell(Math.round(fx), Math.round(fy)) : null;
+    const h = this.cells.size ? (active ? demolished : this.cell(Math.round(fx), Math.round(fy))) : null;
     if (!h) {
       // (over water nobody stands on the bed: swim.js)
-      if (!ground || G.scenery?.water?.lay?.((fx + 0.5) * T, (fy + 0.5) * T)) return null;
-      const v = ground.at((fx + 0.5) * T, (fy + 0.5) * T);
+      if (!ground) return null;
+      const x = (fx + 0.5) * T, z = (fy + 0.5) * T, water = G.scenery?.water;
+      if (water?.hasBank ? water.hasBank(x, z) : water?.lay?.(x, z)) return null;
+      const v = ground.at(x, z);
       return v ? this.ground(fx, fy) + v : null;
     }
     const [x0, z0, x1, z1] = h.line, k = ((fx + 0.5) * T - x0) * (x1 - x0) + ((fy + 0.5) * T - z0) * (z1 - z0);
@@ -287,8 +294,9 @@ export class Breach {
     if (painting) list.pop();
     // Keep the head (possibly mid-edit) and the order of paid hits. Only
     // unstarted radial cracks and their loose turf can wait for a new core.
-    let index = list.length;
-    if (work.shock) while (index > 1 && list[index - 1].work.radial) index--;
+    const insertion = terrainIndex(list,!!work.shock);
+    let index = insertion ?? list.length;
+    if (insertion === null && work.shock) while (index > 1 && list[index - 1].work.radial) index--;
     list.splice(index, 0, { work, then });
     if (painting) this.paintSoon();
   }
@@ -304,6 +312,9 @@ export class Breach {
     if ((!this.on && !this.chaos?.on) || !G.view?.mesh || !chain && this.time - this.dugAt < 0.12) return false;
     r *= scale; deep *= scale;
     const wet = this.douse(at, r, kind, false, { great, deep, quiet });
+    // A lake strike can already have spent the slice on a wave-grid read.
+    // Keep the immediate impulse, check the budget before planning the bank.
+    if (wet && this.works.busy) yield;
     if (this.chaos?.on && this.chaos.loop) {
       if (!wet) yield* this.chaos.excavate(at, r, Math.max(deep, r * 0.4));
       return true;
@@ -583,7 +594,33 @@ export class Breach {
   // the map's own drawing of a stretch of ground (m)
   *pictured(x0, z0, x1, z1) {
     const m = G.map, mesh = G.view.mesh;
-    return yield* groundDrawn((g, x, y, px, py) => { if (m.validW(x, y)) for (const z of [0, 1]) mesh.drawer.draw(g, m.grid.tile(x, y, z), px, py); const edge = m.validW(x, y) && mesh.border?.of(x, y); if (edge) g.drawImage(edge.canvas, px, py); }, cellOf(x0), cellOf(z0), cellOf(x1), cellOf(z1));
+    // Reuse the two immutable tile layers for repeated ground fragments.
+    // Read live tile IDs and the border every time, including after rewind.
+    if (this.pictureDrawer !== mesh.drawer) {
+      this.pictureDrawer = mesh.drawer;
+      this.pictureTiles = new Map();
+    }
+    const cache = this.pictureTiles;
+    return yield* groundDrawn((g, x, y, px, py) => {
+      if (!m.validW(x, y)) return;
+      const base = m.grid.tile(x, y, 0), over = m.grid.tile(x, y, 1), key = base + 16384 * over;
+      let tile = cache.get(key);
+      if (!tile && cache.size < 128) {
+        tile = document.createElement('canvas');
+        tile.width = tile.height = TS;
+        const ctx = tile.getContext('2d');
+        mesh.drawer.draw(ctx, base, 0, 0);
+        mesh.drawer.draw(ctx, over, 0, 0);
+        cache.set(key, tile);
+      }
+      if (tile) g.drawImage(tile, px, py);
+      else {
+        mesh.drawer.draw(g, base, px, py);
+        mesh.drawer.draw(g, over, px, py);
+      }
+      const edge = mesh.border?.of(x, y);
+      if (edge) g.drawImage(edge.canvas, px, py);
+    }, cellOf(x0), cellOf(z0), cellOf(x1), cellOf(z1));
   }
   get loose() { return this.chunks ||= new Chunks(this.root, { solids: this.combat.solids, most: 90, broke: (o, hard) => this.crumbs(o, hard) }); }
   // what a blade took out of the ground lies beside its cut in slices, and what it cut round comes out in one piece: bodies like
@@ -835,8 +872,27 @@ export class Breach {
       this.samples = samples();
       const map = new THREE.CanvasTexture(document.createElement('canvas'));
       for (const m of [chunkMaterial(map), chunkMaterial(), earthOf()]) this.samples.add(new THREE.Mesh(this.samples.children[0].geometry, m));
-      this.samples.add(new THREE.Mesh(impactGrid([], null), earthOf(true)));
+      const preview = new THREE.Mesh(impactGrid([], null), earthOf(true));
+      preview.receiveShadow = true;
+      this.samples.add(preview);
       this.samples.add(new THREE.Mesh(crownGeometry(), waterSkin()), new THREE.InstancedMesh(this.samples.children[0].geometry, dropSkin(), 1));
+      if (G.three.renderer.isWebGPURenderer) {
+        // These otherwise compile on the first destructive hit, including
+        // the single-sample variants in the planar reflection.
+        const effects = new THREE.Group();
+        for (const splash of this.samples.children.slice(-2)) splash.userData.reflectBlast = true;
+        new FloorMarker(effects, {shape:'circle', r:1});
+        Glows.sample(effects, map);
+        VisualDebris.sample(effects);
+        effects.add(new THREE.Sprite(new THREE.SpriteMaterial({map, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending})));
+        for (const tex of [null,map]) {
+          const chip = new THREE.Mesh(this.samples.children[0].geometry,chunkMaterial(tex));
+          chip.receiveShadow = true; chip.userData.blastShadow = true;
+          effects.add(chip);
+        }
+        effects.traverse(o => { if (o.material) o.userData.reflectBlast = true; });
+        this.samples.add(effects);
+      }
       // (as they will be in the scene, or these are other shaders than the ones drawn; kept, so that none is made twice)
       this.samples.traverse(o => { if (o.material) G.worldTone?.patch(o.material); });
     }
@@ -857,31 +913,35 @@ export class Breach {
       const reach = s.r * SCARS[s.kind].wide, near = this.craters.filter(c => Math.hypot(c.x - s.x, c.z - s.z) < reach + spanOf(c) * PIT.rim), old = this.sheets.get(s);
       if (old && old.near.length === near.length && near.every((c, i) => c === old.near[i])) continue;
       env ||= this.groundEnv();
+      const water = G.scenery?.water;
+      const hasBank = water?.hasBank ? (x, z) => water.hasBank(x, z) : (x, z) => this.lay(x, z);
       const fine = new Map(), ok = (x, z) => {
-        const cx = cellOf(x), cy = cellOf(z), k = cellKey(cx, cy);
-        if (this.lay(x, z)) { const b = this.lay(x, z); return Math.abs(b.level + WATER.sunk - s.floor) < 0.55 && b.level - b.y < 0.6; }
+        const cx = cellOf(x), cy = cellOf(z), k = cx * 65536 + cy;
+        const bank = this.lay(x, z);
+        if (bank) return Math.abs(bank.level + WATER.sunk - s.floor) < 0.55 && bank.level - bank.y < 0.6;
         if (!fine.has(k)) { const h = env.floor(x, z); fine.set(k, h === null ? env.beside(cx, cy, s.floor) === 'keep' : Math.abs(h - s.floor) < 0.05); }
         return fine.get(k);
       };
       // (up to a wall, or a ledge; before stairs and the like it fades out)
       const edges = new Map();
       const ends = (x, z) => {
-        if (ok(x, z) || this.lay(x, z)) return false;
-        const cx = cellOf(x), cy = cellOf(z), k = cellKey(cx, cy);
-        if (!edges.has(k)) edges.set(k, env.beside(cx, cy, s.floor) === null);
+        // Bank membership and dry permissions are cell properties. The
+        // exact water depth still controls softness at each vertex in ok().
+        const cx = cellOf(x), cy = cellOf(z), k = cx * 65536 + cy;
+        if (!edges.has(k)) edges.set(k, !hasBank(x, z) && !ok(x, z) && env.beside(cx, cy, s.floor) === null);
         return edges.get(k);
       };
       // (asked once for a cell and those round it: that is further than the fading reaches)
       const still = new Map(), calm = (x, z) => {
-        const cx = cellOf(x), cy = cellOf(z), k = cellKey(cx, cy);
+        const cx = cellOf(x), cy = cellOf(z), k = cx * 65536 + cy;
         if (!still.has(k)) {
           let all = true;
-          for (let i = -1; i <= 1 && all; i++) for (let j = -1; j <= 1 && all; j++) { const ax = (cx + i + 0.5) * T, az = (cy + j + 0.5) * T; all = !this.lay(ax, az) && !ends(ax, az); }
+          for (let i = -1; i <= 1 && all; i++) for (let j = -1; j <= 1 && all; j++) { const ax = (cx + i + 0.5) * T, az = (cy + j + 0.5) * T; all = !hasBank(ax, az) && !ends(ax, az); }
           still.set(k, all);
         }
         return still.get(k);
       };
-      const g = yield* scarSheet(s, this.craters, ok, { lay: (x, z) => this.lay(x, z), ends, calm, grid: G.map.grid });
+      const g = yield* scarSheet(s, this.craters, ok, { lay: (x, z) => this.lay(x, z), ends, calm, hasBank, grid: G.map.grid, cellPermissions: true });
       if (old) { old.mesh.geometry.dispose(); old.mesh.geometry = g; old.near = near; continue; }
       const mesh = new THREE.Mesh(g, scarMaterial(s)), sheet = { mesh, near, extra: [], parts: [] };
       mesh.name = 'scar'; mesh.receiveShadow = true; mesh.renderOrder = -2;
@@ -1058,13 +1118,26 @@ export class Breach {
       // Include unchanged neighbours in a replaced plot, leaving distant
       // meshes alone. Vertex displacement puts these outside the unit grid.
       const touched = new Set();
-      for (const [id, t] of land.tiles) if (base.tiles.get(id) !== t) touched.add(plot(t.cx, t.cy));
+      for (const [id, t] of land.tiles) {
+        if (base.tiles.get(id) === t) continue;
+        // Committed grid plots already sample this frame's displacement.
+        // Only changed coverage, material ownership or floor needs a mesh.
+        const old = this.tiles.get(id);
+        if (t.none || this.bankTile(t)) {
+          if (!old) continue;
+        } else if (old?.patch && old.patch.floor === t.floor) continue;
+        touched.add(plot(t.cx, t.cy));
+      }
       for (const key of touched) hide(key);
-      const tiles = [];
-      for (const t of land.tiles.values()) if (!t.none && touched.has(plot(t.cx, t.cy)) && !this.bankTile(t)) tiles.push(t);
-      const mesh = new THREE.Mesh(impactGrid(tiles, (x, z) => this.tone(x, z)), this.impactSoil ||= earthOf(true));
-      mesh.frustumCulled = false;
-      add(mesh);
+      if (touched.size) {
+        const tiles = [];
+        for (const t of land.tiles.values()) if (!t.none && touched.has(plot(t.cx, t.cy)) && !this.bankTile(t)) tiles.push(t);
+        if (tiles.length) {
+          const mesh = new THREE.Mesh(impactGrid(tiles, (x, z) => this.tone(x, z)), this.impactSoil ||= earthOf(true));
+          mesh.frustumCulled = false;
+          add(mesh);
+        }
+      }
     } else {
       for (const [key, geometry] of whole(this.groundMeshes(land, new Map(this.tiles), false))) {
         hide(key);
@@ -1091,11 +1164,19 @@ export class Breach {
     this.remember(list, land);
     if (this.waits) { this.craters = list; then?.(); this.waits.earth = true; return; }
     const water = G.scenery?.water;
-    const flood = this.works.busy ? this.jobs.basin(water, land, list) : null;
+    // A recorded Land is immutable. Connectivity depends on that exact
+    // floor and the authored banks, never on the current wave or waterline.
+    const known = this.basins?.get(land);
+    const cached = known?.water === water ? known?.edges : null;
+    const flood = !cached && this.works.busy ? this.jobs.basin(water, land, list) : null;
     const made = yield* this.groundMeshes(land, tiles);
-    // Do not wait for connectivity. If the surface finished first, use the
-    // same flood fill locally. No frame can expose a hole in an open lake.
-    const edges = flood ? yield* this.jobs.result(flood, 0) : null;
+    // Keep the live contact surface in place while the worker finishes.
+    // Give the worker one frame before repeating a large flood on the CPU.
+    const edges = cached || (flood ? yield* this.jobs.result(flood, 1) : null);
+    if (!cached && edges) (this.basins ||= new WeakMap()).set(land, { water, edges });
+    // Commit water, mesh and collision together with a fresh budget if
+    // preparing these plots has already used this slice.
+    if (this.works.busy && flood) yield;
     this.removeContacts();
     this.tiles = tiles; this.craters = list; then?.(); this.show();
     G.scenery?.water?.dig?.(list, water === G.scenery?.water ? edges : null);
@@ -1154,18 +1235,33 @@ export class Breach {
   }
   // the map's own floor is left out where it is gone: as far as a blade that still goes through it has come
   show(land = this.contactLand || landOf(this.craters)) {
+    if (this.collectingSurface) { this.nextSurface = land; return; }
     const g = G.map?.grid, pc = G.map?.playerChar;
     showLand(land, { w: g?.w || 0, h: g?.h || 0, x: ((pc?.fx || 0) + 0.5) * T, z: ((pc?.fy || 0) + 0.5) * T, opening: (this.rips || []).filter(o => (o.c.open ?? 1) < 1) });
   }
   // the ground's own colour at a spot (its tile's middling one)
   tone(x, z) {
-    const bank = this.lay(x, z);
-    if (bank?.ground) return bank.ground;
+    const water = G.scenery?.water;
+    if (water?.spots) {
+      const cx = cellOf(x), cy = cellOf(z);
+      const bank = cx >= 0 && cy >= 0 && cx < water.w && cy < water.h && water.spots.get(cx + cy*water.w);
+      if (bank?.ground) return bank.ground;
+    } else {
+      const bank = this.lay(x, z);
+      if (bank?.ground) return bank.ground;
+    }
     const cx = cellOf(x), cy = cellOf(z), k = cellKey(cx, cy);
     let t = this.tones.get(k);
     if (!t) {
       const all = G.map.validW(cx, cy) ? this.palette(cx, cy) : [[96, 80, 60]];
-      t = [0, 1, 2].map(i => all.reduce((n, c) => n + c[i], 0) / all.length);
+      // palette() shares immutable layer combinations. Keep distinct
+      // backing and border samples separate, even if the tile IDs match.
+      const averages = this.toneAverages ||= new WeakMap();
+      t = averages.get(all);
+      if (!t) {
+        t = [0, 1, 2].map(i => all.reduce((n, c) => n + c[i], 0) / all.length);
+        averages.set(all, t);
+      }
       this.tones.set(k, t);
     }
     return t;
@@ -1499,9 +1595,9 @@ export class Breach {
           if (!this.reuse(list)) yield* this.jobs.rebuild(list);
           if (request.since < since && list.some(c => c.born >= request.since)) continue;
           const work = this.laying(list);
-          while (!work.next().done) {
-            yield;
-            if (request.since < since && list.some(c => c.born >= request.since)) break;
+          for (let step = work.next(); !step.done; step = work.next()) {
+            yield step.value;
+            if (request.since < since && list.some(c => c.born >= request.since)) { work.return(); break; }
           }
           if (this.craters !== list) continue;
         }
@@ -1513,7 +1609,10 @@ export class Breach {
         yield;
         if (this.craters.some(c => c.born >= request.since) || this.scars.some(s => s.born >= request.since)) break;
       }
-      if (since === request.since) return;
+      // The clock can cross many display samples without undoing another
+      // edit. Only restart when the target actually invalidates a sheet.
+      if (!this.craters.some(c => c.born >= request.since) &&
+          !this.scars.some(s => s.born >= request.since)) return;
     }
   }
   undo(since, craters, playback = false) {
@@ -1556,7 +1655,7 @@ export class Breach {
     if (left.length < this.craters.length) this.undo(Infinity, left); else this.layScars();
   }
   clear({ step = false } = {}) {
-    this.jobs.close(); this.surfaces.length = 0;
+    this.jobs.close(); this.surfaces.length = 0; this.basins = null;
     this.cancelContacts(); this.works.drop(); this.repair = null; this.steam = null;
     G.scenery?.water?.mend?.(-Infinity);
     if (step && (this.holes.length || this.chaos)) {
@@ -1619,7 +1718,8 @@ export class Breach {
     if (this.steam?.length) this.steaming();
     if (this.rips?.length) this.tearOn(dt);
     if (this.chunks?.all.length) this.chunks.update(Math.min(dt, 0.05), (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5), (x, z, y) => G.sandbox?.works?.topUnder(x, z, y) ?? G.solidTopAt(Math.round(x / T - 0.5), Math.round(z / T - 0.5)) * T);
-    this.debris?.update(Math.min(dt, 0.05), (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5), (x, z, y) => G.sandbox?.works?.topUnder(x, z, y) ?? G.solidTopAt(Math.round(x / T - 0.5), Math.round(z / T - 0.5)) * T);
+    this.debris?.update(Math.min(dt, 0.05), (x, z) => G.floorAt(x / T - 0.5, z / T - 0.5),
+      G.sandbox?.works?.rubbleWalls?.() ?? ((x, z, y) => G.sandbox?.works?.topUnder(x, z, y) ?? G.solidTopAt(Math.round(x / T - 0.5), Math.round(z / T - 0.5)) * T));
   }
   advanceGround(wallMs) {
     if (this.works.idle) { this.since = this.time; this.showContacts(); return; }
@@ -1637,7 +1737,17 @@ export class Breach {
     const available = workSlice(WORK, 0.65, start);
     const limit = this.tearing ? WORK * 0.7 : WORK;
     const budget = hit ? 0.65 : Math.max(1, limit - Math.min(2, wallMs) - pressure * 1.5);
-    this.works.go(Math.min(available, budget));
-    this.showContacts();
+    // A commit and an overlapping preview can occur in one update. Publish
+    // collision and water in order, but pack only the final visible texture.
+    this.collectingSurface = true;
+    try {
+      this.works.go(Math.min(available, budget));
+      this.showContacts();
+    } finally {
+      this.collectingSurface = false;
+      const surface = this.nextSurface;
+      this.nextSurface = null;
+      if (surface) this.show(surface);
+    }
   }
 }

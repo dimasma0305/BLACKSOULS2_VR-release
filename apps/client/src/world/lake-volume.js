@@ -117,12 +117,20 @@ export function balanceLakes(water,land,deep) {
             k+=N*N;
             continue;
           }
+          // A sample sits at a fixed triangle centre on the original bank.
+          // Keep the weight only. Its height comes from the current Land.
+          const samples=s?.dug && FINE===2*N && land.tile ? land.tile(c.x,c.y)?.h : null;
+          const weights=s?.dug && (s.columnWeights ||= new Float64Array(N*N).fill(-1));
           for(let j=0;j<N;j++) for(let i=0;i<N;i++) {
             const p=j*(N+1)+i;
             let bed=s?(s.y[p+1]+s.y[p+N+1])*.5:c.level-deep;
             if(s?.dug || hole) {
               const x=(c.x+(i+.5)/N)*T,z=(c.y+(j+.5)/N)*T;
-              if(s?.dug) bed+=land.at(x,z)*water.lay(x,z).k;
+              if(weights) {
+                const q=j*N+i;
+                if(weights[q]<0) weights[q]=water.lay(x,z).k;
+                bed+=(samples ? samples[(2*j+1)*FINE+2*i+1] : land.at(x,z))*weights[q];
+              }
               if(hole) bed-=water.memo(c.x*N+i+.5,c.y*N+j+.5);
             }
             a[k++]=bed;

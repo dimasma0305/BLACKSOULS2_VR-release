@@ -83,7 +83,7 @@ function flowerShape() {
   return { pos, shade, idx };
 }
 
-const SHARED = {
+export const meadowView = {
   meadowTime: { value: 0 },
   meadowEye: { value: new THREE.Vector3() },
   meadowFar: { value: MEADOW.far },
@@ -94,7 +94,7 @@ function meadowMaterial(field, size) {
   const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   const own = { meadowField: { value: field }, meadowSize: { value: size } };
   mat.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, SHARED, own, DUG, MARKS);
+    Object.assign(shader.uniforms, meadowView, own, DUG, MARKS);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
       attribute vec2 shade;
       attribute vec4 tuft;
@@ -118,6 +118,8 @@ function meadowMaterial(field, size) {
       float tall = look.w * (1.0 - smoothstep(0.7, 1.0, distance(stands.xz, meadowEye.xz) / (meadowFar * (1.0 - ${MEADOW.thin.toFixed(2)} * rank)))) * (1.0 - 0.78 * burnt);
       // (none where the ground was dug - land.js)
       if (dugOn > 0) { vec4 dug = dugThere(stands.xz); if (abs(stands.y - dug.g) < 0.14) { base.y += dug.r; tall *= 1.0 - smoothstep(0.15, 0.85, dug.b); } }
+      // Skip all wind, scar and pusher work on excavated or faded tufts.
+      if (tall <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
       for (int i = 0; i < ${MOST_MARKS}; i++) if (i < scarCount && abs(stands.y - scarMark[i].y) < 0.14) {
         // (a cut: the blades fall along it)
         if (scarLine[i].z > 0.5) { vec2 off = stands.xz - scarMark[i].xz; float along = (off.x * scarLine[i].x + off.y * scarLine[i].y) / scarMark[i].w, side = -off.x * scarLine[i].y + off.y * scarLine[i].x - 0.10 * scarMark[i].w * along * along, wide = (0.09 + 0.13 * scarLine[i].z) * sqrt(max(0.0, 1.0 - along * along)) + 0.001; tall *= abs(along) < 1.0 ? smoothstep(wide * 0.75, wide * 1.15, abs(side)) : 1.0; }
@@ -197,7 +199,7 @@ export class Meadow {
       // (a tuft is gone at `far` less its rank's share: those that cannot be seen from here are not drawn at all)
       const r = g.boundingSphere.radius;
       mesh.onBeforeRender = () => {
-        const eye = SHARED.meadowEye.value, e = mesh.matrixWorld.elements, d = Math.hypot(mid.x + e[12] - eye.x, mid.z + e[14] - eye.z) - r;
+        const eye = meadowView.meadowEye.value, e = mesh.matrixWorld.elements, d = Math.hypot(mid.x + e[12] - eye.x, mid.z + e[14] - eye.z) - r;
         g.instanceCount = drawn(list.length, d);
       };
       mesh.onAfterRender = () => { g.instanceCount = list.length; };
@@ -242,9 +244,9 @@ export class Meadow {
     this.shapes = [];
   }
   static frame(time, eye, pushers) {
-    SHARED.meadowTime.value = time;
-    if (eye) SHARED.meadowEye.value.copy(eye);
-    SHARED.meadowPush.value.forEach((v, i) => { const p = pushers[i]; if (p) v.set(p.x, p.y, p.z, p.r); else v.set(0, -1e4, 0, 0); });
+    meadowView.meadowTime.value = time;
+    if (eye) meadowView.meadowEye.value.copy(eye);
+    meadowView.meadowPush.value.forEach((v, i) => { const p = pushers[i]; if (p) v.set(p.x, p.y, p.z, p.r); else v.set(0, -1e4, 0, 0); });
   }
 }
 

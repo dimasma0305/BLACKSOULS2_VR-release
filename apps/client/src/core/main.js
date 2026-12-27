@@ -18,6 +18,7 @@ import { showOriginalSaveExport } from '../ui/original-save-menu.js';
 import { GameMap } from '../world/gamemap.js';
 import { Player } from '../entities/player.js';
 import { Swim } from '../world/swim.js';
+import { prepareDestruction, destructionStats } from '../world/destruction-cpu.js';
 import { prepareSurfaceCPU } from '../world/surface-cpu.js';
 import { prepareWaves } from '../world/wave-gpu.js';
 import { WAVES } from '../world/waves.js';
@@ -456,6 +457,8 @@ async function performTransfer() {
 // all that is to be seen here made ready behind the black screen. Not for ever: what is late then comes into the picture later
 async function shadersReady(most = 40000) {
   const until = performance.now() + most;
+  G.destructionStats = destructionStats;
+  void prepareDestruction();
   void prepareSurfaceCPU();
   void loadRubbleGPU().then(ok => { if (ok) { prepareWaves(WAVES); } });
   const physics = loadPhysics();
@@ -466,6 +469,7 @@ async function shadersReady(most = 40000) {
   loadingShaders = true;
   try {
     await waitFrames(2);
+    if (gpu) gpu.warmLogs(scene);
     if (!shaders.idle) setStatus(tr('화면 준비 중...'));
     for (const l of [G.combat.great, G.combat.cheat]) {
       // (the cheats are not `on` before one has arrived)
@@ -961,7 +965,11 @@ function frameBody(xrFrame) {
   // (drawn as ever - but for the flash of noise: screen-noise.js)
   renderWithXrStatus(renderer, scene, camera, xrFrame, session => vrButton.notifyPose(session),
     () => {
-      if (gpu) gpu.disableIndirect = !!(G.combat?.cheat?.still || G.noise.holding());
+      if (gpu) {
+        gpu.disableIndirect = G.noise.holding();
+        gpu.rewinding = !!G.combat?.cheat?.still?.back;
+        if (gpu.chips) gpu.chips.tone = G.worldTone.uniform.value;
+      }
       G.noise.render(renderer,scene,camera);
     });
   spectator.render();
