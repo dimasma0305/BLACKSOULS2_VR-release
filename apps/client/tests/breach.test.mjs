@@ -1,16 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { G } from '../src/core/globals.js';
+import { G, applySettings } from '../src/core/globals.js';
+import { $data } from '../src/data/data.js';
+import { blastArrival } from '../src/world/cheat-forms.js';
+import { blastRadii, footprint, impact } from '../src/combat/impact.js';
 import { planBreach, canWalk, wallToughness, tunnelGeometry, setHoles, BREACH, HOLE } from '../src/world/tunnels.js';
 import { PIT, planCrater, dig, dip, dipOf, craterGeometry } from '../src/world/craters.js';
 import { DUG, FLAT, LAND, showLand } from '../src/world/land.js';
 
 globalThis.addEventListener ||= () => {};
 const { Breach } = await import('../src/combat/breach.js');
+const { CheatMagic } = await import('../src/combat/cheat-magic.js');
+const { sheetOf, cheatOf } = await import('../src/world/cheat-forms.js');
+const { ActionEnemy, CombatSystem } = await import('../src/combat/combat.js');
 const { MapGrid } = await import('../src/world/mapmesh.js');
 const { edgeOpenCached, clearEdgeCache, lineOfSight } = await import('../src/world/collision.js');
-const { GameMap } = await import('../src/world/gamemap.js');
+const { GameMap, PlayerChar } = await import('../src/world/gamemap.js');
+const { Player } = await import('../src/entities/player.js');
 const T = 1.5, FLOOR = 2816, WALL = 2864, WATER = 2048;
 const STEP = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] };
 
@@ -42,6 +49,932 @@ function place(t, rows, { events = [], loop = false, settings = {} } = {}) {
 }
 const ROOMS = ['#######', '#..#..#', '#..#..#', '#.....#', '#######'];      // two rooms joined at the bottom
 const SHUT = ['#######', '#..#..#', '#..#..#', '#..#..#', '#######'];       // ... not joined
+
+test('Chaos is permanent on supported maps across arrivals, rest and legacy settings', t => {
+  assert.ok(!('chaos' in G.settings));
+  const { breach, map, blow } = place(t, SHUT);
+  applySettings({ chaos: true, groundMagic: false });
+  applySettings({ chaos: false, breakWalls: false });
+  assert.deepEqual(G.settings, { groundMagic: false, breakWalls: false });
+  const combat = Object.assign(Object.create(CombatSystem.prototype), {
+    breach, reset: () => breach.clear(), reviveEnemies() {}, symbols: new Map(),
+  });
+  G.state.system = {};
+  G.saveSettings = () => assert.fail('map lifecycle wrote settings');
+  map.playerChar.moveto(2, 1);
+  map.transferring = true;
+  combat.onMapLoaded();
+  map.transferring = false;
+  assert.ok(breach.chaos?.on);
+  assert.ok(blow(2, 1, 6, 4));
+  assert.ok(breach.cell(3, 1));
+  combat.restAtBonfire();
+  assert.ok(breach.chaos?.on);
+  assert.equal(breach.cell(3, 1), null);
+  G.settings.chaos = false; // even a stale in-memory value cannot disable destruction
+  combat.onMapLoaded();
+  assert.ok(breach.chaos?.on);
+  G.coop = { active: true };
+  combat.onMapLoaded();
+  assert.ok(!breach.chaos);
+  G.coop = null;
+  map.loopY = true;
+  combat.onMapLoaded();
+  assert.ok(!breach.chaos);
+  map.loopY = false;
+  combat.onMapLoaded();
+  assert.ok(breach.chaos?.on);
+  breach.clear();
+});
+
+test('solo demolition resumes after temporary restrictions and keeps existing damage on stage return', t => {
+  const { breach, map, blow } = place(t, SHUT);
+  G.swim = { swimming: true };
+  breach.startChaos();
+  assert.ok(!breach.chaos);
+  map.playerChar.moveto(2, 1);
+  G.swim.swimming = false;
+  breach.update(0, true);
+  assert.deepEqual(breach.chaos.home, [2, 1]);
+  assert.ok(blow(2, 1, 6, 4));
+  G.terrain = { set: true };
+  breach.update(0, true);
+  assert.equal(breach.chaos.on, false);
+  G.terrain = null;
+  breach.update(0, true);
+  assert.ok(breach.cell(3, 1));
+  for (const role of ['active', 'phantom']) {
+    G.coop = { [role]: true };
+    breach.update(0, true);
+    assert.ok(!breach.chaos);
+    G.coop = null;
+    breach.update(0, true);
+    assert.ok(breach.chaos?.on);
+    assert.equal(breach.cell(3, 1), null);
+  }
+  breach.clear();
+});
+
+test('Chaos wears down a sealed wall, opens both axes and restores a safe return point', t => {
+  const { breach, map, blow } = place(t, ['.......', '...#...', '.......']);
+  Object.assign(map.playerChar, { fx: 2, fy: 1 });
+  breach.startChaos();
+  assert.ok(breach.chaos?.on);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(blow(2, 1, 6, 1), true);
+    assert.equal(lineOfSight(2, 1, 4, 1), false);
+    assert.equal(map.playerEdgePassable(2, 1, 6), false);
+  }
+  assert.equal(blow(2, 1, 6, 1), true);
+  assert.equal(breach.worn.size, 0);
+  breach.chaos.update();
+  assert.equal(breach.holes.length, 0);
+  assert.equal(breach.chaos.plots.size, 1);
+  assert.equal(map.playerEdgePassable(3, 0, 2), true);
+  assert.equal(lineOfSight(2, 1, 4, 1), true);
+  assert.equal(G.solidTopAt(3, 1), -Infinity);
+  assert.deepEqual(breach.outside(3, 1), [2, 1]);
+  map.playerChar.fx = 3;
+  breach.undo(-Infinity, []);
+  assert.ok(breach.cell(3, 1));
+  breach.clear({ step: true });
+  assert.deepEqual(G.player.at, [2, 1]);
+  assert.equal(lineOfSight(2, 1, 4, 1), false);
+  assert.equal(map.playerEdgePassable(2, 1, 6), false);
+});
+
+test('starter stats chip stone, stronger stats open it, and mending removes unfinished wear', t => {
+  const { breach, blow } = place(t, SHUT);
+  const actor = { atk: 10, mat: 10, level: 1 };
+  G.state.party = { leader: () => actor };
+  breach.startChaos();
+  const count = () => {
+    let hits = 0;
+    while (!breach.cell(3, 1) && hits < 20) { blow(2, 1, 6, 2); hits++; }
+    return hits;
+  };
+  blow(2, 1, 6, 2);
+  assert.equal(breach.worn.size, 1);
+  breach.undo(-Infinity, []);
+  assert.equal(breach.worn.size, 0);
+  const weak = count();
+  assert.ok(weak > 3 && weak < 20);
+  breach.undo(-Infinity, []);
+  actor.atk = 220;
+  assert.ok(count() < weak);
+  breach.clear();
+});
+
+test('Chaos keeps native encounter and difficulty stats independent of player growth', t => {
+  const { breach, map } = place(t, Array(9).fill('.........'));
+  const old = $data.enemies;
+  t.after(() => { $data.enemies = old; });
+  let difficulty = 0;
+  G.scripts = { difficulty: { variable: 60, rows: [2, 1, 1.75, 1.3, 1.75, 1.3, 1.2, 1].map(n => [1, n]) } };
+  G.state.v = id => id === 60 ? difficulty : 0;
+  const params = [800, 60, 100, 50, 100, 50, 100, 40];
+  $data.enemies = [null, { params, features: [], note: '', battler_name: 'Fixture' }];
+  t.mock.method(ActionEnemy.prototype, 'build', async () => {});
+  const hero = { level: 1, atk: 10, mat: 10 };
+  Object.assign(G.state, { party: { leader: () => hero }, system: { battleCount: 0 } });
+  G.player.headWorld = p => p.set(0, 1, 0);
+  breach.startChaos();
+  const combat = Object.assign(Object.create(CombatSystem.prototype), {
+    breach, root: new THREE.Group(), battles: [], enemies: [], symbols: new Map(),
+    battleStart() {}, battleMusicStart() {}, isBossFight: () => false, skillLook: () => null,
+  });
+  const event = {};
+  const spawn = () => new ActionEnemy(combat, null, 1, 4, 4, { dormant: true });
+  map.mapId = 2;
+  const field = spawn();
+  const weak = blastRadii(34), enemyImpact = impact(2, field.b);
+  combat.symbols.set(event, { enemy: field });
+  assert.equal(field.b.hp, 800);
+  assert.equal(field.b.atk, 100);
+  const hit = { __class: 'RPG::Skill', hit_type: 1, damage: { type: 1, formula: 'a.atk * 4 - b.def * 2' } };
+  const target = { def: 30, pdr: 1 };
+  assert.equal(combat.computeDamage(field.b, target, hit), 340);
+  field.b.hp = 350;
+  Object.assign(hero, { level: 999, atk: 10000, mat: 10000, bareParam: () => 10000 });
+  assert.equal(spawn().b.atk, 100);
+  assert.ok(blastRadii(34).outer > weak.outer);
+  const troop = { members: [{ enemy_id: 1, x: 0 }, { enemy_id: 1, x: 1, hidden: true }] };
+  const battle = combat.startBattle({ event, troop });
+  assert.equal(field, battle.enemies[0]);
+  assert.equal(field.b.hp, 350);
+  assert.equal(combat.computeDamage(field.b, target, hit), 340);
+  for (const e of battle.enemies) {
+    assert.deepEqual(params.map((_, i) => e.b.param(i)), params);
+    assert.equal(impact(2, e.b), enemyImpact);
+  }
+  map.mapId = 339;
+  assert.equal(spawn().b.atk, 100, 'the same enemy gets no extra regional multiplier');
+  const strong = blastRadii(34);
+  difficulty = 1;
+  const deeper = spawn();
+  assert.deepEqual(params.map((_, i) => deeper.b.param(i)), [1600, 60, 175, 65, 175, 65, 120, 40]);
+  assert.equal(deeper.b.hp, 1600);
+  assert.deepEqual(blastRadii(34), strong);
+  assert.equal(combat.computeDamage(field.b, target, hit), 640);
+  assert.equal(combat.computeDamage(field.b, target, { ...hit, damage: { type: 1, formula: '100' } }), 100);
+  for (const e of battle.enemies) {
+    assert.deepEqual(params.map((_, i) => e.b.param(i)), [1600, 60, 175, 65, 175, 65, 120, 40]);
+  }
+  assert.equal(combat.actionPace(field), 1 + 0.45 * 95 / 245);
+  const spell = { hit_type: 2, scope: 2, repeats: 1 };
+  field.r = 0.3;
+  const plan = combat.planAttack(field, spell, 'area');
+  const radius = 4.16;
+  assert.equal(plan.r, radius);
+  assert.equal(combat.pointInPlan(field, plan, { x: 4, z: 0 }, 0), true);
+  assert.equal(combat.pointInPlan(field, plan, { x: radius + 0.01, z: 0 }, 0), false);
+  field.b.addBuff(4, 10);
+  assert.ok(combat.planAttack(field, spell, 'area').r > plan.r, 'a MAT buff enlarges the next spell');
+  assert.equal(plan.r, radius);
+  field.b.eraseBuff(4);
+  const swing = combat.planAttack(field, { hit_type: 1 }, 'melee');
+  assert.ok(swing.r > 5.5 + field.r * T);
+  assert.equal(combat.planAttack(field, { hit_type: 0 }, 'area').r, 8 + field.r * T);
+  difficulty = 0;
+  for (const mode of [{ coop: { active: true } }, { coop: { phantom: true } }, { terrain: { set: true } }]) {
+    Object.assign(G, { coop: null, terrain: null }, mode);
+    assert.deepEqual(params.map((_, i) => field.b.param(i)), params);
+    assert.equal(field.b.hp, 350);
+    assert.equal(combat.actionPace(field), 1);
+    assert.equal(combat.planAttack(field, spell, 'area').r, 3.2);
+  }
+  G.terrain = null;
+  breach.clear();
+  assert.equal(field.b.atk, 100);
+  assert.equal(plan.r, radius, 'a committed attack keeps its warning');
+});
+
+test('Chaos keeps growing past full reach and applies projectile wear from the actual shooter', t => {
+  const { breach } = place(t, ROOMS);
+  const hero = { level: 99, atk: 1000, mat: 1000 };
+  G.state.party = { leader: () => hero };
+  assert.equal(impact(2), 1.25);
+  assert.equal(footprint(2), 1);
+  breach.startChaos();
+  const high = footprint(2);
+  assert.ok(high > 1.5 && high <= 2);
+  const caster = { level: 1, atk: 1000, mat: 5 };
+  const shot = type => breach.hit(new THREE.Vector3(3 * T - 0.1, 1.2, 1.5 * T), { x: 1, y: 0, z: 0 }, 2, 0.9, { hit_type: type }, null, caster);
+  assert.ok(shot(2));
+  assert.equal([...breach.worn.values()][0].wear, 2 * impact(2, caster));
+  assert.ok(!breach.cell(3, 1));
+  assert.ok(shot(1));
+  assert.ok(breach.cell(3, 1));
+  breach.clear();
+});
+
+test('enemy blasts use their own stats and cannot trigger gates or player rubble damage', t => {
+  const ev = barrier(2, 2, 1);
+  const { breach } = place(t, ROOMS, { events: [ev] });
+  const hero = { level: 99, atk: 1000, mat: 1000 };
+  G.state.party = { leader: () => hero };
+  breach.startChaos();
+  breach.chaos.crush = () => assert.fail('enemy wall impact cast a player hit');
+  const combat = Object.assign(Object.create(CombatSystem.prototype), { breach, playAreaAnim() {}, showArt() {} });
+  const e = { b: { mat: 10, atk: 10, level: 1 } };
+  const cast = skill => {
+    combat.landArea(e, skill, { x: 3.5 * T, z: 1.5 * T, w: 4 });
+    breach.chaos.work.finish();
+  };
+  const magic = { hit_type: 2, damage: { type: 1 } };
+  cast(magic);
+  assert.equal([...breach.worn.values()][0].wear, 2 * impact(2, e.b));
+  hero.mat = hero.atk = 10;
+  e.b.mat = 1000;
+  cast(magic);
+  assert.ok(breach.cell(3, 1));
+  assert.equal(breach.chaos.barriers.size, 0);
+  assert.equal(ev.starts, 0);
+  breach.undo(-Infinity, []);
+  const heavy = { hit_type: 1, damage: { type: 1, formula: 'a.atk * 6' } };
+  cast(heavy);
+  assert.equal(breach.worn.size, 0);
+  e.b.atk = 1000;
+  cast(heavy);
+  assert.ok(breach.cell(3, 1));
+  breach.clear();
+});
+
+test('drawn Cleave strikes off-centre invisible edges, wears each stone once and stops at it', t => {
+  const { breach, map } = place(t, Array(5).fill('.....##..'));
+  map.blockedCells = new Set([3 + 9]);
+  G.state.party = { leader: () => ({ atk: 10, mat: 10, level: 1 }) };
+  breach.startChaos();
+  const magic = new CheatMagic(Object.assign(breach.combat, { breach, allTargets: () => [] }));
+  const line = sheetOf(new THREE.Vector3(2.25, 1.2, 3.75), [0.8, 0, -0.6], [0.8, 0, 0.6], 10);
+  const cut = () => magic.sever({ c: cheatOf('cleave') }, line, { fast: Infinity, dug: false, things: false });
+  cut();
+  assert.ok(breach.cell(3, 1));
+  assert.equal(breach.worn.size, 5);
+  cut(); cut();
+  assert.equal(breach.cell(5, 2), null);
+  cut();
+  assert.ok(breach.cell(5, 2));
+  assert.equal(breach.cell(6, 2), null);
+  assert.equal(breach.worn.size, 0);
+  breach.clear();
+});
+
+function masonry(t, rows, opts) {
+  const { breach, mesh, map } = place(t, rows, opts);
+  const boxes = new Map();
+  const box = (x, y) => {
+    const k = x + y * map.grid.w;
+    if (!boxes.has(k)) {
+      const g = new THREE.BoxGeometry(T, 3, T).translate((x + 0.5) * T, 1.5, (y + 0.5) * T);
+      g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+      boxes.set(k, g);
+    }
+    return boxes.get(k);
+  };
+  mesh.solidBaseAt = () => 0;
+  mesh.buildingAt = mesh.isSolid;
+  mesh.wallParts = (x, y) => [{ geometry: box(x, y), start: 0, count: 36 }];
+  mesh.masonry = { material: new THREE.MeshLambertMaterial(), blank: [0.125, 0.25],
+    columns: ({ x, y, parts }) => [box(x, y).clone().setIndex(new THREE.BufferAttribute(parts[0].saved, 1))] };
+  if (opts?.loop) {
+    mesh.group = new THREE.Group();
+    G.view.loop = { copies: [{ obj: new THREE.Group() }] };
+  }
+  breach.startChaos();
+  const cut = line => {
+    breach.chaos.cleave(line, (_, run) => run());
+    breach.chaos.work.finish(); breach.chaos.flush();
+  };
+  t.after(() => { breach.clear(); for (const g of boxes.values()) g.dispose(); mesh.masonry.material.dispose(); });
+  return { breach, mesh, map, cut, box };
+}
+
+test('Cleave splits connected masonry along the blade, preserves textures and rewinds re-cut pieces', async t => {
+  const { breach, mesh, cut, box } = masonry(t, ['...........', '..#####.#..', '...........']);
+  const { Breakables } = await import('../src/combat/breakables.js');
+  const props = new Breakables(Object.assign(breach.combat, { breach }));
+  props.spray = props.sound = () => {};
+  const line = sheetOf(new THREE.Vector3(2.25, 1.25, 2.25), [0.96, -0.28, 0], [0.96, 0.28, 0], 14);
+  line.stroke = Symbol();
+  const original = box(2, 1).index.array.slice();
+  cut(line);
+  assert.equal(breach.chaos.cells.size, 4);
+  assert.ok(!breach.cell(6, 1) && !breach.cell(8, 1));
+  assert.equal(breach.chunks.all.length, 4);
+  assert.ok(box(2, 1).index.array.every(i => i === original[0]));
+  for (const c of breach.chunks.all) {
+    assert.equal(c.mesh.material, mesh.masonry.material);
+    const { position, uv } = c.mesh.geometry.attributes;
+    assert.ok(uv.array.includes(0.125));
+    const dist = Array.from({ length: position.count }, (_, i) => c.p.z + position.getZ(i) - line.z);
+    assert.ok(dist.every(z => z < 1e-4) || dist.every(z => z > -1e-4));
+    assert.ok(Math.abs(c.v.z) > 1);
+  }
+  const piece = breach.chunks.all[0];
+  assert.equal(props.slice(piece, line, breach.chunks, piece.p), false);
+  assert.ok(props.slice(piece, { ...line, stroke: Symbol(), n: [1, 0, 0] }, breach.chunks, piece.p));
+  assert.equal(breach.chunks.all.length, 5);
+  breach.chaos.undo(-Infinity);
+  assert.equal(breach.chunks.all.length, 0);
+  assert.deepEqual(box(2, 1).index.array, original);
+});
+
+test('a crossed drawing quarters the same wall even if both lines arrive during stopped time', t => {
+  const { breach } = masonry(t, ['.....', '..#..', '.....']);
+  const magic = new CheatMagic(Object.assign(breach.combat, { breach, allTargets: () => [] }));
+  const eye = new THREE.Vector3(2.25, 1.25, 2.25);
+  const lines = [sheetOf(eye, [0.96, 0, -0.28], [0.96, 0, 0.28], 6),
+    sheetOf(eye, [0.96, -0.28, 0], [0.96, 0.28, 0], 6)];
+  const s = { c: cheatOf('cleave'), cuts: lines.map(o => ({ o })) };
+  const drawing = Symbol();
+  for (const o of lines) {
+    o.drawing = drawing;
+    magic.sever(s, o, { fast: Infinity, dug: false, things: false });
+  }
+  breach.chaos.work.finish();
+  assert.equal(breach.chaos.cells.size, 1);
+  assert.equal(breach.chunks.all.length, 4);
+  const quarters = breach.chunks.all.map(c => [c.p.y > eye.y, c.p.z > eye.z].join());
+  assert.equal(new Set(quarters).size, 4);
+});
+
+test('a trellis over water splits without granting a bridge or destroying open water', t => {
+  const { breach, mesh, map, cut } = masonry(t, ['......', '..##..', '......']);
+  const tile = map.grid.tile.bind(map.grid);
+  map.grid.tile = (x, y, layer) => mesh.isSolid(x, y) ? !layer ? WATER : x === 2 && layer === 1 ? 3008 : 0 : tile(x, y, layer);
+  cut(sheetOf(new THREE.Vector3(2.25, 1.25, 2.25), [0.96, -0.28, 0], [0.96, 0.28, 0], 6));
+  assert.ok(breach.cell(2, 1) && !breach.cell(3, 1));
+  assert.ok(breach.chaos.removed(3, 1)?.guarded);
+  assert.equal(breach.edge(1, 1, 2, 1), false);
+  assert.equal(breach.edge(2, 1, 1, 1), false);
+});
+
+test('a shock front reaches near masonry first, launches the rim and excavates the exposed floor', t => {
+  const rows = Array(30).fill('.'.repeat(30));
+  rows[14] = '.'.repeat(15) + '#...#....#' + '.'.repeat(5);
+  const { breach } = masonry(t, rows);
+  const c = breach.chaos, at = { x: 14.5 * T, y: 0, z: 14.5 * T };
+  const front = { ...blastRadii(12), life: 1 };
+  front.excavate = () => breach.craterSoon(at, front.core, null, { great: true, shock: true, quiet: true });
+  c.blast(at, front.stone, 7, 2, undefined, front);
+  const advance = time => { breach.time = time; c.update(); c.work.finish(); breach.works.finish(); };
+  advance(0);
+  assert.equal(c.cells.size, 0);
+  advance(blastArrival(2, front.outer, front.life));
+  assert.ok(c.cell(15, 14) && !c.cell(19, 14));
+  assert.equal(breach.craters.length, 0);
+  advance(1);
+  assert.ok(c.cell(19, 14) && !c.cell(24, 14));
+  assert.equal(breach.craters.length, 1);
+  assert.equal(breach.craters[0].r, 6);
+  assert.ok(breach.floorAt(15, 14) < -0.5);
+  assert.ok(breach.chunks.all.some(h => h.building && h.v.x > 2));
+  breach.undo(-Infinity, []);
+  assert.ok(!c.cells.size && !breach.chunks.all.some(h => h.building));
+});
+
+test('the first playable cut opens before queued terrain finishes and vanishes on rewind', t => {
+  const { breach } = place(t, Array(28).fill('.'.repeat(28)));
+  const at = { x: 20.25, z: 20.25, y: 0 };
+  const queue = () => breach.craterSoon(at, 16, 'fire', { great: true, shock: true, quiet: true, scale: 1 });
+  t.mock.method(breach.works, 'now', (() => { let n = 0; return () => n += 12; })());
+  queue();
+  breach.advanceGround(0);
+  assert.equal(breach.craters.length, 0);
+  assert.ok(G.floorAt(13, 13) < -0.3);
+  assert.ok(breach.contactMeshes.some(m => m.visible && m.geometry.index.count > 0));
+  assert.equal(DUG.dugOn.value, 1);
+  breach.rewind(0);
+  breach.works.finish();
+  assert.equal(G.floorAt(13, 13), 0);
+  assert.equal(breach.earth, null);
+  assert.equal(DUG.dugOn.value, 0);
+  queue();
+  breach.works.finish();
+  const first = G.floorAt(13, 13);
+  assert.ok(first < -4);
+  queue();
+  breach.advanceGround(0);
+  assert.ok(G.floorAt(13, 13) < first);
+  const old = [...breach.hiddenGround];
+  assert.ok(old.length && old.every(m => !m.visible));
+  breach.rewind(1);
+  breach.works.finish();
+  assert.equal(G.floorAt(13, 13), first);
+  assert.ok(old.every(m => m.visible));
+  assert.equal(breach.craters.length, 1);
+  G.view.analysis.exits.push({ x: 13, y: 13 });
+  assert.equal(breach.openGround(at, 16), null);
+  breach.clear();
+});
+
+test('a capped shock publishes its walkable bowl and GPU heights before the first plot is ready', t => {
+  const { breach, mesh } = place(t, Array(64).fill('.'.repeat(64)));
+  const at = { x: 48.75, z: 48.75, y: 0 };
+  G.view.analysis.exits.push({ x: 32, y: 40 });
+  mesh.isSlope = (x, y) => x === 24 && y === 32;
+  t.mock.method(breach.works, 'now', (() => { let n = 0; return () => n += 12; })());
+  const cast = () => breach.craterSoon(at, 100000, 'fire', { great: true, shock: true, scale: 1, quiet: true });
+  const sample = (x, y) => {
+    const { width, data } = DUG.dugMap.value.image;
+    const value = THREE.DataUtils.fromHalfFloat(data[((y * 8 + 4) * width + x * 8 + 4) * 4]);
+    const floor = G.floorAt(x, y);
+    assert.ok(Math.abs(floor - value) < 0.005, [x, y, floor, value].join(', '));
+    return floor;
+  };
+  cast();
+  breach.advanceGround(0);
+  assert.equal(breach.craters.length, 0);
+  assert.equal([...breach.contacts][0].r, 28);
+  const [surface] = breach.contactMeshes;
+  assert.ok(surface.geometry.isInstancedBufferGeometry && surface.geometry.instanceCount > 500);
+  assert.equal(surface.geometry.getAttribute('position').count, 81);
+  assert.equal(surface.frustumCulled, false);
+  assert.ok(sample(32, 32) < -4);
+  assert.ok(sample(40, 32) < -2);
+  const outer = sample(32, 20);
+  assert.ok(outer < -1);
+  assert.equal(sample(32, 40), 0);
+  assert.equal(sample(24, 32), 0);
+  assert.equal(sample(60, 32), 0);
+  cast();
+  breach.advanceGround(0);
+  assert.ok(sample(32, 20) < outer);
+  assert.equal(surface.parent, null);
+  while (!breach.craters.length) breach.works.step();
+  breach.showContacts();
+  assert.equal(breach.contacts.size, 1);
+  const pending = sample(32, 20);
+  breach.works.finish();
+  assert.equal(breach.craters.length, 2);
+  assert.ok(Math.abs(sample(32, 20) - pending) < 0.01);
+  assert.equal(sample(32, 40), 0);
+  assert.equal(sample(24, 32), 0);
+  assert.equal(breach.contactLand, null);
+  breach.clear();
+  assert.equal(DUG.dugOn.value, 0);
+});
+
+test('the CPU fallback covers the same live crater without vertex texture sampling', t => {
+  const { breach } = place(t, Array(24).fill('.'.repeat(24)));
+  G.three = { renderer: { capabilities: { maxVertexTextures: 0 } } };
+  breach.craterSoon({ x: 18.75, z: 18.75 }, 9, 'fire', { great: true, scale: 1, quiet: true });
+  breach.showContacts();
+  assert.ok(G.floorAt(15, 12) < -1);
+  assert.ok(breach.contactMeshes.length && breach.contactMeshes.every(m => !m.geometry.isInstancedBufferGeometry));
+  breach.clear();
+  assert.equal(G.floorAt(15, 12), 0);
+});
+
+test('adjacent rail cuts publish on contact and share a terrain rebuild without merging paid hits', t => {
+  const { breach } = place(t, Array(24).fill('.'.repeat(24)));
+  for (const x of [10, 13, 16]) breach.trenchesSoon([[{ x, z: 14 }, { way: 0, half: 1.7, r: 0.5, run: 0 }]]);
+  assert.equal(breach.works.list.length, 1);
+  breach.showContacts();
+  for (const x of [10, 13, 16]) assert.ok(G.floorAt(x / T - 0.5, 14 / T - 0.5) < 0);
+  breach.works.finish();
+  assert.equal(breach.craters.length, 3);
+  assert.ok(!breach.contacts.size && !breach.contactLand);
+  breach.clear();
+});
+
+test('contact dirt spends part of the crater budget immediately and skips protected and wet cells', t => {
+  const { breach } = place(t, Array(32).fill('.'.repeat(32)));
+  const at = { x: 24, y: 0, z: 24 };
+  const dirt = t.mock.fn();
+  breach.debris = { throwBlock: dirt };
+  G.view.analysis.exits.push({ x: 16, y: 16 });
+  assert.equal(breach.impactDirt(at, 20, 'fire'), 0);
+  G.view.analysis.exits.length = 0;
+  const wet = t.mock.method(breach, 'wet', () => true);
+  assert.equal(breach.impactDirt(at, 20, 'fire'), 0);
+  wet.mock.restore();
+  const early = breach.impactDirt(at, 20, 'fire');
+  assert.equal(early, 32);
+  assert.equal(dirt.mock.callCount(), early);
+  assert.equal(breach.craters.length, 0);
+  breach.craterSoon(at, 20, 'fire', { shock: true, great: true, scale: 1, early });
+  breach.works.finish();
+  assert.equal(dirt.mock.callCount(), 260);
+  assert.equal(breach.sheets.size, 1);
+});
+
+test('fresh impacts overtake pending radial cracks and restart an unfinished scorch on the final surface', t => {
+  const { breach } = place(t, Array(40).fill('.'.repeat(40)));
+  const at = { x: 26, y: 0, z: 26 }, done = [];
+  const hit = id => breach.craterSoon(at, 16, 'fire', { shock: true, great: true, scale: 1, quiet: true },
+    () => done.push([id, breach.craters.length, breach.sheets.size]));
+  hit(1);
+  breach.works.step();
+  breach.trenchesSoon([[{ x: 44, z: 26 }, { way: 0, half: 2, split: true, wide: true }]]);
+  hit(2);
+  while (breach.works.list.length && !breach.works.list[0].work.paint) breach.works.step();
+  assert.deepEqual(done, [[1, 1, 0], [2, 2, 0]]);
+  assert.equal(breach.craters.length, 3);
+  assert.equal(breach.works.list.length, 1);
+  breach.works.step();
+  assert.equal(breach.sheets.size, 0);
+  hit(3);
+  breach.works.finish();
+  assert.deepEqual(done[2], [3, 4, 0]);
+  assert.equal(breach.sheets.size, 1);
+  assert.deepEqual([...breach.sheets.values()][0].near, breach.craters);
+  hit(4);
+  while (breach.works.list.length && !breach.works.list[0].work.paint) breach.works.step();
+  assert.equal(breach.sheets.size, 0);
+  breach.works.step();
+  breach.rewind(-1);
+  breach.works.finish();
+  assert.equal(breach.craters.length, 0);
+  assert.equal(breach.sheets.size, 0);
+  assert.equal(breach.scars.length, 0);
+});
+
+test('a large shock shares time with masonry and paints one scar over its bowl and queued cracks', t => {
+  const { breach } = place(t, Array(32).fill('.'.repeat(32)));
+  const at = { x: 24, y: 0, z: 24 };
+  breach.craterSoon(at, 8, 'fire', { shock: true, great: true, scale: 2, quiet: true });
+  breach.trenchesSoon([[{ x: 40, z: 24 }, { way: 0, half: 2, split: true }]]);
+  const go = t.mock.method(breach.works, 'go', () => {});
+  breach.advanceGround(1);
+  breach.advanceGround(7);
+  assert.deepEqual(go.mock.calls.map(call => call.arguments[0]), [8, 4]);
+  breach.works.finish();
+  assert.ok(breach.floorAt(15.5, 15.5) < -4);
+  assert.equal(breach.craters.length, 2);
+  assert.equal(breach.sheets.size, 1);
+  assert.equal([...breach.sheets.values()][0].near.length, 2);
+  breach.undo(-Infinity, []);
+  assert.equal(breach.sheets.size, 0);
+  assert.ok(breach.works.idle);
+});
+
+test('one protected slope masks only its own part of a great blast', () => {
+  const env = { great: true, shock: true, floor: (x, z) => Math.floor(x / T) === 22 && Math.floor(z / T) === 20 ? null : 0, beside: () => null };
+  const plan = planCrater(30, 30, 28, env);
+  assert.equal(plan.r, 28);
+  assert.equal(Math.abs(dipOf(plan, 22.5 * T, 20.5 * T)), 0);
+  assert.ok(dipOf(plan, 18, 30) < -1);
+  assert.ok(planCrater(30, 30, 28, { ...env, shock: false }).r < 3);
+});
+
+test('rewind cancels travelling fronts and overlapping paid waves both apply wear', t => {
+  const { breach } = masonry(t, ['..........', '....#.....', '..........']);
+  const c = breach.chaos, at = { x: 2.25, z: 2.25 };
+  const front = { ...blastRadii(10), life: 1 };
+  const fire = () => c.blast(at, front.stone, 3, 2, undefined, front);
+  fire(); c.undo(-Infinity); breach.time = 1; c.update();
+  assert.ok(!breach.worn.size && !c.cells.size && !c.fronts.length);
+  fire(); fire(); breach.time = 2; c.update(); c.work.finish();
+  assert.ok(c.cell(4, 1));
+});
+
+test('starter cuts wear one facade until the fourth stroke, then release two capped halves', t => {
+  const { breach, cut } = masonry(t, ['......', '..##..', '......']);
+  G.state.party = { leader: () => ({ atk: 10, mat: 10, level: 1 }) };
+  const line = sheetOf(new THREE.Vector3(2.25, 1.2, 2.25), [0.96, 0, -0.28], [0.96, 0, 0.28], 4);
+  cut(line); cut(line); cut(line);
+  assert.equal(breach.chunks, null);
+  assert.equal(breach.worn.size, 1);
+  cut(line);
+  assert.ok(breach.cell(2, 1) && !breach.cell(3, 1));
+  assert.equal(breach.chunks.all.length, 2);
+  const [a, b] = breach.chunks.all.sort((a, b) => a.p.y - b.p.y);
+  assert.ok(Math.abs(a.p.y + a.half[1] - 1.2) < 0.001);
+  assert.ok(Math.abs(b.p.y - b.half[1] - 1.2) < 0.001);
+});
+
+test('strong Cleave cuts the facade at transfers and events but cannot continue through them', t => {
+  const ev = barrier(1, 3, 1);
+  const { breach, cut } = masonry(t, ['..#.#..', '..###..', '..###..'], { events: [ev] });
+  G.view.analysis.exits.push({ x: 3, y: 2 });
+  for (let y = 0; y < 3; y++) {
+    cut(sheetOf(new THREE.Vector3(2.25, 1.25, (y + 0.5) * T), [0.96, -0.28, 0], [0.96, 0.28, 0], 9));
+    assert.ok(breach.cell(2, y));
+    assert.ok(!breach.cell(3, y) && !breach.cell(4, y));
+    assert.equal(!!breach.chaos.removed(3, y)?.guarded, y !== 0);
+    assert.ok(!breach.chaos.removed(4, y));
+  }
+  assert.equal(breach.chaos.passes(ev), false);
+});
+
+test('Cleave across a loop drops the building at the visible copy and repairs it on reset', t => {
+  const { breach, cut } = masonry(t, ['......', '#.....', '......'], { loop: true });
+  G.map.playerChar.moveto(5, 1);
+  cut(sheetOf(new THREE.Vector3(8.25, 1.2, 2.25), [0.96, -0.28, 0], [0.96, 0.28, 0], 3));
+  assert.ok(breach.cell(0, 1));
+  assert.equal(breach.chunks.all.length, 2);
+  assert.ok(breach.chunks.all.every(c => c.p.x > 9));
+  breach.chaos.undo(-Infinity);
+  assert.equal(breach.chunks.all.length, 0);
+});
+
+test('Cleave catches a barrier over a low counter and at a slope without removing either surface', t => {
+  const events = [barrier(0, 2), barrier(1, 3)];
+  const { breach, mesh } = place(t, ['......', '..#...', '......'], { events });
+  mesh.solidTopAt = x => x === 2 ? 0.4 : -Infinity;
+  mesh.isSlope = x => x === 3;
+  mesh.floorAt = x => x === 3 ? 2 : 0;
+  breach.startChaos();
+  const sheet = sheetOf(new THREE.Vector3(2.25, 1.2, 2.25), [0.98, 0.2, 0], [0.98, -0.2, 0], 4);
+  breach.chaos.cleave(sheet, (_, run) => run());
+  for (const ev of events) assert.ok(breach.chaos.passes(ev));
+  assert.equal(breach.chaos.cells.size, 0);
+  assert.equal(breach.worn.size, 0);
+  breach.clear();
+});
+
+test('Chaos breaks invisible floor and event blockers without changing the grid or a scripted page', t => {
+  const ev = { page: {}, priorityType: 1, list: [{ code: 0 }], x: 3, y: 1 };
+  const story = { ...ev, x: 4, list: [{ code: 101 }] };
+  const { breach, map, blow } = place(t, ['......', '......', '......'], { events: [ev, story] });
+  map.blockedCells = new Set([8]);
+  assert.equal(map.playerEdgePassable(1, 1, 6), false);
+  breach.startChaos();
+  assert.ok(blow(1, 1, 6));
+  assert.ok(map.playerEdgePassable(1, 1, 6));
+  assert.ok(blow(2, 1, 6));
+  assert.ok(breach.chaos.hides(ev));
+  assert.equal(blow(3, 1, 6), true);
+  assert.ok(breach.chaos.passes(story));
+  assert.ok(!breach.chaos.hides(story));
+  ev.list = story.list;
+  assert.ok(!breach.chaos.hides(ev));
+  breach.clear();
+  assert.equal(map.playerEdgePassable(1, 1, 6), false);
+  assert.equal(ev.erased, undefined);
+});
+
+function barrier(trigger, x = 3, y = 1) {
+  return { x, y, realX: x, realY: y, page: {}, list: [{ code: trigger === 2 ? 301 : 101 }, { code: 0 }],
+    priorityType: 1, trigger, starts: 0, through: false, erased: false,
+    pos(a, b) { return this.x === a && this.y === b; }, posNt(a, b) { return this.pos(a, b) && !this.through; },
+    normalPriority: () => true, triggerIn(ts) { return ts.includes(this.trigger); }, start() { this.starts++; return true; } };
+}
+
+for (const trigger of [0, 1, 2]) test(`shattered trigger ${trigger} keeps its interaction, collision returns on a page change`, t => {
+  const ev = barrier(trigger), original = { ...ev };
+  const { breach, map, blow } = place(t, Array(3).fill('.......'), { events: [ev] });
+  map.interpreter = { running: () => false };
+  map.exitPages = new Map([[ev, ev.page]]);
+  map.pieceTile = () => 0;
+  map.playerChar.moveto(1, 1);
+  const player = Object.assign(Object.create(Player.prototype), { outOfReach: () => false });
+  const blocked = () => PlayerChar.prototype.collideWithCharacters(3, 1);
+  breach.startChaos();
+  assert.ok(blocked());
+  assert.ok(player.resolve(2.8, 1)[0] < 2.8);
+  assert.ok(blow(2, 1, 6, 0.6));
+  assert.ok(blocked());
+  assert.ok(blow(2, 1, 6, 0.6));
+  assert.deepEqual(ev, original);
+  assert.ok(!blocked());
+  assert.deepEqual(player.resolve(2.8, 1), [2.8, 1]);
+  assert.deepEqual(breach.outside(3, 1), [1, 1]);
+  assert.equal(breach.cell(3, 1), null);
+  player.checkBump(1, 0, 2.45, 1);
+  assert.equal(ev.starts, 0);
+  map.onPlayerTile(3, 1);
+  if (trigger === 0) {
+    assert.equal(ev.starts, 0);
+    assert.ok(map.actionAt(3, 1, 4, 1));
+  }
+  assert.equal(ev.starts, 1);
+  ev.page = {};
+  map.onEventPageChanged(ev);
+  assert.ok(blocked());
+  ev.page = original.page;
+  assert.ok(blocked());
+  breach.clear();
+});
+
+test('Cleave shatters the gate in a quest corridor but the original battle still guards passage', t => {
+  const gate = barrier(2);
+  const { breach, map } = place(t, ['#######', '#.....#', '#######'], { events: [gate] });
+  map.interpreter = { running: () => false };
+  map.playerChar.moveto(1, 1);
+  breach.startChaos();
+  const sheet = sheetOf(new THREE.Vector3(2.25, 1.2, 2.25), [0.98, 0.2, 0], [0.98, -0.2, 0], 5);
+  breach.chaos.cleave(sheet, (_, run) => run());
+  assert.ok(breach.chaos.barriers.get(gate).broken);
+  assert.ok(breach.chaos.passes(gate));
+  assert.ok(map.playerEdgePassable(2, 1, 6));
+  assert.ok(map.playerEdgePassable(3, 1, 4));
+  assert.ok(!map.playerEdgePassable(3, 1, 6));
+  assert.equal(gate.starts, 0);
+  map.onPlayerTile(3, 1);
+  assert.equal(gate.starts, 1);
+  breach.clear();
+});
+
+test('blast removes a shore barrier without draining water or disabling a transfer, and rewind restores it', t => {
+  const ev = barrier(1);
+  const { breach, map } = place(t, ['.......', '...~...', '.......'], { events: [ev] });
+  G.view.analysis.exits.push({ x: 3, y: 1 });
+  map.interpreter = { running: () => false };
+  breach.startChaos();
+  const c = breach.chaos;
+  c.blast(new THREE.Vector3(5.25, 1, 2.25), 0.6);
+  c.work.finish();
+  assert.ok(c.passes(ev));
+  assert.equal(c.cell(3, 1), null);
+  assert.ok(!map.playerEdgePassable(2, 1, 6));
+  assert.equal(ev.starts, 0);
+  const player = Object.assign(Object.create(Player.prototype), { outOfReach: () => false });
+  player.checkBump(1, 0, 2.28, 1);
+  assert.equal(ev.starts, 1);
+  breach.undo(-Infinity, []);
+  assert.ok(!c.passes(ev));
+  breach.clear();
+});
+
+test('a replacement page restores its wall when the player steps out, and new blockers start intact', t => {
+  const ev = barrier(0);
+  const { breach, map, blow } = place(t, ['.......', '...#...', '.......'], { events: [ev] });
+  map.playerChar.moveto(2, 1);
+  breach.startChaos();
+  assert.ok(blow(2, 1, 6, 5));
+  assert.ok(breach.cell(3, 1));
+  map.playerChar.moveto(3, 1);
+  ev.page = {};
+  breach.chaos.update();
+  assert.ok(breach.cell(3, 1));
+  assert.ok(!breach.chaos.passes(ev));
+  map.playerChar.moveto(2, 1);
+  breach.chaos.update();
+  assert.equal(breach.cell(3, 1), null);
+  assert.ok(blow(2, 1, 6, 0.8));
+  ev.x = 4;
+  breach.chaos.update();
+  assert.ok(!breach.chaos.barriers.has(ev));
+  breach.clear();
+});
+
+test('an invisible event cannot override a switch gate, a visible quest actor or arena fog', t => {
+  const gate = barrier(0), npc = { ...barrier(0, 4), characterName: 'Villager' }, fog = barrier(1, 5);
+  const { breach, map, blow } = place(t, ['.......', '...#...', '.......'], { events: [gate, npc, fog] });
+  map.grid.region = (x, y) => x === 3 && y === 1 ? 1 : 0;
+  G.arena = { blocksCell: x => x === 5, opens: () => false };
+  breach.startChaos();
+  assert.ok(blow(2, 1, 6, 6));
+  assert.ok(breach.chaos.passes(gate));
+  assert.equal(breach.cell(3, 1), null);
+  assert.ok(!map.playerEdgePassable(2, 1, 6));
+  G.state.sw = id => id === 53;
+  assert.ok(map.playerEdgePassable(2, 1, 6));
+  for (const ev of [npc, fog]) {
+    assert.ok(!breach.chaos.clearTile(ev.x, ev.y, {}, { power: 100 }));
+    assert.ok(!breach.chaos.passes(ev));
+  }
+  breach.clear();
+});
+
+test('a looping seam without replicated terrain takes event damage only, including a blast across the seam', t => {
+  const ev = { ...barrier(0, 0), list: [{ code: 0 }] };
+  const { breach, blow } = place(t, ['.....', '..#..', '.....'], { events: [ev], loop: true });
+  breach.startChaos();
+  assert.equal(breach.on, false);
+  assert.ok(blow(4, 1, 6));
+  assert.ok(breach.chaos.passes(ev));
+  breach.chaos.undo(-Infinity);
+  assert.ok(!breach.chaos.passes(ev));
+  breach.blast(new THREE.Vector3(7.4, 1, 2.25), 2, 5);
+  breach.update(0.01, false);
+  assert.ok(breach.chaos.passes(ev));
+  assert.equal(blow(1, 1, 6, 8), false);
+  assert.equal(breach.chaos.cells.size, 0);
+  breach.clear();
+});
+
+test('looping walls share cuts, collision and repair across all visible copies', t => {
+  const { breach, mesh, map, blow } = place(t, ['.....', '#....', '.....'], { loop: true });
+  mesh.group = new THREE.Group();
+  G.view.loop = { copies: [{ obj: mesh.group.clone() }, { obj: mesh.group.clone() }] };
+  const groups = [mesh.group, ...G.view.loop.copies.map(c => c.obj)];
+  breach.startChaos();
+  const c = breach.chaos;
+  assert.ok(c?.on);
+  assert.ok(blow(4, 1, 6, 8));
+  c.flush();
+  assert.ok(breach.cell(0, 1)?.wall);
+  assert.equal(breach.cell(5, 1), breach.cell(0, 1));
+  assert.equal(breach.edge(4, 1, 5, 1), true);
+  for (const group of groups) assert.equal(group.getObjectByName('ruins').geometry, mesh.group.children[0].geometry);
+  map.playerChar.moveto(5, 1);
+  c.undo(-Infinity);
+  assert.ok(breach.cell(0, 1), 'no restoration under a player in a copy');
+  map.playerChar.moveto(4, 1);
+  c.undo(-Infinity);
+  assert.equal(breach.cell(0, 1), null);
+  for (const group of groups) assert.equal(group.children.length, 0);
+  c.blast({ x: 7.45, z: 2.25 }, 1.2, 10);
+  c.work.finish(); c.flush();
+  assert.ok(breach.cell(0, 1));
+  breach.clear();
+  for (const group of groups) assert.equal(group.children.length, 0);
+});
+
+test('loop floors dent in every copy without adding passage or damaging event cells', t => {
+  const { breach, mesh, map } = place(t, ['.....', '.....', '.....'], { loop: true, events: [barrier(2)] });
+  mesh.group = new THREE.Group();
+  const geometry = new THREE.PlaneGeometry();
+  const original = geometry.index.array.slice();
+  mesh.floorParts = () => [{ geometry, start: 0, count: 6 }];
+  const obj = mesh.group.clone();
+  G.view.loop = { copies: [{ obj }] };
+  breach.startChaos();
+  const c = breach.chaos, at = new THREE.Vector3(0.75, 0.1, 2.25), down = new THREE.Vector3(0, -1, 0);
+  assert.equal(c.dent(3, 1, 100), false);
+  G.view.analysis.exits.push({ x: 1, y: 1 });
+  assert.equal(c.dent(1, 1, 100), false);
+  assert.equal(breach.hit(at, down, 0.6), true);
+  assert.equal(breach.floorAt(0, 1), null);
+  assert.equal(breach.hit(at, down, 0.6), true);
+  c.flush();
+  assert.equal(breach.floorAt(5, 1), -0.22);
+  assert.equal(breach.floorAt(-5, 1), -0.22);
+  assert.equal(breach.cell(0, 1), null);
+  assert.equal(breach.edge(4, 1, 0, 1), null);
+  assert.equal(map.playerEdgePassable(4, 1, 6), true);
+  assert.notDeepEqual(geometry.index.array, original);
+  assert.ok(obj.getObjectByName('ruins'));
+  breach.undo(-Infinity, []);
+  assert.equal(obj.children.length, 0);
+  assert.equal(breach.floorAt(0, 1), null);
+  assert.deepEqual(geometry.index.array, original);
+  breach.clear(); geometry.dispose();
+});
+
+test('Chaos blasts remove more than twenty wall tiles and rewind restores the shell', t => {
+  const { breach, map } = place(t, ['.........', '.#######.', '.#######.', '.#######.', '.#######.', '....~....']);
+  breach.startChaos();
+  const c = breach.chaos, at = new THREE.Vector3(6, 1, 4);
+  const actor = { level: 1, mat: 10, atk: 10 };
+  G.state.party = { leader: () => actor };
+  c.blast(at, 10);
+  c.work.finish();
+  assert.equal(c.cells.size, 0);
+  assert.ok(breach.worn.size > 0 && breach.worn.size < 28);
+  breach.undo(-Infinity, []);
+  actor.mat = 215;
+  c.blast(at, 10);
+  c.work.finish(); c.flush();
+  assert.equal(c.cells.size, 28);
+  assert.equal(c.cell(4, 5), null);
+  assert.equal(map.playerEdgePassable(4, 4, 2), false);
+  assert.ok(lineOfSight(0, 2, 8, 2));
+  breach.undo(-Infinity, []);
+  assert.equal(c.cells.size, 0);
+  assert.equal(c.plots.size, 0);
+  assert.ok(!lineOfSight(0, 2, 8, 2));
+  breach.clear();
+});
+
+test('Chaos does not open a boss arena, a pit, an exit, a loop or a shared world', t => {
+  const { breach, mesh } = place(t, SHUT);
+  G.coop = { active: true };
+  breach.startChaos();
+  assert.ok(!breach.chaos);
+  G.coop = null; G.map.loopX = true;
+  breach.startChaos();
+  assert.ok(!breach.chaos);
+  G.map.loopX = false;
+  breach.startChaos();
+  assert.ok(breach.chaos?.on);
+  G.arena = { blocksCell: (x, y) => y === 1 };
+  mesh.isPit = (x, y) => y === 2;
+  G.view.analysis.exits = [{ x: 3, y: 3 }];
+  for (const y of [1, 2, 3]) assert.equal(breach.chaos.clearTile(3, y, {}), false);
+  breach.clear();
+});
+
+test('a rewind deep inside a demolished building cannot seal the player in', t => {
+  const { breach, map } = place(t, ['.....', '.###.', '.###.', '.###.', '.....']);
+  breach.startChaos();
+  const c = breach.chaos;
+  c.blast({ x: 3.75, z: 3.75 }, 4);
+  c.work.finish();
+  map.playerChar.moveto(2, 2);
+  breach.undo(-Infinity, []);
+  assert.deepEqual(G.player.at, [0, 0]);
+  breach.clear();
+});
+
+test('one collapse strikes a nearby target only once, with a smaller share for bosses', t => {
+  const { breach } = place(t, SHUT);
+  breach.startChaos();
+  const enemy = { alive: true, worldPos: p => p.set(1, 0, 1), hr: 0.4, b: { mhp: 500 } };
+  const boss = { ...enemy, boss: true }, hits = [];
+  breach.combat.allTargets = () => [enemy, boss, { ...enemy, hidden: true }, { ...enemy, worldPos: p => p.set(20, 0, 1) }];
+  const caster = { atk: 50, mat: 50 };
+  const target = { mdf: 0, mdr: 1 };
+  const combat = Object.create(CombatSystem.prototype);
+  breach.combat.applyUsableToEnemy = (e, obj) => hits.push([e, combat.computeDamage(caster, target, obj)]);
+  for (let i = 0; i < 4; i++) breach.chaos.crush(new THREE.Vector3(1, 1, 1), 2);
+  assert.deepEqual(hits, [[enemy, 48], [boss, 19]]);
+  breach.clear();
+});
 
 test('a wall gives after enough blows, into a place one could walk to anyway', t => {
   const { breach, map, blow } = place(t, ROOMS);
@@ -133,6 +1066,41 @@ test('the hole is lined all along its way', () => {
 });
 
 const OPEN = Array.from({ length: 11 }, () => '.'.repeat(11));
+test('held rewind coalesces terrain requests and commits the floor and mesh together', t => {
+  const { breach, boom } = place(t, OPEN);
+  boom(5, 5); const first = G.floorAt(5, 5);
+  boom(5, 5); boom(5, 5);
+  const last = G.floorAt(5, 5);
+  assert.ok(last < first);
+  breach.rewind(3);
+  breach.works.go(0);
+  assert.equal(G.floorAt(5, 5), last);
+  breach.rewind(2.5); breach.rewind(2);
+  assert.equal(breach.works.list.length, 1);
+  breach.works.finish();
+  assert.equal(breach.craters.length, 1);
+  assert.equal(G.floorAt(5, 5), first);
+  assert.ok(breach.earth.children.length);
+  breach.rewind(0); breach.works.finish();
+  assert.equal(breach.earth, null);
+  assert.equal(G.floorAt(5, 5), 0);
+  boom(5, 5); breach.rewind(0); breach.clear();
+  assert.ok(!breach.repair && breach.works.idle);
+});
+
+test('rewind cancels unfinished digging without flushing a forward blast or spawning debris', t => {
+  const { breach, boom } = place(t, OPEN);
+  boom(5, 5); const ground = G.floorAt(5, 5);
+  let ran = false;
+  breach.works.add((function* () { yield; ran = true; })());
+  breach.works.go(0);
+  breach.rewind(1.5);
+  breach.works.finish();
+  assert.equal(ran, false);
+  assert.equal(G.floorAt(5, 5), ground);
+  breach.clear();
+});
+
 test('a crater is a dip one can always walk out of', t => {
   const { breach, map, boom } = place(t, OPEN);
   assert.ok(boom(5, 5, 2));
@@ -257,4 +1225,72 @@ test('slabs are torn out one by one, each from a hole of its own, none from unde
   assert.ok(breach.craters.length > 12 && breach.craters.every(c => c.points)); assert.equal(dip(breach.craters, 9.5 * T, 9.5 * T), 0);
   for (const c of breach.craters) assert.ok(Math.hypot(c.x - 9.5 * T, c.z - 9.5 * T) > 3);
   const n = breach.craters.length; for (let i = 0; i < 9; i++) breach.wrench({ x: 9 * T, z: 9 * T }, 6); assert.ok(breach.works.list.length <= 3, 'they do not pile up'); breach.works.drop(); assert.equal(breach.craters.length, n);
+});
+
+test('a switch wall splits into fragments but only its switch can open it', t => {
+  const { map, breach, cut, box } = masonry(t, ['.....', '..#..', '.....']);
+  map.grid.region = (x, y) => x === 2 && y === 1 ? 1 : 0;
+  const geo = box(2, 1), before = geo.index.array.slice();
+  cut(sheetOf(new THREE.Vector3(2.25, 1.25, 2.25), [0.96, -0.28, 0], [0.96, 0.28, 0], 6));
+  assert.equal(breach.chunks.all.length, 2);
+  assert.notDeepEqual(geo.index.array, before);
+  assert.ok(!breach.cell(2, 1));
+  assert.equal(map.playerEdgePassable(1, 1, 6), false);
+  G.state.sw = n => n === 53;
+  assert.equal(map.playerEdgePassable(1, 1, 6), true);
+  breach.undo(-Infinity, []);
+  assert.deepEqual(geo.index.array, before);
+  assert.equal(breach.chunks.all.length, 0);
+});
+
+test('successive blasts dig across a loop seam and rewind restores the prior height', t => {
+  const { breach, mesh } = place(t, Array(11).fill('...........'), { loop: true });
+  const planes = new Map();
+  mesh.floorParts = (x, y) => {
+    const k = x + y * 11;
+    if (!planes.has(k)) planes.set(k, new THREE.PlaneGeometry());
+    return [{ geometry: planes.get(k), start: 0, count: 6 }];
+  };
+  mesh.group = new THREE.Group();
+  G.view.loop = { copies: [{ obj: mesh.group.clone() }] };
+  breach.startChaos();
+  const at = { x: 0, z: 5.5 * T }, c = breach.chaos;
+  c.blast(at, 7, 6); c.work.finish(); c.flush();
+  const first = breach.floorAt(0, 5);
+  assert.ok(first < -1);
+  assert.equal(breach.floorAt(0, 5), breach.floorAt(11, 5));
+  assert.ok(Math.abs(breach.floorAt(-0.50001, 5) - breach.floorAt(-0.49999, 5)) < 0.001);
+  breach.time++;
+  c.blast(at, 7, 7); c.work.finish(); c.flush();
+  assert.ok(breach.floorAt(0, 5) < first);
+  assert.equal(c.cells.size, 0);
+  c.undo(0.5);
+  assert.equal(breach.floorAt(0, 5), first);
+  breach.fill(0, 5.5 * T, 1);
+  assert.equal(breach.floorAt(0, 5), null);
+  assert.equal(breach.floorAt(10, 5), null);
+  assert.ok(breach.floorAt(1, 5) < 0);
+  c.undo(-Infinity);
+  assert.equal(breach.floorAt(0, 5), null);
+  breach.clear();
+  for (const g of planes.values()) g.dispose();
+});
+
+test('stair damage preserves the incline and both landings on a non-loop map', t => {
+  const { breach, mesh, map } = place(t, ['...', '...', '...']);
+  const geometry = new THREE.PlaneGeometry(), original = geometry.index.array.slice();
+  mesh.isSlope = (x, y) => x === 1 && y === 1;
+  mesh.floorAt = (x, y) => y - 1;
+  mesh.floorParts = () => [{ geometry, start: 0, count: 6 }];
+  breach.startChaos();
+  const before = [2, 8].map(d => map.playerEdgePassable(1, 1, d));
+  assert.ok(breach.hit(new THREE.Vector3(2.25, 0, 2.25), new THREE.Vector3(0, -1, 0), 4));
+  breach.chaos.flush();
+  assert.notDeepEqual(geometry.index.array, original);
+  assert.ok(breach.floorAt(1, 1) < -0.2);
+  for (const y of [0.5, 1.49999]) assert.ok(Math.abs(breach.floorAt(1, y) - (y - 1) * T) < 0.001);
+  assert.deepEqual([2, 8].map(d => map.playerEdgePassable(1, 1, d)), before);
+  breach.undo(-Infinity, []);
+  assert.deepEqual(geometry.index.array, original);
+  breach.clear(); geometry.dispose();
 });

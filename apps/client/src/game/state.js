@@ -4,6 +4,7 @@ import { G } from '../core/globals.js';
 import { hashGet } from '../data/marshal.js';
 import { normalizeMoveSpeed } from './movement-speed.js';
 import { originalEnvironmentState } from './environment-state.js';
+import { canPay, skillCosts, spend } from './skill-library.js';
 import { actorEquipment } from './actor-equipment.js';
 
 // Identity of one live state application. Never serialized: a removed/cured
@@ -25,6 +26,35 @@ function forgetStateInstance(battler, id) { stateInstances.get(battler)?.delete(
 const LB_ACTOR = [999999, 99999, 9999, 9999, 9999, 9999, 9999, 9999];
 export const LB_ENEMY = [9999999, 99999, 9999, 9999, 9999, 9999, 9999, 9999];
 const PARAM_MIN = [1, 0, 1, 1, 1, 1, 1, 1];
+function resizePool(value, from, to, minimum) {
+  if (from === to) return value;
+  if (!from || !value) return 0;
+  return Math.min(to, Math.max(minimum, Math.round(value * to / from)));
+}
+
+// Area 7 replaces actor 1 with one of nine backgrounds. Only the opening class has
+// the inflated first row and stacked rates. Classes 11, 12 and 14 share its entire
+// level 2–99 curve. Use that curve from level 1 without changing the database.
+const openingClasses = new WeakMap();
+function hasOpeningPools(o) {
+  return [o?.openingCurve?.hp, o?.openingCurve?.mp].every(v => Number.isFinite(v) && v >= 0 && v <= 9999999);
+}
+function openingClass(cls) {
+  if (!cls) return cls;
+  if (openingClasses.has(cls)) return openingClasses.get(cls);
+  const template = $data.classes[12]?.params;
+  const table = cls.params;
+  const rates = cls.features?.filter(f => f.code === 21) || [];
+  const matches = table?.xsize === 8 && template?.xsize === 8 && table.ysize === template.ysize &&
+    [450, 90, 16, 16, 16, 16, 32, 32].every((v, i) => template.data[8 + i] === v) &&
+    [9999, 9999, 600, 600, 999, 600, 999, 999].every((v, i) => table.data[8 + i] === v) &&
+    table.data.every((v, i) => i < 16 || v === template.data[i]) &&
+    [27, 1, 27, 36, 27, 27, 27, 27].every((v, i) =>
+      rates.reduce((r, f) => f.data_id === i ? r * f.value : r, 1) === v);
+  const result = matches ? { ...cls, params: template, features: cls.features.filter(f => f.code !== 21) } : cls;
+  openingClasses.set(cls, result);
+  return result;
+}
 function limitShift(o) {
   if (o._limitShift === undefined) {
     let a = null;
@@ -349,6 +379,10 @@ export class BattlerBase {
     // eslint-disable-next-line no-new-func
     try { return Number(Function('self', `return (${s});`)(this)) || 0; } catch { return 0; }
   }
+  skillMpCost(skill) { return Math.floor((skill.mp_cost || 0) * this.mcr); }
+  // (an HP cost cannot be paid with the last of the HP - script 128)
+  skillCostPayable(skill) { return !!G.sandbox?.free(this) || canPay(this, skillCosts(this, skill)); }
+  paySkillCost(skill) { if (!G.sandbox?.free(this)) spend(this, skillCosts(this, skill)); }
   // script 128 スキルコスト拡張: what a skill costs in HP - <消費ＨＰ n>, <消費ＨＰ n%> of the HP left, <消費最大ＨＰ n%> of
   // the maximum (a rate costs at least 1): 거합베기, 바람쓸이, 귀곡추추, 총탄 장전, 귀신 무사's cuts
   skillHpCost(skill) {
@@ -420,7 +454,12 @@ export class GameActor extends BattlerBase {
     this.hp = this.mhp; this.mp = this.mmp;
   }
   get data() { return $data.actors[this.id]; }
-  get cls() { return $data.classes[this.classId]; }
+  get cls() {
+    const cls = $data.classes[this.classId];
+    return this.id === 1 && this.classId === 13 ? openingClass(cls) : cls;
+  }
+  get openingActor() { return this.id === 1 && this.cls !== $data.classes[this.classId]; }
+  originalClassView() { return Object.create(this, { cls: { value: $data.classes[this.classId] } }); }
   get maxLevel() {
     let v = this.data?.max_level || 99;
     for (const o of this.featureObjects()) if (o) v += mlvPlus(o);
@@ -447,9 +486,9 @@ export class GameActor extends BattlerBase {
   // ---- 서약 ----
   get isSpirit() { return spiritIdOf(this.id) > 0; }
   get spiritId() { return spiritIdOf(this.id); }
-  partnerActors() {
+  partnerActors(state = G.state) {
     if (!this.partners.length) return [];
-    return this.partners.map(sid => G.state.actor(spiritActorId(sid))).filter(Boolean);
+    return this.partners.map(sid => state.actor(spiritActorId(sid))).filter(Boolean);
   }
   canPartner(sid) { return oathAffinity(this.id, sid) !== 0 && !!$data.actors[spiritActorId(sid)]; }
   removePartner(sid) {
@@ -503,10 +542,55 @@ export class GameActor extends BattlerBase {
     for (const e of actorEquipment(this)) { const d = itemData(e.kind, e.id); if (d?.params) v += d.params[i]; }
     return v;
   }
-  param(i) {
+  naturalParam(i) {
     let v = super.param(i);
     for (const s of this.partnerActors()) v += Math.trunc(s.oathParam(i) * AFFINITY_RATE[oathAffinity(this.id, s.spiritId)]);
     return v;
+  }
+  // Solo edits are flat differences from the equipped value. Growth, gear and buffs still change it.
+  statRange(i, natural = this.naturalParam(i)) {
+    return [PARAM_MIN[i], Math.max(natural, this.paramMax(i))];
+  }
+  adjustedParam(i, natural, offsets) {
+    if (!offsets?.[i]) return natural;
+    const [min, max] = this.statRange(i, natural);
+    return Math.max(min, Math.min(max, natural + offsets[i]));
+  }
+  param(i) {
+    return this.adjustedParam(i, this.naturalParam(i), !G.coop?.active && this.statOffsets);
+  }
+  // Read the same class curve, gear and buffs without changing experience or learning skills during preview.
+  statsAtLevel(level) {
+    return level === this.level ? this : Object.create(this, { level: { value: level } });
+  }
+  statPools(offsets, target = this) {
+    const pools = {};
+    for (const [i, key] of ['hp', 'mp'].entries()) {
+      const base = this.naturalParam(i);
+      const from = this.adjustedParam(i, base, !G.coop?.active && this.statOffsets);
+      const to = target.adjustedParam(i, target === this ? base : target.naturalParam(i), offsets);
+      pools[key] = resizePool(this[key], from, to, PARAM_MIN[i]);
+    }
+    return pools;
+  }
+  // null keeps the previous offset, including any growth currently hidden by a cap.
+  applyStats(targets, reset = false, level = this.level) {
+    if (G.coop?.active || !Array.isArray(targets) || targets.length !== 8) return false;
+    if (level !== this.level && (!G.sandbox?.active || G.sandbox.state !== G.state || G.state.party.leader() !== this ||
+        !Number.isSafeInteger(level) || level < 1 || level > this.maxLevel)) return false;
+    const preview = this.statsAtLevel(level);
+    const offsets = [];
+    for (const [i, value] of targets.entries()) {
+      if (value === null) { offsets.push(reset ? 0 : this.statOffsets?.[i] || 0); continue; }
+      const base = preview.naturalParam(i), [min, max] = preview.statRange(i, base);
+      if (!Number.isSafeInteger(value) || value < min || value > max) return false;
+      offsets.push(value - base);
+    }
+    const pools = this.statPools(offsets, preview);
+    if (level !== this.level) this.changeLevel(level);
+    Object.assign(this, pools);
+    this.statOffsets = offsets.some(Boolean) ? offsets : undefined;
+    return true;
   }
   addParam(i, v) { this.paramPlusArr[i] += v; this.clampHpMp(); }
   add_param(i, v) { this.addParam(i, v); }
@@ -529,10 +613,6 @@ export class GameActor extends BattlerBase {
   skillSealed(id) { return this.featuresSet(44).includes(id); }
   // <アイテム封印> (script 186) on a state, equipment...: no items in a fight (하얀 감옥 영역, 간호사 영역)
   itemSealed() { return this.featureObjects().some(o => o && (o._itemSeal ??= /<アイテム封印>/.test(o.note || ''))); }
-  skillMpCost(skill) { return Math.floor(skill.mp_cost * this.mcr); }
-  // (an HP cost cannot be paid with the last of the HP - script 128)
-  skillCostPayable(skill) { if (G.sandbox?.free(this)) return true; const hp = this.skillHpCost(skill); return this.mp >= this.skillMpCost(skill) && this.tp >= skill.tp_cost && (hp <= 0 || this.hp > hp); }
-  paySkillCost(skill) { if (G.sandbox?.free(this)) return; const hp = this.skillHpCost(skill); this.mp -= this.skillMpCost(skill); this.tp -= skill.tp_cost; if (hp > 0) this.hp = Math.max(1, this.hp - hp); }
   forgetSkill(id) { this.skills = this.skills.filter(s => s !== id); }
   weapons() { return actorEquipment(this).filter(e => e.kind === 'weapon' && e.id).map(e => $data.weapons[e.id]); }
   armors() { return actorEquipment(this).filter(e => e.kind === 'armor' && e.id).map(e => $data.armors[e.id]); }
@@ -613,11 +693,17 @@ export class GameActor extends BattlerBase {
     this.hp = this.mhp; this.mp = this.mmp;
   }
   toJSON() {
+    // Keep original-engine pools in hp/mp for export. VR saves keep the exact
+    // opening pools separately so repeated save/load never rounds them away.
+    const opening = this.openingActor;
+    const pools = this.statOffsets ? this.statPools(null) : { hp: this.hp, mp: this.mp };
     return {
       id: this.id, name: this.name, nickname: this.nickname, classId: this.classId, level: this.level,
       exp: this.exp, characterName: this.characterName, characterIndex: this.characterIndex,
       faceName: this.faceName, faceIndex: this.faceIndex, paramPlus: this.paramPlusArr,
-      skills: this.skills, equips: this.equips, hp: this.hp, mp: this.mp, tp: this.tp, states: this.states,
+      skills: this.skills, equips: this.equips, tp: this.tp, states: this.states,
+      ...(opening ? { ...this.statPools(null, this.originalClassView()), openingCurve: pools } : pools),
+      ...(this.statOffsets && { playerStats: { offsets: this.statOffsets.slice(), ...this.statPools(this.statOffsets) } }),
       partners: this.partners, maxSpirits: this.maxSpirits, partnerLocked: this.partnerLocked,
       buffs: this.buffs, buffTime: this.buffTime, stateSteps: this.stateSteps,
       stateTurns: { ...this.stateTurns }, stateTimerRemaining: { ...this.stateTimerRemaining },
@@ -642,6 +728,17 @@ export class GameActor extends BattlerBase {
         a.stateTimerRemaining[id] = Math.min(remaining, Number.MAX_SAFE_INTEGER);
     }
     a.padEquips();
+    if (a.openingActor && hasOpeningPools(o)) {
+      a.hp = o.openingCurve.hp;
+      a.mp = o.openingCurve.mp;
+    }
+    const edit = o.playerStats;
+    if (Array.isArray(edit?.offsets) && edit.offsets.length === 8 &&
+        edit.offsets.every(v => Number.isSafeInteger(v) && Math.abs(v) <= 9999999) &&
+        [edit.hp, edit.mp].every(v => Number.isFinite(v) && v >= 0 && v <= 9999999)) {
+      a.statOffsets = edit.offsets.slice();
+      if (!G.coop?.active) { a.hp = edit.hp; a.mp = edit.mp; }
+    }
     return a;
   }
 }
@@ -852,6 +949,25 @@ export class GameState {
     this.importedFrom = 'new';
   }
 
+  // Old saves store absolute pools and editor offsets from the inflated numbers.
+  // Compare both versions with the loaded party, even before this state is live.
+  restoreOpeningStats() {
+    const actor = this.actorMap.get(1);
+    if (!actor?.openingActor) return;
+    const current = Object.create(actor);
+    current.partnerActors = () => actor.partnerActors(this);
+    const old = current.originalClassView();
+    const offsets = actor.statOffsets?.map((offset, i) => {
+      if (!offset) return 0;
+      return old.adjustedParam(i, old.naturalParam(i), actor.statOffsets) - current.naturalParam(i);
+    });
+    for (const [i, key] of ['hp', 'mp'].entries()) {
+      const max = current.adjustedParam(i, current.naturalParam(i), !G.coop?.active && offsets);
+      actor[key] = resizePool(actor[key], old.param(i), max, PARAM_MIN[i]);
+    }
+    actor.statOffsets = offsets?.some(Boolean) ? offsets : undefined;
+  }
+
   // Import a parsed RPG Maker VX Ace save (contents hash from Save##.rvdata2)
   importRmSave(contents, label) {
     const get = k => hashGet(contents, k);
@@ -924,9 +1040,11 @@ export class GameState {
       if (Array.isArray(ra.partners)) a.partners = ra.partners.filter(x => typeof x === 'number' && x > 0);
       if (typeof ra.max_spirits === 'number') a.maxSpirits = Math.max(1, ra.max_spirits);
       a.partnerLocked = !!ra.partner_locked;
-      a.hp = ra.hp ?? a.mhp; a.mp = ra.mp ?? a.mmp; a.tp = ra.tp || 0;
+      const original = a.openingActor ? a.originalClassView() : a;
+      a.hp = ra.hp ?? original.mhp; a.mp = ra.mp ?? original.mmp; a.tp = ra.tp || 0;
       this.actorMap.set(id, a);
     });
+    this.restoreOpeningStats();
     const leader = this.actorMap.get(this.party.actors[0]);
     for (const sid of leader?.states || []) {
       if ($data.states[sid]?.auto_removal_timing && leader.stateTurns[sid] !== undefined)
@@ -971,6 +1089,7 @@ export class GameState {
     s.switches = o.switches; s.variables = o.variables;
     s.selfSwitches = new Map((o.selfSwitches || []).map(k => [k, true]));
     s.actorMap = new Map(o.actors.map(a => [a.id, GameActor.fromJSON(a)]));
+    if (!hasOpeningPools(o.actors.find(a => a.id === 1))) s.restoreOpeningStats();
     s.party = GameParty.fromJSON(o.party);
     Object.assign(s.system, o.system);
     s.mapId = o.mapId; s.start = o.start; s.importedFrom = o.importedFrom;

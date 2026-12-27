@@ -56,6 +56,17 @@ async function environment(t) {
     hit: attack => unit.takeHit(enemy, attack, { push: 0 }) };
 }
 
+test('companion rechecks seals and equipment after selecting a skill', async t => {
+  const e = await environment(t), intent = { by: e.actor, skill: skill(), enemy: e.enemy };
+  e.actor.skillSealed = () => true;
+  e.unit.perform(intent, { enemies: [e.enemy] });
+  e.actor.skillSealed = () => false;
+  e.actor.skillTypeUsable = () => false;
+  e.unit.perform(intent, { enemies: [e.enemy] });
+  assert.equal(e.actor.payments, undefined);
+  assert.equal(e.enemy.b.hp, 1000);
+});
+
 test('companion MP damage and MP drain affect only MP, cap actual loss, and replenish the original caster', async t => {
   const e = await environment(t); e.actor.mp = 25; e.enemy.b.mp = 0; e.actor.addState(3);
   e.hit(skill(2)); assert.equal(e.actor.hp, 1000); assert.equal(e.actor.mp, 0); assert.equal(e.actor.isState(3), true);

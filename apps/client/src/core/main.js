@@ -1,6 +1,6 @@
 // BLACKSOULS VR - boot, title, map transfers and the frame loop.
 import * as THREE from 'three';
-import { G } from './globals.js';
+import { G, applySettings } from './globals.js';
 import { tr, fmtDate } from '../ui/i18n.js';
 import { createVRButton, prepareXR } from '../vr/vrbutton.js';
 import { renderWithXrStatus } from '../vr/frame-status.js';
@@ -18,6 +18,7 @@ import { showOriginalSaveExport } from '../ui/original-save-menu.js';
 import { GameMap } from '../world/gamemap.js';
 import { Player } from '../entities/player.js';
 import { Swim } from '../world/swim.js';
+import { loadRubbleGPU } from '../world/rubble-gpu.js';
 import { loadPhysics } from '../world/physics.js';
 import { Input } from './input.js';
 import { UI, loadUiAssets, FONT } from '../ui/ui.js';
@@ -115,7 +116,7 @@ G.steamAchievements = new SteamAchievements();
 void G.steamAchievements.begin();
 let localSettings = {};
 try { localSettings = JSON.parse(localStorage.getItem('bsvr.settings') || '{}'); } catch { /* */ }
-Object.assign(G.settings, localSettings);
+applySettings(localSettings);
 let settingsTimer = 0;
 function pushSettings() {
   clearTimeout(settingsTimer);
@@ -136,7 +137,7 @@ async function loadServerSettings() {
     if (!r.ok) return;
     const data = await r.json();
     if (data && data.settings) {
-      Object.assign(G.settings, data.settings);
+      applySettings(data.settings);
       try { localStorage.setItem('bsvr.settings', JSON.stringify(G.settings)); } catch { /* */ }
       if (data.itemAdjust) replaceAdjustStore(data.itemAdjust);
       G.combat && (G.combat.equipKey = null);
@@ -445,6 +446,7 @@ async function performTransfer() {
 // all that is to be seen here made ready behind the black screen. Not for ever: what is late then comes into the picture later
 async function shadersReady(most = 40000) {
   const until = performance.now() + most;
+  void loadRubbleGPU();
   await loadPhysics();
   G.combat.breach?.warmUp(9);
   loadingShaders = true;
@@ -867,7 +869,8 @@ function frameBody(xrFrame) {
     }
     if (m.grid && view.mesh) {
       if (!away && worldMenuPaused()) G.pictures?.advanceViewerCancel?.(dt);
-      if (!away && !worldMenuPaused()) acc += dt;
+      if (!away && !worldMenuPaused() && G.combat.fracture.active) G.screen.advanceFlash(dt * 60);
+      if (!away && !worldMenuPaused() && !G.combat.fracture.active) acc += dt;
       else acc = 0;
       let steps = 0;
       while (acc >= STEP && steps < 4 && !worldMenuPaused()) {
@@ -888,11 +891,13 @@ function frameBody(xrFrame) {
       if (!away && !held) {
         if (!wasMovie && !G.movies.busy()) {
           G.player.update(dt);
-          checkReach();
+          if (!G.combat.fracture.active) checkReach();
           G.combat.update(dt);
-          G.sandbox.update(dt, G.combat.paused());
-          G.arena.update();
-          G.theater.update(dt);
+          if (!G.combat.fracture.active) {
+            G.sandbox.update(dt, G.combat.paused());
+            G.arena.update();
+            G.theater.update(dt);
+          }
         } else G.combat.updateBonusActions(0, true);
       }
       G.hands.update(dt);
@@ -903,7 +908,7 @@ function frameBody(xrFrame) {
       const alpha = acc / STEP;
       layoutTilePictures(view.sprites, view.mapInfo);
       for (const s of view.sprites) s.update(head, alpha);
-      if (!wasMovie && !G.movies.busy()) {
+      if (!G.combat.fracture.active && !wasMovie && !G.movies.busy()) {
         worldPickup.update(view.sprites, head);
         G.poke.update(dt, view.sprites);       // (bare hands pressing / pulling people: after they are placed)
       }
@@ -911,10 +916,11 @@ function frameBody(xrFrame) {
       updatePlayerBalloon(head);
       refreshExitMarkers();
       if (markers.update(held ? 0 : dt, head)) refreshExitMarkers(true);
-      view.mesh.update(G.time);
+      if (!G.combat.fracture.active) view.mesh.update(G.time);
       atmosphere.update(head);
-      G.scenery.update(dt, head, { dim: (G.screen.weatherDimness || 0) / 255, walkers: grassWalkers(), field: G.combat.groundMagic?.field, flow: G.combat.cheat?.flow ?? 1 });
-      G.environment.update(dt, head);
+      const fracture = G.combat.fracture;
+      G.scenery.update(fracture.active ? 0 : dt, head, { time: fracture.active ? fracture.startedAt : G.time, dim: (G.screen.weatherDimness || 0) / 255, walkers: grassWalkers(), field: G.combat.groundMagic?.field, flow: G.combat.cheat?.flow ?? 1 });
+      G.environment.update(G.combat.fracture.active ? 0 : dt, head);
       G.chat.update(head);
       G.coop.update(dt, head);               // (last: a visit that ends here sends the player elsewhere at once)
     } else {

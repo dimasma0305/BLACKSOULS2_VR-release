@@ -67,6 +67,10 @@ export class Input {
     addEventListener('keydown', e => {
       if (e.repeat || e.target instanceof HTMLInputElement) return;     // (typing a name: ui.js keyboard)
       this.keys.add(e.code); this.tapped.add(e.code);
+      // A set loses repeated digits typed between two slow frames.
+      const number = G.ui?.msg?.number;
+      if (number?.allowTyping && !G.vr && !G.chat?.typing && /^(?:(?:Digit|Numpad)\d|Backspace)$/.test(e.code))
+        (number.presses ||= []).push(e.code);
       if (e.code === 'Escape' && !this.pointerBusy() && !this.pointerLocked) this.stopDesktopLook();
       else if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) &&
         this.desktopLookWanted && !this.pointerUiPaused && !this.pointerLocked && !this.pointerBusy()) this.lockPointer();
@@ -582,8 +586,12 @@ export class Input {
     return this.keyPressed('Space');
   }
   // 무장해제 (put the weapon and shield away / take them up): VR = right stick click, PC = H
+  fracturePressed() {
+    if (G.vr) return this.xrHeld('left', 1) && this.xrPressed('right', 3);
+    return this.keyPressed('KeyY') && this.pageFocused !== false && !this.textInputFocused();
+  }
   disarmPressed() {
-    if (G.vr) return this.xrPressed('right', 3);
+    if (G.vr) return !this.xrHeld('left', 1) && this.xrPressed('right', 3);
     return this.keyPressed('KeyH');
   }
   block() {

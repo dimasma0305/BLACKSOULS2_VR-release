@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { BattlerBase } from '../src/game/state.js';
+import { blowOf, cheatOf } from '../src/world/cheat-forms.js';
 
 globalThis.addEventListener ||= () => {};
 const { CombatSystem } = await import('../src/combat/combat.js');
@@ -32,6 +33,35 @@ function environment(t) {
   });
   return { actor, target, skill, enemy, combat, notices, actions };
 }
+
+test('Chaos respects normal hits, scales fixed skills and passes Cleave planes only on confirmed death', t => {
+  const { actor, target, skill, enemy, combat } = environment(t);
+  t.mock.method(Math, 'random', () => 0.5);
+  combat.breach = { chaos: { on: true } };
+  skill.__class = 'RPG::Skill';
+  actor.level = 1;
+  const first = combat.computeDamage(actor, target, skill);
+  actor.level = 50;
+  assert.ok(combat.computeDamage(actor, target, skill) > first);
+  skill.damage.formula = 'a.atk';
+  assert.equal(combat.applyUsableToEnemy(enemy, skill, null), actor.atk);
+  assert.equal(target.hp, 900);
+  delete combat.checkEnemyDeath;
+  target.solo = () => target;
+  const seen = [], cuts = [{ n: [0, 1, 0] }], c = cheatOf('cleave');
+  combat.breakables = { shatterEnemy(e, planes) { seen.push([e, planes]); return true; } };
+  const cut = () => combat.applyUsableToEnemy(enemy, blowOf(c, c.share), null, { canCounter: false, cuts });
+  assert.ok(cut() > 0 && target.hp > 0);
+  target.hp = 1;
+  combat.autoReviveEnemy = () => { target.hp = 1; return true; };
+  cut();
+  assert.equal(seen.length, 0);
+  combat.autoReviveEnemy = () => false;
+  cut();
+  assert.deepEqual(seen, [[enemy, cuts]]);
+  assert.equal(enemy.state, 'dying');
+  assert.ok(enemy.shattered);
+});
 
 test('weapon HIT penalties change real damage and prevent attached effects when a physical contact misses', t => {
   const { actor, target, skill, enemy, combat, notices, actions } = environment(t);

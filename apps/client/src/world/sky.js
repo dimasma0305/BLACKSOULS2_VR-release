@@ -132,6 +132,8 @@ export class Sky {
     if (token !== this.token || !img) return;
     this.build(name, img, { fallback: isFallback });
   }
+  // the clouds driven apart along a way on the ground (k: 0-1)
+  split(x, z, k) { this.living?.uniforms.lsSplit.value.set(x, 0, z, k); }
   refresh() { const m = G.map?.map, fallback = this.fallback; this.clear(); if (m) return this.setMap(m, fallback); }
   buildLiving(look, fallback) {
     const name = `living:${look.name}:${look.night ? 'night' : 'day'}`;

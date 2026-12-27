@@ -4,6 +4,7 @@
 import { $data } from '../data/data.js';
 import { G } from '../core/globals.js';
 import { tr } from './i18n.js';
+import { skillCostText } from './skill-cost.js';
 import { MAX_MACROS, MAX_STEPS, deleteMacro, macroIcon, macroName, macroOf, macroSummary, macros, newMacro, stepData, stepKindName,
   stepName } from '../game/macros.js';
 import { quickSlotOf } from './quickslots.js';
@@ -82,8 +83,8 @@ export class MacroMenuPart {
       if (d?.name && this.quickable(d)) items.push({ text: d.name, icon: d.icon_index, kind: 'item', id: iid, right: `${n}`, desc: stripEscapes(d.description || '') });
     }
     const skills = a.allSkills().filter(s => s.occasion !== 3).map(s => {
-      const cost = a.skillMpCost(s), hp = a.skillHpCost(s);
-      return { text: s.name, icon: s.icon_index, kind: 'skill', id: s.id, right: cost ? `MP${cost}` : hp ? `HP${hp}` : '', desc: stripEscapes(s.description || '') };
+      const right = skillCostText(a, s, G.combat?.skillUseStatus?.(s), true);
+      return { text: s.name, icon: s.icon_index, kind: 'skill', id: s.id, right, desc: stripEscapes(s.description || '') };
     });
     this.list.close();
     this.grid.open(tr('{name} 단계 추가  ({n}/{max})', { name: macroName(m), n: m.steps.length, max: MAX_STEPS }),

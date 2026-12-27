@@ -415,3 +415,9 @@ test('the real Player retains locomotion and manual look during Rampage while do
   assert.equal(player.dodge.t, 0); assert.equal(player.dodge.cooldown, 0); assert.notEqual(player.yaw, 0);
   e.actor.removeState(38); player.update(0.01); assert.ok(player.dodge.t > 0, 'the same actual dodge input works once confusion ends');
 });
+
+test('a power that slips or stops blows is asked once the blow would land, and only what it lets by hurts', t => {
+  const e = environment(t), asked = []; let stops = true; e.combat.cheat = { meets: (who, how) => { asked.push([who, how.certain]); return stops; } };
+  e.combat.enemyStrikePlayer(e.enemy, action()); assert.equal(e.actor.hp, 10000); assert.deepEqual(asked, [[e.enemy, false]]);
+  stops = false; e.combat.enemyStrikePlayer(e.enemy, action()); assert.equal(e.actor.hp, 9900); assert.equal(asked.length, 2);
+});

@@ -510,11 +510,17 @@ export class Water {
     for (const c of this.strikes) if (Math.abs(x - c.x) < c.reach && Math.abs(z - c.z) < c.reach) { y = 1; break; }
     return y && (y = sunken(this.strikes, x, z)) ? y * this.off(x, z) : 0;
   }
-  // 0 at the edge of the water, 1 a little way out
+  // Keep the banks pinned. Walkable shallows take a smaller cut so a crossing stays usable.
   off(x, z) {
-    const cx = Math.floor(x / T), cy = Math.floor(z / T); let d = 9;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const c = this.cellAt(cx + i, cy + j); if (c && !c.wade) continue; d = Math.min(d, Math.hypot(Math.max((cx + i) * T - x, 0, x - (cx + i + 1) * T), Math.max((cy + j) * T - z, 0, z - (cy + j + 1) * T))); }
-    return smooth(0, 1.3, d);
+    const cx = Math.floor(x / T), cy = Math.floor(z / T); let d = 9, shallow = 9;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const c = this.cellAt(cx + i, cy + j);
+      if (c && !c.wade) continue;
+      const dist = Math.hypot(Math.max((cx + i) * T - x, 0, x - (cx + i + 1) * T), Math.max((cy + j) * T - z, 0, z - (cy + j + 1) * T));
+      if (c && this.shallows) shallow = Math.min(shallow, dist);
+      else d = Math.min(d, dist);
+    }
+    return smooth(0, 1.3, d) * (0.1 + 0.9 * smooth(0, 1.3, shallow));
   }
   // what is there for the reckoning
   probe() {
@@ -559,10 +565,11 @@ export class Water {
     this.liveMesh.geometry.setDrawRange(0, w.on ? Infinity : 3);
   }
   // a blow into it: pressed away r m round, its bed dug `depth` m deep. kind: what magic it was; soft: only dug
-  strike(x, z, r, { depth = 0, kind = null, born = 0, soft = false, way, half = 0, force = 1 } = {}) {
+  strike(x, z, r, { depth = 0, kind = null, born = 0, soft = false, way, half = 0, force = 1, shallows = false } = {}) {
     if (!this.group) return false;
     if (depth > 0.05) {
-      const c = { x, z, r, depth, born, way, half, reach: r * 1.3 + half };
+      const c = { x, z, r, depth, born, way, half, shallows, reach: r * 1.3 + half };
+      if (shallows) this.shallows = true;
       // (so many that the first are long forgotten under the rest)
       if (this.strikes.length > 159) this.strikes.shift();
       this.strikes.push(c); this.sink(c); this.grew({ x, z, r: c.reach });
@@ -590,7 +597,7 @@ export class Water {
   // the bed drawn as it is dug now, about a hole
   sink(c = null) {
     const N = this.parts, cells = new Set();
-    for (const o of c ? [c] : [...this.strikes, ...(this.was || [])]) for (let y = Math.floor((o.z - o.reach) / T); y <= Math.floor((o.z + o.reach) / T); y++) for (let x = Math.floor((o.x - o.reach) / T); x <= Math.floor((o.x + o.reach) / T); x++) { const w = x >= 0 && y >= 0 && x < this.w && y < this.h && this.byCell.get(x + y * this.w); if (w && !w.wade) cells.add(w); }
+    for (const o of c ? [c] : [...this.strikes, ...(this.was || [])]) for (let y = Math.floor((o.z - o.reach) / T); y <= Math.floor((o.z + o.reach) / T); y++) for (let x = Math.floor((o.x - o.reach) / T); x <= Math.floor((o.x + o.reach) / T); x++) { const w = x >= 0 && y >= 0 && x < this.w && y < this.h && this.byCell.get(x + y * this.w); if (w && (!w.wade || this.shallows || this.sunk.has(x + y * this.w))) cells.add(w); }
     const memo = new Map(), low = (gx, gz) => { const k = `${gx},${gz}`; if (!memo.has(k)) memo.set(k, this.deeper(gx * T / N, gz * T / N)); return memo.get(k); };
     for (const w of cells) {
       const id = w.x + w.y * this.w; let any = false;
@@ -617,7 +624,7 @@ export class Water {
     const e = 1e-4, own = (gx, gz) => {
       for (const [a, c] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
         const w = this.byCell.get(Math.floor((gx + a) / N) + Math.floor((gz + c) / N) * this.w), x = gx * T / N, z = gz * T / N;
-        if (w && !w.wade && gx + a >= 0 && gx + a < this.w * N) { const o = this.lying(clip(x, w.x * T + e, (w.x + 1) * T - e), clip(z, w.y * T + e, (w.y + 1) * T - e)); return o ? o.y : w.level + WATER.sunk - DEEP; }
+        if (w && (!w.wade || this.shallows) && gx + a >= 0 && gx + a < this.w * N) { const o = this.lying(clip(x, w.x * T + e, (w.x + 1) * T - e), clip(z, w.y * T + e, (w.y + 1) * T - e)); return o ? o.y : w.level + WATER.sunk - DEEP; }
       }
       return null;
     };
@@ -643,7 +650,7 @@ export class Water {
   mend(since, at = null, r = 0) {
     if (!this.group || !this.strikes.length && !this.waves.on) return;
     const left = this.strikes.filter(c => (at ? Math.hypot(c.x - at.x, c.z - at.z) > r : c.born < since));
-    if (left.length < this.strikes.length) { this.was = this.strikes; this.strikes = left; this.sink(); this.was = null; this.scoop(); this.grew(); }
+    if (left.length < this.strikes.length) { this.was = this.strikes; this.strikes = left; this.shallows = left.some(s => s.shallows); this.sink(); this.was = null; this.scoop(); this.grew(); }
     if (!at && since === -Infinity) { this.waves.stop(); this.cold = []; } else if (this.waves.on) this.reread(this.probe());
     this.shown();
   }

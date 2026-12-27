@@ -11,6 +11,7 @@ import { areaProfile } from './area-profiles.js';
 // what the map hints tell buildMapMesh for a map
 export function meshHintOptions(mapId) {
   return {
+    openingGarden: mapId === 7 && H.builtinRules(),
     floorHints: H.floorHints(mapId), fallStairs: H.fallStairHints(mapId), lips: H.lipHints(mapId), abyss: H.abyssHints(mapId), sideView: H.isSideView(mapId),
     flatPictures: H.flatPictures(mapId), terraces: H.terraceHints(mapId), props: H.propHints(mapId), whole: H.wholeHints(mapId),
     cabinets: H.cabinetHints(mapId), parallaxWalls: H.parallaxWalls(mapId), caps: H.capHints(mapId), tops: H.topHints(mapId),

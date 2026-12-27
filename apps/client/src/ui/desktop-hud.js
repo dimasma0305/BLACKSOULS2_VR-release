@@ -7,7 +7,7 @@ export function bonusHudStatus(value, fallbackIcon = 0) {
   return { count: value.count, icon, key: `${value.count}/${icon}` };
 }
 
-export function paintDesktopHud({ hud, status, leader, stamina, sen, menuVar, currency, effects = [], faceCanvas, bonus: rawBonus, helpers }) {
+export function paintDesktopHud({ hud, status, leader, stamina, sen, menuVar, currency, effects = [], faceCanvas, fractureKey = false, bonus: rawBonus, helpers }) {
   const { windowBg, drawIcon, textColor, fitLabel, stripEscapes, tr, FONT } = helpers;
   const bonus = bonusHudStatus(rawBonus);
   const W = hud.canvas.width, height = 256 + (bonus ? 44 : 0);
@@ -84,7 +84,7 @@ export function paintDesktopHud({ hud, status, leader, stamina, sen, menuVar, cu
     ctx.globalAlpha = 0.22; ctx.fillStyle = textColor(21); ctx.fillRect(24, 252, W - 48, 1); ctx.globalAlpha = 1;
     if (bonus.icon) drawIcon(ctx, bonus.icon, 24, 260, 28);
     const x = bonus.icon ? 60 : 24;
-    write(ctx, tr('보너스 행동 ×{n}', { n: bonus.count }), x, 273, W - x - 24, 24, { color: textColor(16), fit: true });
+    write(ctx, (fractureKey ? '[Y] ' : '') + tr('보너스 행동 ×{n}', { n: bonus.count }), x, 273, W - x - 24, 24, { color: textColor(16), fit: true });
   }
   hud.commit();
 

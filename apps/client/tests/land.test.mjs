@@ -14,6 +14,12 @@ import { PLAIN, lying, paint } from '../src/world/spell-paint.js';
 const T = 1.5, env = { floor: () => 0 }, picture = { u: x => x, v: z => z, blank: [0, 0] }, grassy = () => [80, 150, 50];
 const wet = (list, p) => dig(list, p);
 
+test('a crater in the opening garden does not repeat beyond the playable map', t => {
+  t.after(() => showLand(FLAT));
+  showLand(landOf([planCrater(15.75, 14.25, 2, env)]), { w: 20, h: 20, x: 15.75, z: 14.25 });
+  assert.deepEqual(DUG.dugView.value.toArray(), [15, 15, 15, 15]);
+});
+
 test('however much is dug, one more blow still tells, and what was dug first is still there', () => {
   let list = []; let n = 7; const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647;
   list = wet(list, planCrater(80, 80, 1.2, env));

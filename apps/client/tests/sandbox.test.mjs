@@ -15,6 +15,8 @@ const { StoneWorks } = await import('../src/combat/stoneworks.js');
 const { Breach } = await import('../src/combat/breach.js');
 const { Sandbox, everyMonster, everySkill, everySpell, firstSpells, sandboxState } = await import('../src/game/sandbox.js');
 const { GameState } = await import('../src/game/state.js');
+const { PlayerStatsMenuPart } = await import('../src/ui/player-stats-menu.js');
+const { SandboxMenuPart } = await import('../src/ui/sandbox-menu.js');
 const { GameMap } = await import('../src/world/gamemap.js');
 const { MapGrid, T } = await import('../src/world/mapmesh.js');
 const { clearEdgeCache, lineOfSight } = await import('../src/world/collision.js');
@@ -90,6 +92,24 @@ test('a blast opens a wall, what hangs too far comes down, and a tower undermine
   assert.deepEqual(t.blast({ x: 40, y: 1, z: 40 }, 3), { out: [], fell: [] });
 });
 
+test('a massive shock pulverizes the spire core with limited debris and rewinds every stone', t => {
+  const { box, arrive } = world(t);
+  box.enter(); arrive();
+  const works = box.works, before = works.field.standing(), spire = box.field.works.find(b => b.kind === 'spire');
+  const at = { x: (spire.x + 3) * T, y: 0, z: (spire.y + 3) * T };
+  let pieces;
+  works.scatter = res => { pieces = res; };
+  const removed = works.sink(at, 25, true);
+  assert.ok(removed > 1000);
+  assert.ok(pieces.out.length > 0 && pieces.out.length <= 240);
+  assert.ok(pieces.fell.length + pieces.out.length < removed);
+  assert.equal(works.field.standing(), before - removed);
+  works.restore(0);
+  assert.equal(works.field.standing(), before);
+  assert.equal(works.sink(at, 25), removed);
+  assert.equal(pieces.fell.length + pieces.out.length, removed, 'ordinary collapses retain all fragments');
+});
+
 test('time turned back stands the stones up again, only those gone since', () => {
   const f = new Stones(); f.build('wall', 0, 0);
   const n = f.standing(); f.time = 1; f.blast({ x: 1, y: 1, z: 0.7 }, 1); const m = f.standing();
@@ -115,6 +135,61 @@ test('going in leaves the story untouched and coming out returns to its very spo
   assert.equal(G.state, w.story); assert.equal(JSON.stringify(w.story.toJSON()), before);
   assert.deepEqual(w.entered.at(-1), { mapId: 12, x: 4, y: 5, dir: 6, moveSpeed: 5 });
   assert.equal(w.box.active, false); assert.equal(w.box.works, null); assert.equal(w.view.gone, true);
+});
+
+test('sandbox stats preview a level and overrides together, keep resource shares and leave the story intact', async t => {
+  const { box, story, arrive } = world(t), original = story.party.leader();
+  const before = JSON.stringify(story.toJSON());
+  const blank = Array(8).fill(null);
+  assert.equal(original.applyStats(blank, false, 30), false);
+  const ui = Object.assign(new PlayerStatsMenuPart(), {
+    menuOpen: true, grid: { close() {} }, list: { open(title, items, opts) { Object.assign(this, { title, items }, opts); } },
+    showSandbox: SandboxMenuPart.prototype.showSandbox, onSandbox: SandboxMenuPart.prototype.onSandbox,
+  });
+  const list = ui.list;
+  const select = id => {
+    const i = list.items.findIndex(row => row.id === id);
+    assert.ok(i >= 0 && list.items[i].enabled !== false);
+    return list.onSelect(i, list.items[i]);
+  };
+  ui.showSandbox();
+  assert.ok(!list.items.some(row => row.id === 'playerStats'));
+  box.enter(); arrive();
+  const a = G.state.party.leader();
+  assert.equal(original.applyStats(blank, false, 30), false);
+  a.hp = 54; a.mp = 0;
+  ui.showSandbox();
+  await select('playerStats');
+  assert.equal(list.items[0].id, 'level');
+  list.onAdjust(1);
+  assert.equal(list.items[0].value, 2);
+  assert.equal(list.items[3].value, 118);
+  list.onCancel();
+  assert.equal(a.level, 1);
+  assert.equal(list.items[list.index].id, 'playerStats');
+  await select('playerStats');
+  ui.askNumber = async () => 30;
+  await select('level');
+  assert.equal(list.items[3].value, 342);
+  list.index = 5; list.onAdjust(1);
+  assert.equal(a.mat, 112);
+  await select('apply');
+  assert.equal(list.items[list.index].id, 'playerStats');
+  assert.deepEqual([a.level, a.currentExp, a.atk, a.mat, a.hp, a.mp], [30, a.expForLevel(30), 342, 345, 170, 0]);
+  assert.equal(ui.hudDirty, true);
+  assert.equal(a.applyStats(blank.with(2, -1), false, 99), false);
+  assert.equal(a.applyStats(blank, false, 100), false);
+  assert.equal(a.level, 30);
+  await select('playerStats');
+  ui.askNumber = async () => 99;
+  await select('level'); await select('reset'); await select('apply');
+  assert.deepEqual([a.level, a.mat, a.hp, a.mp], [99, 896, 446, 0]);
+  assert.equal(a.statOffsets, undefined);
+  assert.ok(a.applyStats(blank, false, 1));
+  assert.deepEqual([a.level, a.hp, a.mp], [1, 54, 0]);
+  assert.deepEqual(a.skills, [1, 2, 3, 4]);
+  assert.ok(box.leave());
+  assert.equal(JSON.stringify(G.state.toJSON()), before);
 });
 
 test('it opens only while nothing is going on', t => {

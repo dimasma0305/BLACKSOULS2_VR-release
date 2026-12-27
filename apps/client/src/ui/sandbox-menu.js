@@ -14,7 +14,9 @@ export class SandboxMenuPart {
   showSandbox(selected = 'monsters') {
     const box = G.sandbox;
     if (!box) return;
+    this.menuSection = 'sandbox';
     this.grid.close();
+    const leader = box.active && G.state?.party?.leader?.();
     const on = v => tr(v ? '켬' : '끔');
     const items = !box.active ? [
       { text: tr('샌드박스로 가기'), id: 'enter', enabled: !box.reason(), desc: box.reason() || tr('모든 마법을 쓸 수 있는 별도의 장소입니다 · 이야기와 세이브는 그대로이고, 나오면 지금 이 자리로 돌아옵니다') },
@@ -24,6 +26,8 @@ export class SandboxMenuPart {
       { text: tr('몬스터 모두 보내기'), id: 'dismiss', enabled: box.monsters() > 0 },
       { text: box.wave ? tr('몬스터 물결 멈추기') : tr('몬스터 물결'), id: 'waves', right: G.settings.sandboxBest ? tr('최고 {n}', { n: G.settings.sandboxBest }) : '', desc: tr('물리칠 때마다 더 많고 강한 몬스터가 옵니다 · 쓰러지면 끝납니다') },
       { text: tr('자유 마법'), id: 'free', right: on(box.freeMagic), desc: tr('MP와 TP가 줄지 않고, 재사용 대기와 무기 조건이 없습니다') },
+      { text: tr('플레이어 능력치'), id: 'playerStats', enabled: !!leader && !G.coop?.active,
+        right: leader ? 'Lv ' + leader.level : '', desc: this.statSaveHint() },
       { text: tr('건물 세우기'), id: 'build', desc: tr('바라보는 쪽 몇 걸음 앞에 세웁니다') },
       { text: tr('꿈속의 무게'), id: 'dream', right: on(box.dream), desc: tr('플레이어와 부서진 조각이 천천히 떨어집니다') },
       { text: tr('시간'), id: 'time', right: tr(NAMES[box.sky.time]) },
@@ -46,6 +50,7 @@ export class SandboxMenuPart {
       case 'still': box.still = !box.still; this.showSandbox(id); break;
       case 'dismiss': box.dismiss(); this.closeMenu(); break;
       case 'free': box.freeMagic = !box.freeMagic; this.showSandbox(id); break;
+      case 'playerStats': if (box.active) this.showPlayerStats(() => this.showSandbox(id)); break;
       case 'waves': if (box.wave) box.endWaves(); else if (!box.startWaves()) { this.showSandbox(id); break; } this.closeMenu(); break;
       case 'dream': box.setDream(!box.dream); this.showSandbox(id); break;
       case 'whole': this.closeMenu(); box.whole(); break;

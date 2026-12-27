@@ -250,6 +250,42 @@ test('navigation reuses the actual game tile drawer and bounds its cached artwor
   ui.update(0.1); assert.equal(ui.navigation.art, null, 'missing images retain the readable grid fallback');
 });
 
+test('Player stats previews typed numbers, supports cancel and stick adjustments, and requires Apply', async t => {
+  const ui = environment(t);
+  const { GameActor } = await import('../src/game/state.js');
+  const data = $data.actors;
+  t.after(() => { $data.actors = data; });
+  $data.actors = [null, { name: 'Grimm', equips: [], features: [] }];
+  const a = new GameActor(1);
+  G.state.party.leader = () => a;
+  G.coop = null;
+  ui.openMenu(); ui.showToolsMenu(); ui.onMenu('settings');
+  const select = i => ui.list.onSelect(i, ui.list.items[i]);
+  const open = () => select(ui.list.items.findIndex(row => row.id === 'playerStats'));
+  await open();
+  const editing = select(2);
+  ui.updateMessage(); ui.updateMessage();
+  for (const key of ['Digit4', 'Digit3', 'Backspace', 'Numpad2', 'Enter']) {
+    G.input.keys.add(key); ui.updateNumber(); G.input.keys.clear();
+  }
+  await editing;
+  assert.equal(ui.list.items[2].right, '1 → 42');
+  assert.equal(a.atk, 1);
+  ui.list.onCancel();
+  assert.equal(ui.list.items[ui.list.index].id, 'playerStats');
+  await open();
+  assert.equal(ui.list.items[2].right, '1');
+  ui.list.index = 2; ui.list.onAdjust(1);
+  await select(8);
+  assert.equal(a.atk, 2);
+  await open(); await select(9);
+  assert.equal(a.atk, 2);
+  await select(8);
+  assert.equal(a.atk, 1);
+  G.coop = { active: true }; ui.showSettingsMenu('playerStats');
+  assert.equal(ui.list.items[ui.list.index].enabled, false);
+});
+
 test('classic menu keeps its seven direct commands, disabled actions and separate Mod tools parent paths', t => {
   const ui = environment(t); ui.openMenu();
   const core = ['items', 'skills', 'equip', 'status', 'oath', 'save', 'title'];

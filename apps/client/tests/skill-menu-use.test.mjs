@@ -12,6 +12,7 @@ const { GameState, BattlerBase } = await import('../src/game/state.js');
 const { GameMap } = await import('../src/world/gamemap.js');
 const { CombatSystem } = await import('../src/combat/combat.js');
 const { UI } = await import('../src/ui/ui.js');
+const { entryStatus } = await import('../src/ui/quickslots.js');
 const { T } = await import('../src/world/mapmesh.js');
 const { clearEdgeCache } = await import('../src/world/collision.js');
 const feature = (code, data_id, value = 0) => ({ code, data_id, value });
@@ -238,6 +239,62 @@ for (const vr of [false, true]) test(`${vr ? 'VR' : 'desktop'} quick slots still
   assert.equal(e.combat.takeArmedSkill(e.actor), art); assert.deepEqual([e.actor.mp, e.actor.tp], [80, 43]);
 });
 
+for (const hit_type of [1, 2]) for (const change of ['seal source', 'change stage', 'forget']) {
+  test(`prepared ${hit_type === 1 ? 'art' : 'spell'} cancels without payment on ${change}`, t => {
+    const e = environment(t, skill(101, { note: '<ステート変化:102,9>' }));
+    const stage = $data.skills[102] = skill(102, { scope: 1, hit_type, damage: { type: 1, formula: '100' } });
+    e.actor.addState(9);
+    e.ui.closeMenu();
+    assert.equal(e.combat.useQuickEntry({ kind: 'skill', id: 101 }), true);
+    assert.equal(e.combat.ready?.obj ?? e.combat.skillArm?.skill, stage);
+    if (change === 'seal source') $data.actors[1].features.push(feature(44, 101));
+    if (change === 'change stage') e.actor.removeState(9);
+    if (change === 'forget') e.actor.forgetSkill(101);
+    if (hit_type === 1) assert.equal(e.combat.takeArmedSkill(e.actor), null);
+    else assert.equal(e.combat.fireReady(), false);
+    assert.deepEqual([e.actor.mp, e.actor.tp, e.combat.projectiles.length, e.combat.skillCooling(stage)], [100, 50, 0, 0]);
+  });
+}
+
+test('a paid Break checks MP at contact, charges one time for a shared arm and respects recovery', t => {
+  const e = environment(t, skill(105, { scope: 1, hit_type: 1, note: '<クールタイム:3>', effects: [{ code: 21, data_id: 8 }] }));
+  const entry = { kind: 'skill', id: 105 }, target = e.addTarget(), src = new THREE.Vector3();
+  e.ui.closeMenu();
+  let hits = 0;
+  e.combat.resolveBreak = () => hits++;
+  assert.ok(e.combat.useQuickEntry(entry));
+  assert.equal(e.actor.mp, 100);
+  e.actor.mp = 1;
+  e.combat.breakOnHit(target, e.obj, src);
+  assert.deepEqual([hits, e.actor.mp, e.actor.tp], [0, 1, 50]);
+  e.actor.mp = 100;
+  assert.ok(e.combat.useQuickEntry(entry));
+  const arm = e.combat.breakArm;
+  e.combat.breakOnHit(target, e.obj, src, arm);
+  assert.equal(entryStatus(entry).ok, false);
+  G.time += 6;
+  e.combat.breakOnHit(target, e.obj, src, arm);
+  assert.deepEqual([hits, e.actor.mp, e.actor.tp], [1, 80, 43]);
+});
+
+test('a delayed counter checks cost again and starts cooldown only after committing', t => {
+  const e = environment(t, skill(101, { note: '<クールタイム:3>' })), target = e.addTarget();
+  e.ui.closeMenu();
+  let callback, hits = 0;
+  e.combat.later = (_, fn) => { callback = fn; };
+  e.combat.applyUsableToActor = () => hits++;
+  const counter = () => e.combat.playerSlips(target, [{ id: 101, p: 100 }], e.obj);
+  counter();
+  e.actor.tp = 0;
+  callback();
+  assert.deepEqual([hits, e.actor.mp, e.combat.skillCooling(e.obj)], [0, 100, 0]);
+  e.actor.tp = 50;
+  G.time++;
+  counter(); callback();
+  assert.deepEqual([hits, e.actor.mp, e.actor.tp], [1, 80, 43]);
+  assert.ok(e.combat.skillCooling(e.obj) > 0);
+});
+
 test('an accepted immediate cast cancels older prepared visuals without charging them or changing registered slots', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const e = environment(t, skill(101, { scope: 1, hit_type: 2,
@@ -320,6 +377,7 @@ for (const [label, change] of transformedBlocks) test(`state-transformed menu sk
   const e = environment(t, skill(101, { note: '<ステート変化:102,9>' }));
   const transformed = $data.skills[102] = skill(102); e.actor.addState(9); e.combat.battles = [{ done: false }];
   change(transformed, e);
+  assert.equal(entryStatus({ kind: 'skill', id: 101 }).ok, false);
   assert.equal(e.combat.skillUseStatus(e.obj).ok, false);
   assert.equal(e.combat.useSkillFromMenu(e.obj), false); assert.equal(e.ui.menuOpen, true);
   assert.deepEqual([e.actor.hp, e.actor.mp, e.actor.tp], [400, 100, 50]); assert.deepEqual(e.map.reservedCommon, []);
@@ -331,6 +389,7 @@ test('equipment-granted and state-transformed known skills use the effective ski
   const transformed = $data.skills[102] = skill(102, { mp_cost: 9, tp_cost: 2, damage: { type: 3, formula: '70', variance: 0, element_id: 0 } });
   e.actor.addState(9);
   assert.equal(e.actor.skills.includes(102), false); assert.equal(e.combat.skillUseStatus(e.obj).skill, transformed);
+  assert.equal(entryStatus({ kind: 'skill', id: 101 }).sub, 'MP 9');
   assert.equal(e.combat.useSkillFromMenu(e.obj), true);
   assert.deepEqual([e.actor.hp, e.actor.mp, e.actor.tp], [470, 91, 48]); assert.equal(e.ui.menuOpen, false);
 });

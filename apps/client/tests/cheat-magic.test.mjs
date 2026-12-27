@@ -10,6 +10,8 @@ import { BOSS, CHEATS, blowOf, cheatOf, cheatSkill, doomAt, furrow, sheetOf, sla
 import { FORMS, inPlane } from '../src/world/great-forms.js';
 
 const { CheatMagic, DEEDS } = await import('../src/combat/cheat-magic.js');
+const { CheatMenuPart } = await import('../src/ui/cheat-menu.js');
+const { entryStatus } = await import('../src/ui/quickslots.js');
 const { CHEAT_LOOKS } = await import('../src/world/cheat-view.js');
 const { LOOKS } = await import('../src/world/great-view.js');
 const { T } = await import('../src/world/mapmesh.js');
@@ -38,7 +40,7 @@ function world(t, rows = HALL) {
 }
 
 test('every cheat spell has its look and its deed, and is none of the game\'s forms', () => {
-  assert.equal(new Set(CHEATS.map(c => c.id)).size, CHEATS.length); assert.equal(CHEATS.length, 21);
+  assert.equal(new Set(CHEATS.map(c => c.id)).size, CHEATS.length); assert.equal(CHEATS.length, 49);
   for (const c of CHEATS) {
     const D = DEEDS[c.id];
     assert.ok(D && (CHEAT_LOOKS[D.form] || LOOKS[D.form]), c.id);
@@ -47,14 +49,184 @@ test('every cheat spell has its look and its deed, and is none of the game\'s fo
   for (const k of ['ember', 'sigils', 'maw', 'doom', 'shrine']) assert.ok(!FORMS[k], `${k} stays out of the game's forms`);
 });
 
-test('a cheat blow is in no list of the game\'s, always lands and has no price', () => {
+test('each spell has a positive MP price and stays outside the skill database', () => {
   for (const c of CHEATS) {
     const s = cheatSkill(c.id);
     assert.ok(s.id < 0 && !$data.skills?.[s.id] && s.__class === undefined);
-    assert.equal(s.mp_cost + s.tp_cost + s.damage.critical, 0);
+    assert.ok(Number.isInteger(c.mp) && c.mp > 0);
+    assert.equal(s.mp_cost, c.mp);
+    assert.equal(s.tp_cost + s.damage.critical, 0);
     assert.equal(blowOf(c, 0.1), blowOf(c, 0.1), 'one for each share');
   }
   assert.ok(!cheatSkill('nothing'));
+  assert.ok(cheatOf('vermilion').mp < cheatOf('fire').mp && cheatOf('fire').mp < cheatOf('cleave').mp);
+  assert.ok(cheatOf('cleave').mp < cheatOf('explosion').mp && cheatOf('explosion').mp < cheatOf('doom').mp);
+});
+
+test('all 49 spells check MP before any effect, and equipping never spends it', t => {
+  for (const c of CHEATS) {
+    const { cheat, run, player, said } = world(t);
+    player.mp = c.mp - 1;
+    assert.ok(cheat.take(c.id));
+    run(0.2);
+    assert.equal(player.mp, c.mp - 1, c.id);
+    run(0.3, true);
+    assert.equal(player.mp, c.mp - 1, c.id);
+    assert.equal(cheat.live.length + cheat.soon.length, 0, c.id);
+    assert.equal(cheat.act || cheat.still || cheat.brush, null, c.id);
+    assert.equal(said.length, 1, c.id);
+    run(0.3);
+    G.three = { camera: new THREE.PerspectiveCamera() };
+    player.mp = c.mp;
+    run(c.id === 'explosion' ? 3 : 0.05, true);
+    assert.equal(player.mp, 0, c.id);
+    assert.ok(cheat.live.length, c.id);
+  }
+});
+
+test('automatic fire pays per shot and stops on an empty bar without repeating the warning', t => {
+  const { cheat, run, player, said } = world(t);
+  const c = cheatOf('vermilion');
+  player.mp = c.mp * 3 + 1;
+  cheat.take(c.id); run(0.2); run(2, true);
+  assert.equal(player.mp, 1);
+  assert.equal(cheat.shots, 3);
+  assert.equal(said.length, 1);
+});
+
+test('upkeep runs only during play and releases sustained powers when MP runs out', t => {
+  for (const c of CHEATS.filter(c => c.upkeep && c.id !== 'time' && c.id !== 'trance')) {
+    const { cheat, run, player } = world(t);
+    player.mp = c.mp + c.upkeep;
+    cheat.take(c.id); run(0.2); run(1, true);
+    assert.equal(player.mp, c.upkeep, c.id);
+    cheat.update(7, true);
+    assert.equal(player.mp, c.upkeep, c.id);
+    run(0.1, true);
+    assert.equal(player.mp, 0, c.id);
+    assert.ok(cheat.act, c.id);
+    run(1.1, true);
+    assert.equal(cheat.act, null, c.id);
+    assert.equal(player.mp, 0, c.id);
+    run(10); // Gather releases its meteor and the smoke lingers after impact.
+    assert.equal(cheat.live.length, 0, c.id);
+  }
+});
+
+test('stopped time keeps paying while put away, and can always be resumed at zero MP', t => {
+  const { cheat, combat, player, run } = world(t), c = cheatOf('time');
+  player.mp = c.mp;
+  cheat.take(c.id); run(0.2); run(0.1, true); run(0.3);
+  assert.ok(cheat.still);
+  assert.equal(player.mp, 0);
+  run(0.1, true); run(0.1);
+  assert.equal(cheat.still, null);
+  player.mp = c.mp + c.upkeep;
+  run(0.4); run(0.1, true); run(0.4);
+  combat.ready = null;
+  run(0.7);
+  assert.equal(player.mp, 0);
+  assert.ok(cheat.still);
+  run(1.5);
+  assert.equal(cheat.still, null);
+  assert.equal(cheat.flow, 1);
+});
+
+test('the book opens directly on spells and remembers the selected spell', t => {
+  world(t);
+  const book = new CheatMenuPart();
+  let items, options;
+  book.grid = { close() {} };
+  book.list = { open: (_title, rows, opts) => { items = rows; options = opts; } };
+  book.showCheats();
+  assert.deepEqual(items.map(i => i.id), [...CHEATS.map(c => c.id), 'back']);
+  assert.equal(options.index, 0);
+  options.onSelect(0, items[0]);
+  assert.equal(items[0].id, 'take');
+  options.onCancel();
+  assert.equal(options.index, 0);
+  book.showCheats(CHEATS.at(-1).id);
+  assert.equal(options.index, CHEATS.length - 1);
+});
+
+test('book, quick slot, held hint and payment agree on equipment discounts and sandbox Free Magic', t => {
+  const { cheat, player, run } = world(t), c = cheatOf('frost'), slot = { kind: 'cheat', id: c.id };
+  player.skillMpCost = s => Math.floor(s.mp_cost / 2);
+  player.mp = 1;
+  const book = new CheatMenuPart();
+  let items;
+  book.grid = { close() {} };
+  book.list = { open: (_title, rows) => { items = rows; } };
+  book.showCheats();
+  const price = items.find(i => i.id === c.id).right;
+  assert.equal(price, 'MP 2 + 2/s');
+  assert.equal(entryStatus(slot).ok, false);
+  assert.equal(entryStatus(slot).sub, 'MP 2');
+  player.mp = 4;
+  assert.equal(entryStatus(slot).ok, true);
+  cheat.take(c.id); run(0.2);
+  assert.ok(cheat.told.includes(price));
+  run(1.2, true);
+  assert.equal(player.mp, 0);
+  run(0.3);
+  G.sandbox = { active: true, free: () => true };
+  assert.equal(entryStatus(slot).sub, 'MP 0');
+  run(1.2, true);
+  assert.ok(cheat.act);
+  assert.equal(player.mp, 0);
+});
+
+test('every damaging book spell scales with the caster, respects defence and ignores target HP', t => {
+  const { combat, player, enemy } = world(t), target = enemy(7, 6).b;
+  for (const c of CHEATS.filter(c => c.share)) {
+    const skill = blowOf(c, c.share), damage = () => combat.computeDamage(player, target, skill);
+    Object.assign(player, { atk: 10, mat: 10, level: 1 });
+    Object.assign(target, { def: 0, mdf: 0, mhp: 500 });
+    const small = damage();
+    target.mhp = 90000;
+    assert.equal(damage(), small, c.id);
+    player.atk = 110;
+    const physical = damage();
+    Object.assign(player, { atk: 10, mat: 110 });
+    const magical = damage();
+    assert.ok(Math.min(physical, magical) > small, c.id);
+    assert.equal(physical > magical, ['cleave', 'shrine', 'armory', 'flash', 'punch', 'heaven', 'petals', 'trance', 'chamber'].includes(c.id), c.id);
+    target.def = target.mdf = 120;
+    assert.ok(damage() < magical, c.id);
+  }
+});
+
+test('switching spells cannot erase recovery and the book shows the live wave radius', t => {
+  const { cheat, run, player } = world(t);
+  const book = new CheatMenuPart();
+  let info;
+  book.list = { open: (_title, _rows, options) => { info = options.footer; } };
+  Object.assign(player, { level: 1, atk: 10, mat: 10 });
+  book.showCheat('explosion');
+  assert.match(info, /MAT → MDF/);
+  assert.match(info, /10\.4/);
+  Object.assign(player, { level: 30, atk: 100, mat: 100 });
+  book.showCheat('explosion');
+  assert.match(info, /34\.0/);
+  const previous = G.breach;
+  G.breach = { chaos: { on: true } };
+  book.showCheat('explosion');
+  G.breach = previous;
+  assert.match(info, /34\.2/);
+  const slot = { kind: 'cheat', id: 'tornado' };
+  player.mp = 100;
+  cheat.take(slot.id); run(0.2); run(0.1, true); run(0.1);
+  const after = player.mp;
+  assert.equal(after, 58);
+  cheat.take('fire'); cheat.take(slot.id);
+  cheat.update(5, true);
+  assert.equal(entryStatus(slot).ok, false);
+  run(0.3); run(0.1, true);
+  assert.equal(player.mp, after);
+  run(2);
+  assert.equal(entryStatus(slot).ok, true);
+  run(0.1, true);
+  assert.equal(player.mp, 16);
 });
 
 test('taken in the hand it stays there after a cast; the wheel turns to the next', t => {
@@ -95,11 +267,123 @@ test('a boss takes the lesser share and is never moved', t => {
   assert.equal(small.swept || null, null, 'let go of after');
 });
 
+test('Constellation pays once for a volley and waits 0.4 seconds between drawings', t => {
+  const { cheat, player, run } = world(t);
+  player.mp = 100;
+  cheat.take('constellation'); run(0.2); run(0.15, true); run(0.05);
+  assert.equal(player.mp, 70);
+  assert.ok(cheat.cooling(cheatOf('constellation')) > 0.3);
+  run(0.15, true);
+  assert.equal(player.mp, 70);
+});
+
+test('Punch and Explosion use their own favored stat for the wave, props, walls and crater', t => {
+  const { cheat, player, combat } = world(t);
+  for (const [id, type] of [['punch', 1], ['explosion', 2]]) {
+    const c = cheatOf(id), radii = [];
+    for (const [atk, mat] of [[100, 10], [10, 100]]) {
+      Object.assign(player, { level: 30, atk, mat });
+      let wave, pit, tree;
+      G.breach = combat.breach = { on: true, chaos: { on: true, blast(at, r, power, hit, caster, front) { assert.equal(hit, type); wave = front; } },
+        craterSoon(at, r, kind, opts) { pit = r * opts.scale; assert.equal(opts.type, type); } };
+      combat.breakables = { on: true, sweep(at, r, burnt, hit) { assert.equal(hit, type); }, within(at, r) { tree = r; return []; } };
+      cheat.havoc({ c }, new THREE.Vector3(9, 0, 9), { wave: [30, 1, 3] });
+      wave.excavate();
+      assert.ok(Math.abs(tree - wave.outer) < 1e-6);
+      assert.ok(Math.abs(pit - wave.core) < 1e-6);
+      radii.push(wave.outer);
+    }
+    assert.equal(radii[0] > radii[1], type === 1);
+  }
+});
+
+test('Explosion sizes its ring, cloud, crater, masonry and falling props from one magic footprint', t => {
+  for (const [level, mat, expected] of [[1, 10, 10.40949], [30, 100, 34.21568], [99, 1000, 56]]) {
+    const { cheat, run, combat, player } = world(t);
+    Object.assign(player, { level, mat, atk: mat });
+    let wave, pit, tree;
+    G.breach = combat.breach = { on: true, chaos: { on: true, blast(at, r, power, type, caster, front) { wave = front; } },
+      craterSoon(at, r, kind, opts) { pit = { r, opts }; }, trenchesSoon() {} };
+    combat.breakables = { on: true, sweep() {}, within(at, r) { tree = r; return []; }, near: () => [] };
+    cheat.take('explosion'); run(0.2); run(3, true); run(0.5);
+    const ring = cheat.live.find(s => s.form === 'shock');
+    assert.ok(Math.abs(ring.r - expected) < 0.001);
+    assert.equal(wave.outer, ring.r);
+    assert.equal(wave.stone, ring.r * 0.75);
+    assert.ok(Math.abs(tree - ring.r) < 1e-6);
+    assert.ok(cheat.live.find(s => s.form === 'cloud').r < ring.r * 0.35);
+    assert.equal(pit, undefined);
+    wave.excavate();
+    assert.equal(pit.opts.shock, true);
+    assert.ok(Math.abs(pit.r * pit.opts.scale - ring.r * 0.5) < 1e-6);
+  }
+});
+
+test('the whole overworld shock opens on impact and passes the same plan to the foundation edit', t => {
+  const { cheat, combat, player } = world(t);
+  Object.assign(player, { level: 99, atk: 100000, mat: 100000 });
+  const order = [];
+  let wave;
+  G.breach = combat.breach = {
+    on: true, chaos: { on: true, blast(at, r, power, type, caster, front) { wave = front; } },
+    impactDirt() { order.push('impact'); return 32; },
+    openGround(at, radius, cut, options) {
+      assert.equal(cut, null);
+      assert.ok(options.great && options.shock);
+      return { radius, options };
+    },
+    craterSoon(at, r, kind, opts) {
+      assert.equal(opts.contact.radius, wave.core);
+      assert.equal(opts.contact.options.kind, kind);
+      assert.equal(opts.contact.options.deep, opts.deep * opts.scale);
+      order.push(['pit', opts.early]);
+    },
+    trenchesSoon(list) { assert.ok(list.length); order.push('split'); },
+  };
+  const c = cheatOf('explosion');
+  cheat.havoc({ c }, new THREE.Vector3(9, 0, 9), { wave: c.wave, cracks: 5 });
+  assert.deepEqual(order, ['impact']);
+  cheat.update(0.6, false);
+  assert.deepEqual(order, ['impact']);
+  wave.excavate();
+  assert.deepEqual(order, ['impact', ['pit', 32], 'split']);
+  cheat.havoc({ c }, new THREE.Vector3(9, 0, 9), { wave: c.wave, quiet: true });
+  wave.excavate();
+  assert.deepEqual(order.at(-1), ['pit', 0]);
+  assert.equal(order.length, 4);
+});
+
+test('a giant wave keeps up with dense props, respects arrival and cancels the remainder on repair', t => {
+  const { cheat, combat, player } = world(t);
+  Object.assign(player, { level: 99, atk: 100000, mat: 100000 });
+  G.breach = { chaos: { on: true } };
+  const hits = Array.from({ length: 225 }, (_, i) => ({ d: i < 200 ? 30 : 55, prop: { i, tree: true } }));
+  const struck = [];
+  combat.breakables = {
+    on: true, within: () => hits, restore() {},
+    strike: (prop, power, from, o, type, caster, splinters) => struck.push({ i: prop.i, splinters }),
+  };
+  t.mock.method(performance, 'now', () => 0);
+  cheat.fell(new THREE.Vector3(), 28, true, 32, 1.4);
+  cheat.time = 0.6;
+  cheat.update(STEP, true);
+  assert.equal(struck.length, 0);
+  cheat.fallDue();
+  assert.deepEqual(struck.map(o => o.i), Array.from({ length: 200 }, (_, i) => i));
+  assert.ok(struck.filter(o => !o.splinters).length <= 12);
+  assert.equal(cheat.falls.length, 25);
+  cheat.whole();
+  cheat.time = 2; cheat.fallDue();
+  assert.equal(struck.length, 200);
+});
+
 test('explosion: let go early nothing happens, held to the end it goes off by itself', t => {
-  const { cheat, run, enemy } = world(t), e = enemy(9, 6);
+  const { cheat, run, enemy, player } = world(t), e = enemy(9, 6), mp = player.mp;
   cheat.take('explosion'); run(0.2); run(1.5, true); run(1);
   assert.equal(e.b.hp, e.b.mhp);
+  assert.equal(player.mp, mp);
   run(1.2); run(3, true); run(2);
+  assert.equal(player.mp, mp - cheatOf('explosion').mp);
   assert.ok(e.b.hp < e.b.mhp);
 });
 
@@ -137,11 +421,12 @@ test('cleave: a drawn line cuts who it passes through and no one else, once', t 
   assert.equal(cheat.brush, null); assert.equal(cheat.flow, 1);
 });
 
-test('doom takes everyone, cannot be put away, and leaves all as it was', t => {
+test('doom damages survivors without auto-killing them, cannot be put away, and restores the scene', t => {
   const { cheat, run, enemy, combat } = world(t), small = enemy(9, 6), big = enemy(12, 6, { boss: true }), back = [];
   combat.breakables = { on: true, time: 0, near: () => [], blast() {}, state: new Map(), restore: v => back.push(v), pull() {}, settle() {} };
   cheat.take('doom'); run(0.2); run(0.1, true); combat.ready = null; run(8);
-  assert.equal(small.alive, false); assert.ok(big.alive && big.b.hp < big.b.mhp);
+  assert.ok(small.alive && small.b.hp < small.b.mhp);
+  assert.ok(big.alive && big.b.hp < big.b.mhp && big.b.hp > small.b.hp);
   assert.equal(back.length, 0); run(6);
   assert.deepEqual(back, [-Infinity]); assert.equal(cheat.live.length, 0); assert.equal(G.screen.cheatTone, null); assert.ok(!G.player.air || G.player.air.phase === 'float', 'let down');
 });
@@ -164,13 +449,110 @@ test('ward stops what comes, and just opened sends it back', t => {
   assert.equal(late.life, 0);
 });
 
+test('shock, travelling impacts and props stay together in slow motion, pause and repair', t => {
+  const { cheat, combat, player } = world(t);
+  Object.assign(player, { level: 99, mat: 100000, atk: 100000 });
+  const hits = [], c = cheatOf('explosion'), at = new THREE.Vector3(9, 0, 9);
+  let wave;
+  combat.breakables = { on: true, restore() {}, sweep() {}, within: () => [{ d: 40, prop: {} }], strike() { hits.push('tree'); } };
+  G.breach = combat.breach = { on: true, rewind() {}, chaos: { on: true, blast(p, r, power, type, actor, front) { wave = front; } } };
+  cheat.slow = 1;
+  cheat.havoc({ c }, at, { wave: c.wave });
+  const ring = cheat.live.find(o => o.form === 'shock');
+  const due = cheat.falls[0].at;
+  cheat.after(due, () => hits.push('stone'));
+  cheat.update(0.7, false);
+  assert.ok(ring.t < 0.02 && ring.t === wave.elapsed());
+  cheat.update(1, true);
+  assert.deepEqual(hits, []);
+  assert.equal(ring.t, wave.elapsed());
+  while (ring.t < due && !hits.length) cheat.update(0.01, false);
+  assert.deepEqual(hits, ['stone', 'tree']);
+  assert.ok(ring.t >= due && ring.t <= due + 0.011);
+  assert.equal(ring.t, wave.elapsed());
+  cheat.after(0.1, () => hits.push('late'));
+  cheat.wind(1, cheat.still = { q: 0, b: 0, w: 0, next: 0 });
+  cheat.letGo(); cheat.update(0.3, false);
+  assert.deepEqual(hits, ['stone', 'tree']);
+});
+
+test('all 49 spells at extreme stats reach their impact cues without leaving orphaned ground edits', async t => {
+  const { Breach } = await import('../src/combat/breach.js');
+  const { showLand, FLAT } = await import('../src/world/land.js');
+  t.after(() => showLand(FLAT));
+  let seed = 41;
+  const random = Math.random;
+  t.after(() => { Math.random = random; });
+  Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const checked = new Set(), ground = new Set(), shocks = new Set();
+  for (const c of CHEATS) {
+    const w = world(t, Array(16).fill('.'.repeat(24))), { cheat, combat, player } = w;
+    Object.assign(player, { level: 99, atk: 100000, mat: 100000, mp: 10000, mmp: 10000 });
+    G.three = { camera: new THREE.PerspectiveCamera() };
+    G.view = { analysis: { exits: [] }, mesh: { isSolid: () => false, isStackCell: () => false, isPit: () => false,
+      isSlope: () => false, floorAt: () => 0, solidTopAt: () => -Infinity, lyingCells: [] } };
+    const b = G.breach = combat.breach = new Breach(combat, { palette: () => [[120, 110, 100]] });
+    b.startChaos();
+    G.floorAt = (x, z) => b.floorAt(x, z) ?? 0;
+    const enemy = w.enemy(9, 6);
+    enemy.b.hp = enemy.b.mhp = 1e10;
+    const update = cheat.update.bind(cheat);
+    cheat.update = (dt, paused) => {
+      update(dt, paused);
+      if (!cheat.flow || paused) return;
+      b.time += dt * cheat.flow;
+      b.chaos.update();
+      // Force a backlog so that a dust-only implementation cannot pass.
+      if (!b.works.idle) b.works.step();
+      b.showContacts();
+      if (b.contacts.size) {
+        assert.ok(b.contactLand && b.contactMeshes.length, c.id);
+        for (const plan of b.contacts) {
+          const x = plan.x / T - 0.5, z = plan.z / T - 0.5;
+          assert.ok(Math.abs(G.floorAt(x, z) - b.contactLand.at(plan.x, plan.z)) < 1e-6, c.id);
+        }
+        ground.add(c.id);
+      }
+      for (const o of cheat.live) if (o.form === 'shock') {
+        assert.ok(o.r > 0 && Number.isFinite(o.r) && o.t <= o.life, c.id);
+        shocks.add(c.id);
+      }
+    };
+    assert.ok(cheat.take(c.id), c.id);
+    w.run(0.2);
+    if (c.id === 'cleave') {
+      w.run(0.2, true, i => { G.input.mouse.dx = i ? 80 : 0; });
+      G.input.mouse.dx = 0;
+    } else if (c.id === 'bomb' || c.id === 'giant') {
+      w.run(0.1, true); w.run(1); w.run(1.5, true);
+    } else w.run(3.2, true);
+    w.run(0.5);
+    if (c.id === 'time') { w.run(0.1, true); w.run(1); }
+    if (c.id === 'trance') player.mp = 0;
+    combat.ready = null;
+    w.run(Math.max(20, (c.life || 0) + 3));
+    assert.ok(w.drawn.length, c.id);
+    assert.equal(cheat.soon.length + cheat.falls.length, 0, c.id);
+    b.chaos.work.finish(); b.works.finish();
+    assert.equal(b.contacts.size, 0, c.id);
+    assert.ok(!b.contactLand && !b.chaos.fronts.length, c.id);
+    b.clear();
+    checked.add(c.id);
+  }
+  assert.equal(checked.size, 49);
+  for (const id of ['explosion', 'beam', 'rail', 'void', 'heaven', 'punch', 'rift']) assert.ok(ground.has(id), id);
+  for (const id of ['explosion', 'gather', 'zero', 'singularity']) assert.ok(shocks.has(id), id);
+  t.diagnostic('Ground contacts ' + [...ground].join(', '));
+  t.diagnostic('Shock waves ' + [...shocks].join(', '));
+});
+
 test('every spell from beginning to end, tapped and held, on foes and on none: nothing thrown, nothing left', t => {
   for (const c of CHEATS) for (const held of [0.1, 3.2]) {
     const w = world(t), foes = held > 1 ? [w.enemy(9, 6), w.enemy(10, 7, { boss: true })] : [], hp = w.player.hp;
     G.three = { camera: new THREE.PerspectiveCamera() };
     assert.ok(w.cheat.take(c.id), c.id); w.run(0.2); w.run(held, true); w.run(0.3);
-    if (c.id === 'time') { w.run(0.1, true); w.run(1); } else if (c.id === 'cleave') w.combat.ready = null;
-    w.run(20);
+    if (c.id === 'time') { w.run(0.1, true); w.run(1); } else if (c.id === 'cleave' || c.id === 'giant') w.combat.ready = null; else if (c.id === 'trance') w.player.mp = 0;
+    w.run(Math.max(20, (c.life || 0) + 3));
     assert.equal(w.cheat.live.length, 0, `${c.id} (${held}) is over`); assert.equal(w.cheat.act, null, c.id); assert.equal(w.cheat.flow, 1, c.id);
     assert.equal(w.player.hp, hp, `${c.id} spares its caster`); assert.ok(foes.every(e => !e.swept), c.id); assert.equal(G.screen.cheatTone, null, c.id);
   }

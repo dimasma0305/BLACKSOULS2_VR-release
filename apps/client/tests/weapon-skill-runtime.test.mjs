@@ -329,7 +329,7 @@ test('a borrowed native Break retains its original armed timing and source calcu
   const before = e.actor.mp;
   t.mock.method(e.combat, 'breakRoll', () => 0); t.mock.method(e.combat, 'hitPoint', () => new THREE.Vector3());
   e.combat.breakOnHit(enemy, e.art, e.camera.position);
-  assert.equal(enemy.b.hp, 9800); assert.equal(e.actor.mp, before, 'the native Break path retains its existing no-payment behavior');
+  assert.equal(enemy.b.hp, 9800); assert.equal(e.actor.mp, before - 10, 'the borrowed weapon halves the 20 MP cost at impact');
   assert.equal(e.combat.breakArm, null); assert.equal(e.actor.atk, 80);
   G.time += 4; assert.equal(e.combat.heldSpecs().weapon.item.id, 1);
 });

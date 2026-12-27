@@ -1,27 +1,25 @@
-BLACK SOULS II VR 0.2.56
+BLACK SOULS II VR 0.2.57
 
-- Macros: put several actions in one quick slot - change equipment, use items and
-  cast skills in the order you choose. Make them in Menu > Mod tools > Macros.
-- Your own rules: the launcher's Advanced options open a rule editor for maps,
-  companions, enemies, equipment and skills. Your rules are kept with your saves.
-  Its text is in Korean. The same options can turn off the built-in BLACK SOULS II
-  corrections.
-- Weapon swings leave a trail, and striking a wall gives sparks and a sound.
-  Spells have their own look for fire, ice, thunder, holy, dark and more, and
-  a reflected spell now flies back.
-- The Grand Guignol's acts bring their own rooms around you.
-- The original's screen noise is back. Turn these effects on or off in
-  Mod tools > Settings > Combat / display settings.
-- PC weapon swings are slower and closer to the original's pace. Light weapons
-  are quicker, and AGI buffs speed you up.
-- Characters can no longer be struck down by accident while their event's fight
-  is still going on.
-- Co-op: two players on a server can no longer share a name. Everyone in a group
-  should update.
-- More corrections to floors, ledges, stairs and walls.
-- Existing R Skills, Bonus Actions, player portraits, translucent HUDs and
-  exporting to an original save remain.
+- Living enemies use their original 2D artwork again. In solo Chaos, a
+  killing blow scatters textured 3D pieces and blood. Lethal Cleave cuts
+  follow your strokes. Grit and automatic revival still take priority.
+- Chaos is always on in the sandbox and on supported solo maps. Slice
+  buildings, break barriers and reshape terrain. Quest events still
+  decide when you can pass through a story gate.
+- Press B to open the book of 49 spells. Check the MP cost before casting.
+  Your stats affect spell damage and destruction. Large impacts, craters
+  and debris now follow the spell animation more closely.
+- Spend banked Bonus Actions to stop time with Time Fracture. Press Y on
+  desktop, or hold the left grip and click the right stick in VR.
+- The opening character starts with 450 HP and 90 MP. Older saves keep
+  their HP and MP percentages when the opening stats are adjusted.
+  Open Mod tools > Settings > Player stats to adjust your build.
+  In the sandbox you can also change your level.
+- Improved rewind playback and painted 3D characters and companions.
 
-Download the setup EXE for Windows, or the portable ZIP. Install over your
-existing mod installation to keep its saves and settings. Keep the launcher
-open while playing. Headset startup depends on Quest Link/SteamVR being ready.
+Solo Chaos, book spells and Time Fracture are unavailable in co-op and
+on scripted stage sets.
+
+Download the setup EXE for Windows or the portable ZIP. You need your own
+copy of BLACK SOULS II. Install over your existing mod installation to
+keep saves and settings. Keep the launcher open while playing.

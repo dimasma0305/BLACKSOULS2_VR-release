@@ -9,6 +9,7 @@ import { Solids, loadPhysics } from '../src/world/physics.js';
 import { STONE, bulkOf, halved, pieces, shapes } from '../src/world/severing.js';
 import { Slabs } from '../src/world/slabs.js';
 import { Stones } from '../src/world/stones.js';
+import { RewindMotion } from '../src/world/rewind-motion.js';
 
 globalThis.addEventListener ||= () => {};
 const { StoneWorks } = await import('../src/combat/stoneworks.js');
@@ -84,6 +85,48 @@ test('a slanting cut lets the top of a tower slide down along it, and it is whol
   const top = works.slabs.all.reduce((a, b) => (b.bulk > a.bulk ? b : a)), from = top.p.clone(); go(0.8);
   assert.ok(top.p.x > from.x + 0.3 && top.p.y < from.y - 0.1, `${from.toArray()} ${top.p.toArray()}`); go(14); assert.equal(works.slabs.moving, false);
   works.restore(-Infinity); go(0.1); assert.equal(works.slabs.all.length, 0); assert.equal([...works.field.all.values()].filter(s => s.gone === null && !s.parts).length, was);
+});
+
+test('rewinding a falling tower retraces its turn and resumes with its recorded momentum', t => {
+  const { works, go } = yard(t, 'tower'), motion = new RewindMotion();
+  t.after(() => works.solids.clear());
+  const whole = works.field.standing();
+  go(0.1);
+  works.cleave(sheet([0.4, 0.9, 0], 3), true);
+  const slab = works.slabs.all.reduce((a, b) => b.bulk > a.bulk ? b : a);
+  motion.capture(works);
+  go(0.2); motion.capture(works);
+  const at = works.time, p = slab.p.clone(), q = slab.q.clone(), v = slab.v.clone();
+  go(0.2); motion.capture(works, true);
+  assert.ok(slab.p.distanceTo(p) > 0.1);
+  motion.play(works, at); works.restore(at, true);
+  assert.ok(works.slabs.all.includes(slab));
+  assert.ok(slab.p.distanceTo(p) < 0.001 && slab.q.angleTo(q) < 0.002 && slab.v.distanceTo(v) < 0.001);
+  go(1 / 60);
+  assert.ok(slab.p.distanceTo(p) < 0.2 && slab.q.angleTo(q) < 0.15);
+  go(0.1);
+  assert.ok(slab.p.clone().sub(p).dot(v) > 0, 'continued in the original direction');
+  motion.capture(works, true); motion.play(works, 0); works.restore(0, true);
+  assert.equal(works.slabs.all.length, 0);
+  assert.equal(works.field.standing(), whole);
+});
+
+test('a very wide explosion kicks slabs immediately and rewind cancels unfinished fractures', t => {
+  const { works, go } = yard(t, 'tower');
+  t.after(() => works.solids.clear());
+  works.cleave(sheet([0.4, 0.9, 0], 3), true);
+  go(0.3);
+  const slab = works.slabs.all.reduce((a, b) => a.bulk > b.bulk ? a : b);
+  const at = slab.p.clone().add(V(0, -1, 0)), before = slab.v.y;
+  const crack = t.mock.method(works.slabs, 'crack', () => false);
+  assert.ok(works.slabs.blast(at, 25, 4) > 0);
+  assert.ok(slab.v.y > before && slab.aftershock);
+  assert.equal(crack.mock.calls.length, 0);
+  works.restore(works.time, true);
+  assert.ok(!slab.aftershock);
+  works.slabs.blast(at, 25, 4);
+  go(1 / 60);
+  assert.ok(crack.mock.calls.length > 0);
 });
 
 test('a great blade goes through what it has a good part of; a small one ends where it ends', () => {

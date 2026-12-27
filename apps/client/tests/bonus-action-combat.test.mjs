@@ -1,3 +1,4 @@
+import { TimeFracture } from '../src/combat/time-fracture.js';
 import { combatMotion } from './helpers/combat-motion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -295,4 +296,43 @@ test('status clears dead, transferred and superseded ownership without needing a
   assert.equal(e.combat.bonusStatus(), null); e.map.transferring = false;
   e.advance(0.901); e.prime(); G.map = { mapId: 1 };
   assert.equal(e.combat.bonusStatus(), null);
+});
+
+test('solo PC swing spends stamina and one manual charge, with the scenery hit held until release', t => {
+  const e = environment(t), c = e.combat;
+  const f = c.fracture = new TimeFracture(c);
+  e.prime();
+  const before = c.stamina;
+  let trees = 0;
+  c.breakables = { swing: () => trees++ };
+  assert.equal(f.start(), true);
+  c.updatePlayerAttack(0);
+  e.press(false);
+  e.advance(0.15, { attack: true });
+  assert.equal(f.left, 0);
+  assert.ok(c.stamina < before);
+  assert.equal(trees, 0);
+  e.advance(0.4, { attack: true });
+  e.press(true);
+  c.updatePlayerAttack(0);
+  assert.equal(c.swing, null);
+  assert.equal(e.rolls, 1);
+  f.finish();
+  assert.equal(trees, 1);
+});
+
+test('a solo menu skill still pays MP inside stopped time and cannot roll another charge', t => {
+  const e = environment(t), c = e.combat;
+  const f = c.fracture = new TimeFracture(c);
+  e.prime();
+  e.advance(1);
+  const before = e.actor.mp;
+  assert.equal(f.start(), true);
+  assert.equal(c.useSkillFromMenu($data.skills[101]), true);
+  assert.equal(before - e.actor.mp, 5);
+  assert.equal(f.left, 0);
+  e.advance(0.4);
+  assert.equal(c.useSkillFromMenu($data.skills[101]), false);
+  assert.equal(before - e.actor.mp, 5);
+  assert.equal(e.rolls, 1);
 });

@@ -12,6 +12,38 @@ export const FINE = 8, COARSE = 4, STEP = T / FINE;
 export const LAND = { slope: 2.4, bed: 3.4, great: 6.5, view: 1024 };
 const idOf = (cx, cy) => (cx + 4096) * 16384 + cy + 4096;
 
+const dugHeight = (had, v, bed) => v < 0 ? had + v * Math.max(0, 1 + Math.min(0, had) / bed) : had >= 0 ? Math.max(had, v) : had + v * Math.max(0, 1 + had * 3);
+
+function* limitSlope(h, w, d) {
+  // (what would hang over slides down: there and back over it)
+  const s = LAND.slope * STEP, q = s * 1.4142;
+  for (let j = 1; j < d; j++) {
+    if (j % 32 === 0) yield;
+    for (let i = 1; i < w - 1; i++) { const o = j * w + i, m = Math.max(h[o - 1] - s, h[o - w] - s, h[o - w - 1] - q, h[o - w + 1] - q); if (h[o] < m) h[o] = m; }
+  }
+  for (let j = d - 2; j >= 0; j--) {
+    if (j % 32 === 0) yield;
+    for (let i = w - 2; i > 0; i--) { const o = j * w + i, m = Math.max(h[o + 1] - s, h[o + w] - s, h[o + w + 1] - q, h[o + w - 1] - q); if (h[o] < m) h[o] = m; }
+  }
+}
+
+// Keep only the displacement samples for a pending blast. Rebase them on
+// the new floor if an older queued edit commits before this one.
+const IMPACTS = new WeakMap();
+function impactSamples(c) {
+  let samples = IMPACTS.get(c);
+  if (samples) return samples;
+  const r = reachOf(c), x0 = Math.floor((c.x - r) / T), y0 = Math.floor((c.z - r) / T);
+  const cols = Math.ceil((c.x + r) / T) - x0, rows = Math.ceil((c.z + r) / T) - y0;
+  const n = cols * 2 + 1, down = new Float32Array(n * (rows * 2 + 1));
+  for (let j = 0; j <= rows * 2; j++) for (let i = 0; i < n; i++) {
+    down[j * n + i] = dipOf(c, (x0 + i * 0.5) * T, (y0 + j * 0.5) * T);
+  }
+  samples = { down, n, x0, y0, cols, rows };
+  IMPACTS.set(c, samples);
+  return samples;
+}
+
 export class Land {
   constructor(tiles = new Map()) { this.tiles = tiles; }
   tile(cx, cy) { return this.tiles.get(idOf(cx, cy)); }
@@ -25,38 +57,82 @@ export class Land {
   }
   // how finely it is laid there, steps to a tile. 0: nobody dug
   grid(cx, cy) { return this.tile(cx, cy)?.n || 0; }
+  // Great blasts only. Interpolate the new hit, never the existing terrain.
+  // Preserve the fine grid underfoot, including old cuts and protected cells.
+  impact(c) {
+    const { down, n, x0, y0, cols, rows } = impactSamples(c);
+    const w = cols * FINE, d = rows * FINE, h = new Float32Array(w * d);
+    const none = new Set(c.keep.filter(k => k[2]).map(k => idOf(k[0], k[1])));
+    const opened = new Set((c.exposed || []).map(([x, y]) => idOf(x, y)));
+    const tiles = new Map(this.tiles), changed = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const cx = x0 + x, cy = y0 + y, id = idOf(cx, cy), old = this.tiles.get(id), locked = none.has(id) || (old?.none && !opened.has(id));
+      const k = (y * n + x) * 2, start = (y * w + x) * FINE;
+      let hit = false;
+      if (!locked) for (let j = 0; j < 3 && !hit; j++) {
+        const a = k + j * n;
+        hit = !!(down[a] || down[a + 1] || down[a + 2]);
+      }
+      if (!hit && !old) continue;
+      for (let j = 0; j < FINE; j++) {
+        const o = start + j * w, a = k + (j >> 2) * n, f = (j & 3) / 4;
+        for (let i = 0; i < FINE; i += 4) {
+          const l = a + (i >> 2), left = down[l] * (1 - f) + down[l + n] * f, right = down[l + 1] * (1 - f) + down[l + n + 1] * f;
+          for (let p = 0; p < 4; p++) {
+            const v = left + (right - left) * (p / 4), had = old ? old.h[j * FINE + i + p] : 0;
+            h[o + i + p] = hit && v ? dugHeight(had, v, LAND.great) : had;
+          }
+        }
+      }
+      if (hit) changed.push({ id, start, cx, cy, old });
+    }
+    whole(limitSlope(h, w, d));
+    for (const { id, start, cx, cy, old } of changed) {
+      const values = new Float32Array(64);
+      for (let j = 0; j < FINE; j++) for (let i = 0; i < FINE; i++) values[j * FINE + i] = h[start + j * w + i];
+      tiles.set(id, { cx, cy, h: values, floor: old && !old.none ? old.floor : c.floor, n: old?.n || COARSE, shore: old?.shore, impact: true });
+    }
+    return new Land(tiles);
+  }
   // one more thing dug out of it (craters.js planCrater, planTrench): the ground after it. A little at a time
   *with(c) {
-    const tiles = new Map(this.tiles), great = isGreat(c), R = reachOf(c), bed = great ? LAND.great : LAND.bed;
+    const tiles = new Map(this.tiles), great = isGreat(c), R = reachOf(c), bed = great || c.deepBed ? LAND.great : LAND.bed;
     const i0 = Math.floor((c.x - R) / STEP) - 1, i1 = Math.ceil((c.x + R) / STEP) + 1, j0 = Math.floor((c.z - R) / STEP) - 1, j1 = Math.ceil((c.z + R) / STEP) + 1, w = i1 - i0 + 1, d = j1 - j0 + 1;
     const h = new Float32Array(w * d), none = new Set((c.keep || []).filter(k => k[2]).map(k => idOf(k[0], k[1])));
+    // A previous crater may have marked these foundations as solid.
+    const exposed = new Set((c.exposed || []).map(([x, y]) => idOf(x, y)));
     let n = 0;
     for (let cy = j0 >> 3; cy <= j1 >> 3; cy++) for (let cx = i0 >> 3; cx <= i1 >> 3; cx++) {
       const fine = !great || this.grid(cx, cy) === FINE, by = fine ? 1 : 2;
+      const locked = none.has(idOf(cx, cy)), old = this.tile(cx, cy);
+      if (locked && !this.tiles.size) continue;
       for (let j = Math.max(j0, cy * 8); j <= Math.min(j1, cy * 8 + 7); j++) for (let i = Math.max(i0, cx * 8); i <= Math.min(i1, cx * 8 + 7); i++) {
-        const o = (j - j0) * w + i - i0, had = this.h(i, j);
+        const o = (j - j0) * w + i - i0, had = old ? old.h[(j & 7) * 8 + (i & 7)] : 0;
         h[o] = had;
         // (between the points of a coarse one: below)
         if (by === 2 && (i & 1 || j & 1) && i > i0 && i < i1 && j > j0 && j < j1) { h[o] = NaN; continue; }
+        if (locked) continue;
         const v = dipOf(c, i * STEP, j * STEP);
         if (!v) continue;
-        h[o] = v < 0 ? had + v * Math.max(0, 1 + Math.min(0, had) / bed) : had >= 0 ? Math.max(had, v) : had + v * Math.max(0, 1 + had * 3);
+        h[o] = dugHeight(had, v, bed);
       }
       if (++n % 6 === 0) yield;
     }
-    if (great) for (let j = 1; j < d - 1; j++) for (let i = 1; i < w - 1; i++) {
-      const o = j * w + i;
-      if (h[o] === h[o]) continue;
-      const a = i + i0 & 1 ? 1 : 0, b = j + j0 & 1 ? w : 0;
-      h[o] = (h[o - a - b] + h[o + a + b]) / 2;
+    if (great) for (let j = 1; j < d - 1; j++) {
+      if (j % 32 === 0) yield;
+      for (let i = 1; i < w - 1; i++) {
+        const o = j * w + i;
+        if (h[o] === h[o]) continue;
+        const a = i + i0 & 1 ? 1 : 0, b = j + j0 & 1 ? w : 0;
+        h[o] = (h[o - a - b] + h[o + a + b]) / 2;
+      }
     }
-    // (what would hang over slides down: there and back over it)
-    const s = LAND.slope * STEP, q = s * 1.4142;
-    for (let j = 1; j < d; j++) for (let i = 1; i < w - 1; i++) { const o = j * w + i, m = Math.max(h[o - 1] - s, h[o - w] - s, h[o - w - 1] - q, h[o - w + 1] - q); if (h[o] < m) h[o] = m; }
-    for (let j = d - 2; j >= 0; j--) for (let i = w - 2; i > 0; i--) { const o = j * w + i, m = Math.max(h[o + 1] - s, h[o + w] - s, h[o + w + 1] - q, h[o + w - 1] - q); if (h[o] < m) h[o] = m; }
+    yield* limitSlope(h, w, d);
     yield;
     for (let cy = j0 >> 3; cy <= j1 >> 3; cy++) for (let cx = i0 >> 3; cx <= i1 >> 3; cx++) {
-      const id = idOf(cx, cy), had = tiles.get(id), t = { cx, cy, h: had ? had.h.slice() : new Float32Array(64), floor: had ? had.floor : c.floor, n: Math.max(had?.n || 0, great ? COARSE : FINE), none: had?.none || none.has(id), shore: had?.shore || !!c.shore };
+      if (++n % 64 === 0) yield;
+      const id = idOf(cx, cy), had = tiles.get(id), opened = had?.none && exposed.has(id);
+      const t = { cx, cy, h: had ? had.h.slice() : new Float32Array(64), floor: had && !opened ? had.floor : c.floor, n: Math.max(had?.n || 0, great ? COARSE : FINE), none: (had?.none && !opened) || none.has(id), shore: had?.shore || !!c.shore };
       let much = !!had || none.has(id);
       for (let j = Math.max(j0, cy * 8); j <= Math.min(j1, cy * 8 + 7); j++) for (let i = Math.max(i0, cx * 8); i <= Math.min(i1, cx * 8 + 7); i++) { const v = h[(j - j0) * w + i - i0]; t.h[(j & 7) * 8 + (i & 7)] = v; if (v) much = true; }
       // (its corners are its neighbours' first points)
@@ -168,8 +244,15 @@ export function showLand(land, { w = 0, h = 0, x = 0, z = 0, opening = [] } = {}
   // (one that wraps shows what is about the viewer alone)
   const wide = n < LAND.view ? 1e6 : (n / 2 - 16) * STEP, long = m < LAND.view ? 1e6 : (m / 2 - 16) * STEP;
   if (Math.abs(x - middle[0]) > 24 || Math.abs(z - middle[1]) > 24) middle = [x, z];
-  DUG.dugView.value.set(middle[0], middle[1], wide, long);
-  const near = t => Math.abs((t.cx + 0.5) * T - middle[0]) < wide + 2 * T && Math.abs((t.cy + 0.5) * T - middle[1]) < long + 2 * T;
+  // The height texture wraps. Clip the view to the actual map so that a
+  // crater cannot punch a second hole in the scenery beyond its edge.
+  const left = w ? Math.max(0, middle[0] - wide) : middle[0] - wide;
+  const right = w ? Math.min(w * T, middle[0] + wide) : middle[0] + wide;
+  const top = h ? Math.max(0, middle[1] - long) : middle[1] - long;
+  const bottom = h ? Math.min(h * T, middle[1] + long) : middle[1] + long;
+  DUG.dugView.value.set((left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2);
+  const near = t => (!w || t.cx >= 0 && t.cx < w) && (!h || t.cy >= 0 && t.cy < h) &&
+    Math.abs((t.cx + 0.5) * T - middle[0]) < wide + 2 * T && Math.abs((t.cy + 0.5) * T - middle[1]) < long + 2 * T;
   const data = DUG.dugMap.value.image.data, next = new Map(), stay = opening.map(o => ({ ...o, a: Math.cos(o.c.way), b: Math.sin(o.c.way), R: reachOf(o.c) }));
   let some = false;
   const row = (t, fill) => { for (let q = 0; q < 8; q++) for (let p = 0; p < 8; p++) { const o = (((t.cy * 8 + q) % m + m) % m * n + ((t.cx * 8 + p) % n + n) % n) * 4; fill(o, p, q); } some = true; };
@@ -180,11 +263,24 @@ export function showLand(land, { w = 0, h = 0, x = 0, z = 0, opening = [] } = {}
     // (the bare strip about it reaches over from the next tile)
     if (!by.length && shown.get(id) === t) { next.set(id, t); continue; }
     const floor = half(t.floor);
+    // No opening blades here. Upload the live surface row by row and let
+    // the final pass expand the grass-free margin around the rim.
+    if (t.impact && !by.length) {
+      const x0 = (t.cx * 8 % n + n) % n;
+      for (let q = 0; q < 8; q++) {
+        let o = (((t.cy * 8 + q) % m + m) % m * n + x0) * 4;
+        for (let p = 0; p < 8; p++, o += 4) {
+          const v = t.h[q * 8 + p];
+          data[o] = half(v); data[o + 1] = floor; data[o + 2] = Math.abs(v) > 0.025 ? ONE : 0;
+        }
+      }
+      some = true; next.set(id, t); continue;
+    }
     row(t, (o, p, q) => {
-      const i = t.cx * 8 + p, j = t.cy * 8 + q; let v = t.h[q * 8 + p], bare = 0;
+      const i = t.cx * 8 + p, j = t.cy * 8 + q; let v = t.h[q * 8 + p], bare = Math.abs(v) > 0.025;
       for (const s of by) { const l = (i * STEP - s.c.x) * s.a + (j * STEP - s.c.z) * s.b; if (l > s.c.half * (2 * (s.c.open ?? 1) - 1)) { v = s.was.h(i, j); break; } }
-      for (let a = -2; a <= 2; a += 2) for (let b = -2; b <= 2; b += 2) bare = Math.max(bare, Math.abs(land.h(i + a, j + b)));
-      data[o] = half(Math.max(-20, v)); data[o + 1] = floor; data[o + 2] = bare > 0.025 ? ONE : 0; data[o + 3] = 0;
+      for (let a = -2; !bare && a <= 2; a += 2) for (let b = -2; !bare && b <= 2; b += 2) bare = Math.abs(land.h(i + a, j + b)) > 0.025;
+      data[o] = half(Math.max(-20, v)); data[o + 1] = floor; data[o + 2] = bare ? ONE : 0; data[o + 3] = 0;
     });
     next.set(id, by.length ? null : t);
   }

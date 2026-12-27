@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { G } from '../core/globals.js';
 import { $data } from '../data/data.js';
 import { tr } from './i18n.js';
+import { skillCostText } from './skill-cost.js';
 import { withMenuSkillPreview } from '../combat/menu-weapon-skills.js';
 
 export const SKILL_TABS = ['favorites', 'all', 'weapon', 'attack', 'healing', 'buffs', 'debuffs'];
@@ -120,9 +121,7 @@ export class SkillBrowser {
       .sort((a, b) => Number(favorites.has(b.skill.id)) - Number(favorites.has(a.skill.id)) || a.skill.id - b.skill.id)
       .map(({ skill, status }) => {
         const effective = status?.skill || skill;
-        const cost = [['HP', status?.costs?.hp ?? s.actor.skillHpCost?.(effective) ?? 0],
-          ['MP', status?.costs?.mp ?? s.actor.skillMpCost?.(effective) ?? 0], ['TP', status?.costs?.tp ?? effective.tp_cost ?? 0]]
-          .filter(([, value]) => value > 0).map(([label, value]) => `${label} ${value}`).join(' · ') || tr('소모 없음');
+        const cost = skillCostText(s.actor, skill, status);
         const cooldown = G.combat?.skillCooling?.(effective) || 0;
         const reason = status?.reason || (cooldown > 0 ? tr('재사용 대기 {s}초', { s: cooldown.toFixed(1) }) : tr('사용 가능'));
         return { id: skill.id, text: skill.name, desc: skill.description, icon: skill.icon_index, enabled: true,

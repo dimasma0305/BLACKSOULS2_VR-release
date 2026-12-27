@@ -204,11 +204,12 @@ function solid(heart, rgb) {
 }
 // What a blade slices off the ground along its cut c (craters.js planTrench): wedges as long as a foot or two, turf above, the
 // smooth cut on one side. before, after: the ground (land.js Land). -> as plates; u: 0-1 how far along the cut each is, side: to which it falls
-export function sods(c, before, after, picture, ok, tone, { seed = 1 } = {}) {
+export function sods(c, before, after, picture, ok, tone, { seed = 1, stride = 1 } = {}) {
   const hash = (i, k) => { const n = Math.sin(i * 127.1 + k * 74.7 + seed * 13.13) * 43758.5453; return n - Math.floor(n); }, out = [], a = Math.cos(c.way), b = Math.sin(c.way);
   const at = (u, s) => { const [x, z] = along(c, u); return [x - b * s, z + a * s]; }, wide = u => c.r * (1 - 0.72 * u * u);
   for (let from = -0.9, i = 0; from < 0.82; i++) {
     const to = Math.min(0.9, from + (0.5 + 0.6 * hash(i, 1)) / c.half), mid = (from + to) / 2;
+    if (i % stride !== Math.floor(stride / 2)) { from = to; continue; }
     for (const side of [-1, 1]) {
       const w = wide(mid), deep = (c.lean || 0) * 0.7 * w, edge = side * w * 0.95;
       if (Math.abs(edge - deep) < 0.17) continue;

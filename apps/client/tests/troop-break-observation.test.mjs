@@ -164,7 +164,9 @@ test('concurrent battles never borrow Break observations from the same member in
 
 test('an explicit native state removal cancels only that Break observation', t => {
   const x = environment(t), { b, e } = x.battle([observePage(1, 7), observePage(2, 8)]);
-  x.hitBreak(e, 7); x.combat.endStagger(e); x.hitBreak(e, 8); x.combat.endStagger(e);
+  x.hitBreak(e, 7); x.combat.endStagger(e);
+  G.time = x.combat.breakCooldown; // both observations still belong to this turn
+  x.hitBreak(e, 8); x.combat.endStagger(e);
   x.combat.troopCommand(333, [0, 1, 7], { battleOwner: b });
   x.poll(b); assert.equal(x.value(1), 0); assert.equal(x.value(2), 1);
 });

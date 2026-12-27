@@ -214,7 +214,7 @@ export class ScreenFx {
       else tone = channel.tone;
     }
     // (a cheat spell's own colours over it - cheat-magic.js)
-    const c = this.cheatTone, k = v => Math.max(-255, Math.min(255, v));
+    const c = G.combat?.fracture?.active ? { r: -45, g: -24, b: 3, gray: 220 } : this.cheatTone, k = v => Math.max(-255, Math.min(255, v));
     return c ? { ...tone, r: k(tone.r + c.r), g: k(tone.g + c.g), b: k(tone.b + c.b), gray: k(tone.gray + c.gray) } : tone;
   }
   // whole-view flashes hurt the eyes most in a headset: a bright one follows the brightness setting squared; a dark
@@ -299,6 +299,11 @@ export class ScreenFx {
     this.shakeSaved = null;
   }
 
+  // A full-screen flash must still fade while an explosion is suspended.
+  advanceFlash(frames = 1) {
+    if (this.flash && (this.flash.t -= frames) <= 0) this.flash = null;
+  }
+
   // 60 Hz logic tick
   updateLogic() {
     this.weather?.updateLogic();
@@ -312,7 +317,7 @@ export class ScreenFx {
       for (const k of ['r', 'g', 'b', 'gray']) channel.tone[k] = (channel.tone[k] * (d - 1) + channel.toneTarget[k]) / d;
       if (--channel.toneDur <= 0) { channel.tone = { ...channel.toneTarget }; channel.toneTarget = null; }
     }
-    if (this.flash && --this.flash.t <= 0) this.flash = null;
+    this.advanceFlash();
     this.hurtLevel = Math.max(0, this.hurtLevel - 0.025);
     for (const a of this.anims) a.update?.();
     this.anims = this.anims.filter(a => !a.done);
@@ -331,7 +336,7 @@ export class ScreenFx {
     this.fadeSphere.material.opacity = fadeA;
     const t = this.displayTone();
     if (G.worldTone) {
-      G.worldTone.apply(t);
+      G.worldTone.apply(t, G.combat?.fracture?.active ? {} : t);
       this.toneMul.visible = false;
       this.toneAdd.visible = false;
     } else {

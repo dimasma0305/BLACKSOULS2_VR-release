@@ -1,4 +1,4 @@
-// How the cheat magic looks (world/cheat-forms.js has its numbers, combat/cheat-magic.js says what it does): CHEAT_LOOKS, each a group
+// How the cheat magic looks (game/skill-library.js has its numbers, combat/cheat-magic.js says what it does): CHEAT_LOOKS, each a group
 // with step(dt, s) as the great spells' looks are (great-view.js), whose own are used where they fit. Shaders on a few plain
 // shapes, no pictures. Each has a place in `KINDS`, or its shader is only made in the middle of a fight.
 import * as THREE from 'three';
@@ -6,7 +6,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FORM, GreatView, LIT, LOOKS, between, column, glowing, shell, span, stone, wave } from './great-view.js';
 import { clamp01 } from './great-forms.js';
 import { FACING, PLAIN, lying, paint } from './spell-paint.js';
-import { smooth } from './cheat-forms.js';
+import { blastProgress, smooth } from './cheat-forms.js';
+import { powerLooks } from './power-view.js';
+import { wonderLooks } from './wonder-view.js';
+import { legendLooks } from './legend-view.js';
 
 const C = hex => new THREE.Color(hex), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1);
 const SOLID = { depthWrite: true };
@@ -124,7 +127,8 @@ export const CHEAT_LOOKS = {
       const k = clamp01(o.t / o.life), R = o.r, e = 1 - (1 - clamp01(o.t / 1.5)) ** 3; v.tick(g, o.t, 1);
       set(body, 'go', k); set(body, 'day', o.day ?? 1); body.scale.setScalar(R); body.visible = k < 0.995;
       const f = clamp01(1 - o.t / 0.32); dome.visible = glow.visible = f > 0; dome.scale.setScalar(R * (1.9 - 1.2 * f)); set(dome, 'open', f); glow.position.y = R * 0.6; glow.scale.setScalar(R * 3.4); set(glow, 'open', f * 1.4);
-      surge.visible = ring.visible = o.t < 1.8; surge.scale.set(R * (0.5 + 2.2 * e), R * 0.42 * (1 - 0.5 * e), R * (0.5 + 2.2 * e)); set(surge, 'open', clamp01(1.5 - o.t) ** 1.2); ring.scale.setScalar(R * 2.9); set(ring, 'go', e);
+      const edge = Math.min(R * 2.9, o.limit ?? Infinity), dust = Math.min(R * (0.5 + 2.2 * e), edge);
+      surge.visible = ring.visible = o.t < 1.8; surge.scale.set(dust, R * 0.42 * (1 - 0.5 * e), dust); set(surge, 'open', clamp01(1.5 - o.t) ** 1.2); ring.scale.setScalar(edge); set(ring, 'go', e);
       bits.scale.setScalar(R); rain.scale.setScalar(R);
     };
     return g;
@@ -222,7 +226,7 @@ export const CHEAT_LOOKS = {
   // one blade of light gone through the air (s.from, s.to, s.bend: places)
   streak(v, s) {
     const g = new THREE.Group(), m = streak(v, s.ca, s.cb, 890); g.add(m);
-    g.step = (dt, o) => { const u = m.material.uniforms, k = o.t / o.life; v.tick(g, o.t, 1); u.from.value.copy(o.from).sub(g.position); u.to.value.copy(o.to).sub(g.position); if (o.bend) u.bend.value.copy(o.bend); u.wide.value = o.wide; u.go.value = clamp01(k * 2.6); u.gone.value = clamp01((k - 0.4) / 0.6); u.dark.value = o.dark || 0; };
+    g.step = (dt, o) => { const u = m.material.uniforms, k = o.t / o.life; v.tick(g, o.t, 1); u.from.value.copy(o.from).sub(g.position); u.to.value.copy(o.to).sub(g.position); if (o.bend) u.bend.value.copy(o.bend); u.wide.value = o.wide; u.go.value = o.travel ? clamp01(o.t / (1.25 * o.travel)) : clamp01(k * 2.6); u.gone.value = clamp01((k - 0.4) / 0.6); u.dark.value = o.dark || 0; };
     return g;
   },
   // a black bead before the light, and under it a growing ball of earth (s.high, s.ball: m; s.drop: 0-1 on its way down)
@@ -342,9 +346,12 @@ export const CHEAT_LOOKS = {
   // air and dust driven out over the ground (s.r: how far, m)
   shock(v, s) {
     const g = new THREE.Group(), wall = gust(v, C(0x6f6456).lerp(s.ca, 0.18), C(0xe2d6c2).lerp(s.cb, 0.25)), ring = wave(v, s, 1); g.add(wall, ring);
-    g.step = (dt, o) => { const k = clamp01(o.t / o.life), e = 1 - (1 - k) ** 2.4; v.tick(g, o.t, (1 - k) ** 1.3); wall.scale.set(0.4 + o.r * e, (o.tall || 2.2) * (1 - 0.4 * k), 0.4 + o.r * e); ring.scale.setScalar(o.r * 1.1); set(ring, 'go', e); set(ring, 'open', 1); };
+    g.step = (dt, o) => { const k = clamp01(o.t / o.life), e = blastProgress(k); v.tick(g, o.t, (1 - k) ** 1.3); wall.scale.set(0.4 + o.r * e, (o.tall || 2.2) * (1 - 0.4 * k), 0.4 + o.r * e); ring.scale.setScalar(o.r * 1.1); set(ring, 'go', e); set(ring, 'open', 1); };
     return g;
   },
+  ...powerLooks({ circle, streak, flock, jag, crackle, gust, lance }),
+  ...wonderLooks({ circle, streak, gust }),
+  ...legendLooks({ circle, streak, jag, crackle, gust }),
 };
 // one of each, made ready while nothing happens (the great spells' own forms that are used here are made there)
 export const KINDS = Object.keys(CHEAT_LOOKS);
@@ -357,7 +364,8 @@ export class CheatView extends GreatView {
   sample(form) {
     if (this.kept.has(form)) return this.kept.get(form);
     const at = new THREE.Vector3(0, 1, -2), s = { form, obj: null, t: 0.1, k: 1, r: 1, x: 0, y: 0, z: 0, life: 1, ca: C(0xffc890), cb: C(0xffffff), arms: 5, turn: 1, seed: 0.4, n: 2, high: 4, wide: 2, go: 0.5, ball: 1, drop: 0, burn: 0.5, dx: 0, dz: -1,
-      day: 1, lines: [[new THREE.Vector3(), at]], from: new THREE.Vector3(), to: at, eye: at, way: at, face: at, mark: at, beat: 0, sky: 1, hole: 1, pull: 1, list: [{ x: 1, z: 0, y: 0, t: 0, at: 0, k: 1, a: 0, lean: 0, tone: 0 }], darts: [] };
+      day: 1, lines: [[new THREE.Vector3(), at]], from: new THREE.Vector3(), to: at, eye: at, way: at, face: at, mark: at, beat: 0, sky: 1, hole: 1, pull: 1, list: [{ x: 1, z: 0, y: 0, t: 0, at: 0, k: 1, a: 0, lean: 0, tone: 0 }], darts: [], kit: [], join: 0.8, dash: 1, let: 0, len: 9, power: 1, own: true, hold: true, stay: 3,
+      path: [at.clone(), new THREE.Vector3(0, 1, -3)], spikes: [], ice: [], bound: [], ghosts: [], shells: [], stage: 1, stride: 1, tilt: 1, tall: 3, reach: 4, born: 1, v: new THREE.Vector3(0, 0, -5), end: at };
     let g = null;
     try { g = CHEAT_LOOKS[form](this, s); g.step(0, s); } catch { /* it asks for more than there is */ }
     this.kept.set(form, g);

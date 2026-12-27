@@ -31,6 +31,7 @@ import { shapeOfTile } from './shape-list.js';
 import { uprightBreaks, quadRuns } from './breakables.js';
 import { waterCell } from './water.js';
 import { borders } from './borders.js';
+import { groundBacking, backedBorders } from './ground-backing.js';
 
 export const T = 1.5; // meters per tile
 // (a stage set laid over the map takes the map's part of its circle - worldfx.js)
@@ -258,6 +259,8 @@ export async function buildMapMesh(grid, opts = {}) {
   const furniture = furnitureFloor(grid);
   grid = opts.solidArt ? woodFloor(furniture.grid) : furniture.grid;
   const images = await loadTilesetImages(grid.tileset);
+  // The ship maps still use animated water IDs but omit their A1 sheet.
+  if (!images[0] && grid.tileset.tileset_names[3] === 'PirateShip-A4') images[0] = await loadImage('Graphics/Tilesets', 'Outside_A1');
   const parWallImg = opts.parallaxWalls && grid.map.parallax_name ? await loadImage('Graphics/Parallaxes', grid.map.parallax_name) : null;
   const drawer = new FoliageTileDrawer(images, grid.flags, grid.tileset.tileset_names);
   // Art connectivity is authored before the forest matte is removed. Using
@@ -339,7 +342,7 @@ export async function buildMapMesh(grid, opts = {}) {
   function requestFloor(t0, t1, t2, shadowBits, footShadow = 0, edge = null) {
     const lower = [t0, t1].filter(isVisible);
     const upper = isVisible(t2) ? [t2] : [];
-    if (!lower.length && !upper.length) return null;
+    if (!lower.length && !upper.length && !edge) return null;
     const key = 'F' + lower.join(',') + '|' + shadowBits + '|' + upper.join(',') + (footShadow ? '|S' + footShadow : '') + (edge ? '|E' + edge.key : '');
     const atlas = atlasFor(lower.concat(upper));
     const i = atlas.request(key, (ctx, x, y, f) => {
@@ -2834,10 +2837,17 @@ export async function buildMapMesh(grid, opts = {}) {
   // (a painted cliff's face is flush with the plateau over it - maphints highGround: it shades the ground at its foot only)
   const ao = (x, y, e) => (isSolid(x, y) && !(cliffFace[idx(x, y)] && solidTop[idx(x, y)] <= e + 0.05) ? 1 : 0);
   const floorReq = new Array(w * h), waters = [];
-  const border = opts.sunlit ? borders(grid, (ctx, id, x, y) => drawer.draw(ctx, id, x, y), {
+  // Slopes and wrapping floors use local replacement patches. The sign
+  // distinguishes the animated atlas, and zero means there is no quad.
+  const floorQuads = new Int32Array(w * h);
+  const backing = groundBacking(grid, {
+    floor: (x, y) => isFloorIdx(idx(x, y)) && !clear[idx(x, y)] && !slope[idx(x, y)],
+    sample: tileAvg, outdoor: opts.outdoor, opening: opts.openingGarden, openSky: opts.openSky, sideView: opts.sideView,
+  });
+  const border = backedBorders(backing, opts.sunlit ? borders(grid, (ctx, id, x, y) => drawer.draw(ctx, id, x, y), {
     level: (x, y) => { const i = idx(x, y); return valid(x, y) && isFloorIdx(i) && !slope[i] && !pit[i] && !clear[i] ? surfN(i) : null; },
     open: (x, y) => !!opts.outdoor || grid.terrainTag(x, y) === 2,
-  }) : null;
+  }) : null, drawer);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
     if (!isFloorIdx(i)) continue;
@@ -2868,6 +2878,10 @@ export async function buildMapMesh(grid, opts = {}) {
       waters.push(c);
       pending.push(() => { const b = bufFor(req.atlas, false); c.quads.push([b, b.n / 4, b.n / 4 + 1]); });
     }
+    if (!pool && (grid.map.scroll_type || slope[i])) pending.push(() => {
+      const buf = bufFor(req.atlas, false);
+      floorQuads[i] = (buf === bufs.anim ? -1 : 1) * (buf.n / 4 + 1);
+    });
     addQuad(req, [[x0, yn, z0], [x0, ys, z1], [x1, ys, z1], [x1, yn, z0]], shade, [0, 1, 0]);
   }
 
@@ -2887,6 +2901,20 @@ export async function buildMapMesh(grid, opts = {}) {
   };
   const tileColor = id => tileAvg(id).rgb.map(v => Math.min(248, Math.round(v / 8) * 8));   // (few distinct colours)
   const walkFloor = i => isFloorIdx(i) && !slope[i] && grid.anyPassable(i % w, (i / w) | 0);
+  // Keep the spans in the two terrain buffers. Resolve to chunk indices only
+  // for tiles actually demolished, even on maps with thousands of wall tops.
+  const spans = new Map(), terrain = [bufs.static, bufs.anim], builtTerrain = [];
+  const record = (key, first) => {
+    if (first === pending.length) return;
+    const start = pending[first], last = pending.length - 1;
+    pending[first] = () => { spans.set(key, terrain.map(b => b.n / 4)); start(); };
+    const end = pending[last];
+    pending[last] = () => { end(); spans.get(key).push(...terrain.map(b => b.n / 4)); };
+  };
+  const terrainParts = key => {
+    const span = spans.get(key);
+    return span ? builtTerrain.flatMap((list, i) => list.flatMap(g => quadRuns(g, span[i], span[i + 2]))) : [];
+  };
   let railCount = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const a = idx(x, y);
@@ -2907,7 +2935,7 @@ export async function buildMapMesh(grid, opts = {}) {
         id = isVisible(t1) ? t1 : grid.tile(ax, ay, 0);
       }
       if (!id || (id === grid.tile(at % w, (at / w) | 0, 2) && taken(at))) continue;   // (drawn upright already)
-      const req = requestColor(...tileColor(id));
+      const first = pending.length, req = requestColor(...tileColor(id));
       const sh = [1, 0.7, 0.7, 1];
       if (d === 6) {
         if (Math.abs(surfN(a) - surfN(b)) > 0.3 || Math.abs(surfS(a) - surfS(b)) > 0.3) continue;
@@ -2922,6 +2950,7 @@ export async function buildMapMesh(grid, opts = {}) {
         addQuad(req, [[x0, hh + r, Z], [x0, hh, Z], [x1, hh, Z], [x1, hh + r, Z]], sh, [0, 0, 1]);
         addQuad(req, [[x1, hh + r, Z], [x1, hh, Z], [x0, hh, Z], [x0, hh + r, Z]], sh, [0, 0, -1]);
       }
+      record(`${a}:${b}`, first);
       railCount++;
     }
   }
@@ -3044,7 +3073,7 @@ export async function buildMapMesh(grid, opts = {}) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
     if (!solid[i] || pit[i]) continue;
-    const top = solidTop[i], ref = solidBase[i];
+    const top = solidTop[i], ref = solidBase[i], first = pending.length;
     if (blockCell[i]) {
       const yb = ref * T, x0 = x * T, x1 = (x + 1) * T, z0 = y * T, z1 = (y + 1) * T, t1 = grid.tile(x, y, 1);
       addQuad(underBlock(x, y), [[x0, yb, z0], [x0, yb, z1], [x1, yb, z1], [x1, yb, z0]], [0.9, 0.9, 0.9, 0.9], [0, 1, 0]);
@@ -3081,6 +3110,7 @@ export async function buildMapMesh(grid, opts = {}) {
       addQuad(topReq, [[x0, yt, z0], [x0, yt, z1], [x1, yt, z1], [x1, yt, z0]], [ts, ts, ts, ts], [0, 1, 0]);
     }
     if (blockCell[i]) drawn(null);
+    else record(i, first);
   }
   // step faces between neighbouring surfaces at different heights: cliff-slope sides, pit walls,
   // raised floors meeting lower ones
@@ -3287,6 +3317,7 @@ export async function buildMapMesh(grid, opts = {}) {
   // doorway lintels: facade rows continue over the opening (from its top up), flush with the neighbours
   for (const d of doorways) {
     const { x, y, base, top, open } = d;
+    const first = pending.length;
     for (let row = 1; base + row < top - 0.02; row++) {
       if (row + 1 <= open + 1e-3) continue;          // this whole row is inside the opening
       const cy = y - row;
@@ -3303,6 +3334,9 @@ export async function buildMapMesh(grid, opts = {}) {
     const under = requestComposite(ownArt(x, y - 1)) || darkStone();
     const yy = (base + open) * T, x0 = x * T, x1 = (x + 1) * T, z0 = y * T, z1 = (y + 1) * T;
     addQuad(under, [[x0, yy, z0], [x1, yy, z0], [x1, yy, z1], [x0, yy, z1]], [0.3, 0.3, 0.3, 0.3], [0, -1, 0]);
+    // The projecting masonry belongs to the wall behind the door. The door
+    // picture, page and transfer have a separate lifetime.
+    record(`lintel:${idx(x, y - 1)}`, first);
     // a door drawn as a tile: on the front face, in the opening (seen from outside only, so walking in through
     // it shows the doorway, not its back)
     if (d.art) {
@@ -3499,7 +3533,6 @@ export async function buildMapMesh(grid, opts = {}) {
   const lyingProps = new Map();
   for (const thing of new Set(lyingThing.values())) {
     const { x, y0, y1 } = thing[0], n = thing.length, rows = y1 - y0 + 1;
-    if (n * rows > 30) continue;
     const cellsOf = m => thing.flatMap(c => Array.from({ length: m }, (_, k) => [c.x, y1 - k]));
     lyingProps.set(thing, { kind: 'low', x: x + (n - 1) / 2, y: (y0 + y1) / 2, w: n, d: rows, base: floorE[idx(x, y1)] || 0, h: LYING_H,
       feet: cellsOf(rows), cells: cellsOf(Math.max(rows, ...thing.map(c => c.pieces.length))), cols: thing.map(c => c.pieces.slice()), parts: [] });
@@ -3533,6 +3566,13 @@ export async function buildMapMesh(grid, opts = {}) {
 
   drawn(null);
   // ---- build atlases & meshes --------------------------------------------------
+  // Water below an opaque facade puts the composite in the animated
+  // atlas. Keep its first frame for loose stone, which shares one material.
+  const still = new Map();
+  for (const [key, i] of animAtlas.index) if (key.startsWith('O')) {
+    still.set(i, staticAtlas.request(`stone:${i}`, animAtlas.draws[i]));
+  }
+  const coreTile = requestColor(255, 255, 255);
   staticAtlas.build();
   animAtlas.build();
   // (each op adds its quads to one buffer: which of them are a breakable thing's)
@@ -3643,6 +3683,7 @@ export async function buildMapMesh(grid, opts = {}) {
   for (const [buf, mat] of meshes) {
     if (!buf.n) continue;
     const built = buf.geometries();
+    if (terrain.includes(buf)) builtTerrain[terrain.indexOf(buf)] = built;
     for (const prop of [...props, ...waters]) for (const [b, from, to] of prop.quads || []) if (b === buf) for (const geometry of built) prop.parts.push(...quadRuns(geometry, from, to));
     for (const geometry of built) {
       const mesh = new THREE.Mesh(geometry, mat);
@@ -3754,6 +3795,67 @@ export async function buildMapMesh(grid, opts = {}) {
 
   let frame = 0;
   const standsSolid = (x, y) => isSolid(x, y) && !blocksGone.has(idx(x, y));
+  const [u0, v0, u1, v1] = staticAtlas.uv(coreTile.i);
+  const blank = [(u0 + u1) / 2, (v0 + v1) / 2];
+  function stillUV([u, v, right, bottom]) {
+    const col = Math.floor(u * animAtlas.W / SLOT), row = Math.floor((1 - v) * animAtlas.H / SLOT);
+    const i = row * animAtlas.cols + col, slot = still.get(i);
+    if (slot === undefined) return [...blank, ...blank];
+    const [x, y] = animAtlas.uv(i), [a, b] = staticAtlas.uv(slot);
+    const sx = animAtlas.W / staticAtlas.W, sy = animAtlas.H / staticAtlas.H;
+    return [a + sx * (u - x), b + sy * (v - y), a + sx * (right - x), b + sy * (bottom - y)];
+  }
+  // The static map omits hidden sides. Reconstruct just the cells leaving
+  // the building, using their original atlas coordinates and baked light.
+  function masonryColumn(x, y, bottom, top, parts) {
+    const buf = new GeoBuf(), sides = { S: [], N: [], E: [], W: [] };
+    let roof, under;
+    for (const { geometry, saved, masonry } of parts) {
+      if (!masonry) continue;
+      const { position, normal, uv, color } = geometry.attributes;
+      for (let i = 0; i < saved.length; i += 6) {
+        const a = saved[i], b = saved[i + 2];
+        const row = { uv: [uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b)],
+          shade: [a, saved[i + 1], b, saved[i + 5]].map(j => color.getX(j)) };
+        if (masonry === 'animated') row.uv = stillUV(row.uv);
+        if (normal.getY(a) > 0) roof = row;
+        else if (normal.getY(a) < 0) under = row;
+        else {
+          row.lo = position.getY(b); row.hi = position.getY(a);
+          sides[normal.getX(a) ? normal.getX(a) > 0 ? 'E' : 'W' : normal.getZ(a) > 0 ? 'S' : 'N'].push(row);
+        }
+      }
+    }
+    const core = { uv: [...blank, ...blank], shade: [0.24, 0.13, 0.13, 0.24] };
+    for (const [name, rows] of Object.entries(sides)) {
+      let base = bottom;
+      const fill = (end, art) => {
+        if (end > base) buf.quad(faceCorners(name, x, y, base, end), art.uv, art.shade, NORMAL[name]);
+        base = end;
+      };
+      for (const row of rows.sort((a, b) => a.lo - b.lo)) {
+        if (row.hi <= base || row.lo >= top) continue;
+        if (row.lo > base) fill(row.lo, core);
+        const [u, vt, v, vb] = row.uv, scale = (vt - vb) / (row.hi - row.lo);
+        const end = Math.min(top, row.hi);
+        row.uv = [u, vb + scale * (end - row.lo), v, vb + scale * (base - row.lo)];
+        fill(end, row);
+      }
+      fill(top, core);
+    }
+    const a = x * T, b = y * T;
+    roof ||= core; under ||= core;
+    buf.quad([[a, top, b], [a, top, b + T], [a + T, top, b + T], [a + T, top, b]], roof.uv, roof.shade);
+    buf.quad([[a, bottom, b], [a + T, bottom, b], [a + T, bottom, b + T], [a, bottom, b + T]], under.uv, under.shade, [0, -1, 0]);
+    return buf.geometry();
+  }
+  function columns({ x, y, parts }) {
+    const i = idx(x, y), d = doorBelow.get(i);
+    const blocks = [masonryColumn(x, y, solidBase[i] * T, solidTop[i] * T, parts.filter(p => !p.door))];
+    if (d && d.base + d.open < d.top) blocks.push(masonryColumn(x, y + 1, (d.base + d.open) * T, d.top * T, parts.filter(p => p.door)));
+    return blocks;
+  }
+  const masonry = { material: matBody, blank, columns };
   return {
     group,
     wallHeight: baseH,
@@ -3769,11 +3871,32 @@ export async function buildMapMesh(grid, opts = {}) {
       falls: fallStats,
       terraceFit: terraceFit.slice(0, 60).map(r => `${r[1]} k${r[2]} got ${r[3]} (${r[4]}>${r[5]})`),
     },
-    staticAtlas, animAtlas, drawer, waters, border,
+    staticAtlas, animAtlas, drawer, waters, border, backing,
     props: props.filter(p => p.parts.length),            // the things that can be broken - breakables.js
     joinsBelow: connected, joinsBeside: hConnected,     // (upper, lower) / (left, right) tile ids: do their drawings meet
     eventPieces: new Map([...pieceAt.values()].map(p => [p.id, p.tile])),   // event id -> its tile, built here (opts.eventPieces)
     isSolid: standsSolid,
+    masonry,
+    buildingAt(x, y) {
+      const i = idx(x, y);
+      return valid(x, y) && (solid[i] === SOLID_WALL || solid[i] === SOLID_MASS) &&
+        !cliffFace[i] && Number.isNaN(cliffTop[i]) && !pit[i] && !slope[i] && solidTop[i] > solidBase[i] + 0.02;
+    },
+    wallParts(x, y) {
+      const i = idx(x, y), parts = terrainParts(i), door = doorBelow.get(i);
+      if (door) for (const p of terrainParts(`lintel:${i}`)) parts.push({ ...p, door });
+      for (const p of parts) p.masonry = builtTerrain[0]?.includes(p.geometry) ? 'static' : 'animated';
+      return parts;
+    },
+    floorParts(x, y) {
+      const ref = floorQuads[idx(x, y)], end = Math.abs(ref);
+      return end ? builtTerrain[ref < 0 ? 1 : 0].flatMap(g => quadRuns(g, end - 1, end)) : [];
+    },
+    railParts(x, y, nx, ny) {
+      const a = idx(x, y), b = idx(nx, ny);
+      return terrainParts(`${Math.min(a, b)}:${Math.max(a, b)}`);
+    },
+    isVoid: (x, y) => !valid(x, y) || !!empty[idx(x, y)] || solid[idx(x, y)] === SOLID_VOID,
     // a low block of the ground (a table, a counter, a stone): is there one, and is it broken away
     isBlock: (x, y) => valid(x, y) && !!blockCell[idx(x, y)],
     setBlock(x, y, there) { if (there) blocksGone.delete(idx(x, y)); else if (blockCell[idx(x, y)]) blocksGone.add(idx(x, y)); },

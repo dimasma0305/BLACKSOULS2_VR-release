@@ -175,6 +175,18 @@ export class Solids {
   // what others did to a piece since it was last shown
   heed(b) {
     const { o, body } = b;
+    if (b.rewound) {
+      // One sync on resume. Both interpolation endpoints must start at the
+      // rewound pose or the first physics frame snaps back to the future.
+      b.rewound = false;
+      this.thaw(b);
+      body.setTranslation(o.p, true); body.setRotation(o.q, true);
+      body.setLinvel(o.v, true); body.setAngvel(o.w, true);
+      b.p0.copy(o.p); b.p1.copy(o.p); b.p.copy(o.p);
+      b.q0.copy(o.q); b.q1.copy(o.q); b.v.copy(o.v); b.w.copy(o.w);
+      if (o[b.rest]) this.freeze(b);
+      return;
+    }
     if (b.frozen && !(o[b.rest] && near(o.p, b.p) && near(o.v, b.v) && near(o.w, b.w))) this.thaw(b);
     if (!near(o.p, b.p)) { v1.copy(o.p).sub(b.p); b.p0.add(v1); b.p1.add(v1); body.setTranslation(b.p1, true); b.p.copy(o.p); }
     if (!near(o.v, b.v)) { body.setLinvel(o.v, true); b.v.copy(o.v); }

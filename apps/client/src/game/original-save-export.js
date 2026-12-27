@@ -30,7 +30,8 @@ export async function originalSaveSlots() {
 // until the original importer can read its progress and inventory back.
 export function verifyOriginalSave(state, bytes) {
   const back = new GameState();
-  back.importRmSave(readOriginalSave(bytes).contents, 'check');
+  const { contents } = readOriginalSave(bytes);
+  back.importRmSave(contents, 'check');
   const result = back.toJSON();
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const ons = values => values.flatMap((value, id) => value ? [id] : []);
@@ -47,7 +48,9 @@ export function verifyOriginalSave(state, bytes) {
       && ['item', 'weapon', 'armor'].every(key => same(bag(state.party.kept?.[key]), bag(result.party.kept?.[key])))],
     ['actors', state.actors.every(actor => {
       const other = result.actors.find(value => value.id === actor.id);
-      return other && other.level === actor.level && other.hp === actor.hp && other.mp === actor.mp
+      // Check exact exported points before the VR opening curve rescales them on import.
+      const pools = other?.openingCurve ? contents.get('actors').data[actor.id] : other;
+      return other && other.level === actor.level && pools.hp === actor.hp && pools.mp === actor.mp
         && same(equipment(other.equips), equipment(actor.equips)) && same(other.partners || [], actor.partners || []);
     })],
   ].filter(([, ok]) => !ok).map(([key]) => key);

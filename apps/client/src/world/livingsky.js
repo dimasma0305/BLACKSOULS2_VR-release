@@ -43,6 +43,7 @@ export function noiseTexture() {
 
 const PARS = `
 uniform vec3 lsZenith, lsHorizon, lsSun, lsSunAt, lsCloud, lsShade, lsRidge;
+uniform vec4 lsSplit;    // clouds driven apart along a way (x, z), w: how wide
 uniform vec4 lsAmount;   // cover, stars, glow, how high the hills rise
 uniform float lsTime, lsNight;
 uniform sampler2D lsNoise;
@@ -76,10 +77,17 @@ vec3 livingSky(vec3 d) {
   c = mix(c, mix(lsSun * 1.35, lsSun * (0.82 + 0.3 * lsFbm(d.xy * 9.0)), lsNight), smoothstep(disc - 0.0004, disc + 0.0001, dot(d, lsSunAt)));
   if (d.y > 0.012) {
     vec2 p = d.xz / (d.y + 0.16) * 0.085 + vec2(lsTime * 0.0011, lsTime * 0.00045);
-    float n = lsFbm(p), edge = 0.76 - 0.5 * lsAmount.x;
-    float body = smoothstep(edge, edge + 0.24, n);
+    float n = lsFbm(p), edge = 0.76 - 0.5 * max(lsAmount.x, 0.95 * lsSplit.w);      // (what is driven apart piles up at the sides)
+    float body = smoothstep(edge, edge + 0.24, n), torn = 0.0;
+    if (lsSplit.w > 0.001) {
+      vec2 q = d.xz / (d.y + 0.16);
+      float on = dot(q, lsSplit.xz), off = abs(q.x * lsSplit.z - q.y * lsSplit.x) + (n - 0.5) * 0.35, wide = lsSplit.w * (0.55 + 0.16 * max(on, 0.0)) * smoothstep(-0.9, 0.5, on);
+      body *= smoothstep(wide * 0.75, wide * 1.15 + 0.03, off);
+      torn = exp(-abs(off - wide * 1.05) * 9.0) * lsSplit.w * body;
+    }
     float under = lsFbm(p + lsSunAt.xz * 0.02) - n;    // (thicker toward the sun: this side lies in its shade)
     vec3 cloud = mix(lsCloud, lsShade, clamp(0.1 + under * 4.0 + body * 0.42, 0.0, 1.0));
+    cloud += (lsSun * 0.5 + 0.12) * torn;
     cloud += lsSun * pow(toSun, 10.0) * (1.0 - body) * 0.45;
     c = mix(c, mix(lsHorizon, cloud, smoothstep(0.0, 0.3, up)), body * smoothstep(0.012, 0.16, d.y) * 0.94);
   }
@@ -104,6 +112,7 @@ export function makeLivingSky(look) {
     lsSunAt: { value: new THREE.Vector3(at.x, at.y, at.z) }, lsCloud: { value: linear(look.cloud) }, lsShade: { value: linear(look.shade) },
     lsRidge: { value: linear(look.ridge) }, lsAmount: { value: new THREE.Vector4(look.cover, look.stars, look.glow, look.tall) },
     lsTime: { value: 0 }, lsNight: { value: look.night ? 1 : 0 }, lsNoise: { value: noiseTexture() },
+    lsSplit: { value: new THREE.Vector4(1, 0, 0, 0) },
   };
   const mat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
   mat.onBeforeCompile = shader => {

@@ -5,6 +5,7 @@
 import { $data } from '../data/data.js';
 import { G } from '../core/globals.js';
 import { tr } from '../ui/i18n.js';
+import { skillOf } from './skill-library.js';
 import { itemData } from './state.js';
 import { stripEscapes } from '../ui/ui.js';
 
@@ -42,7 +43,7 @@ export function macroName(m) { return tr('매크로 {n}', { n: m.id }); }
 // what a step is: the weapon / armour / item / skill (null: none of that number)
 export function stepData(s) {
   if (!s) return null;
-  if (s.kind === 'skill') return $data.skills[s.id] || null;
+  if (s.kind === 'skill') return skillOf(s.kind, s.id, $data.skills);
   if (s.kind === 'item') return $data.items[s.id] || null;
   return itemData(s.kind, s.id) || null;
 }

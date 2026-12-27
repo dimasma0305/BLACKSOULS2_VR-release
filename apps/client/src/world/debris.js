@@ -3,6 +3,7 @@
 // that stays where it stood. A few instanced draws; no lights, and nothing that stops anyone: who walks through kicks them.
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { RubbleGPU, CELL, HEADS, SMALL } from './rubble-gpu.js';
 import { TS } from './tiles.js';
 
 export const T = 1.5;                                 // metres a tile (mapmesh.js)
@@ -11,10 +12,10 @@ export const MAX_BLOCKS = 1200;
 export const WEIGHT = { k: 1 };
 // the water pieces may fall into (scenery.js): at(x, z): { level, y } - its surface and its bed (m) - or null; splash(x, z, level, size, fast)
 export const POND = { at: null, splash: null };
-const GRAVITY = 14, BOUNCE = 0.28, GRIP = 0.55, STILL = 0.3, SMALL = 0.11;             // SMALL: m; a chip, which nothing need go round
+const GRAVITY = 14, BOUNCE = 0.28, GRIP = 0.55, STILL = 0.3;
 const SPLIT = 0.17;                                   // m: what a blade still cuts in two
 const at3 = new THREE.Vector3(), go3 = new THREE.Vector3();
-const KINDS = 5, CELL = 0.55, HEADS = 4096;
+const KINDS = 5;
 // how long a piece is each way, of its size: stone, wood, a roof's tile
 const FORMS = { rock: [[1, 0.78, 0.86], [1, 0.55, 0.8], [0.9, 0.86, 0.94], [1, 0.62, 0.66]], splinter: [[1.7, 0.2, 0.34], [1.35, 0.26, 0.26], [1.9, 0.16, 0.5]], tile: [[1, 0.2, 0.8], [0.8, 0.18, 0.62]] };
 const m4 = new THREE.Matrix4(), s3 = new THREE.Vector3(), size3 = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), way = new THREE.Vector3();
@@ -93,21 +94,29 @@ export class Debris {
     const b = this.blocks[i]; b.big = Math.max(b.half[0], b.half[1], b.half[2]);
     this.dirty = true; this.thrown = (this.thrown || 0) + 1;
   }
+  repose(b) { frame(b); b.set = false; this.dirty = true; }
   // floorAt(x, z): the floor there in metres; wallAt(x, z, y): the top of a wall there, or -Infinity (y: how high the piece is)
   update(dt, floorAt, wallAt) {
+    if (this.gpu) dt = this.gpu.receive(this, dt);
     const crowd = this.crowd = this.blocks.reduce((n, b) => n + !b.rest, 0), moving = crowd > 0;
     if (dt > 0 && moving) {
-      const steps = dt > 0.026 && crowd < CROWD ? 2 : 1;
-      for (let n = 0; n < steps; n++) this.step(dt / steps, floorAt, wallAt);
+      if (crowd > CROWD) this.gpu ||= RubbleGPU.create(this.max);
+      if (crowd <= CROWD || !this.gpu?.send(this, dt, GRAVITY * WEIGHT.k, POND, floorAt, wallAt)) {
+        const steps = dt > 0.026 && crowd < CROWD ? 2 : 1;
+        for (let n = 0; n < steps; n++) this.step(dt / steps, floorAt, wallAt);
+      }
     }
     if (moving) this.watch = this.max * 2;
     if (dt > 0 && this.watch > 0) this.lookAfter(floorAt, wallAt);
     if (!moving && !this.dirty && !this.moving) return;
+    const predict = this.gpu?.carry || 0;
     this.dirty = false;
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i];
       if (b.rest && b.set) continue;
-      m4.compose(s3.set(b.x, b.y, b.z), b.q, b.size ? size3.set(b.half[0] * 2, b.half[1] * 2, b.half[2] * 2) : size3.setScalar(0));
+      s3.set(b.x, b.y, b.z);
+      if (predict && !b.rest) { s3.x += b.vx * predict; s3.y += b.vy * predict; s3.z += b.vz * predict; }
+      m4.compose(s3, b.q, b.size ? size3.set(b.half[0] * 2, b.half[1] * 2, b.half[2] * 2) : size3.setScalar(0));
       const mesh = this.meshes[i % KINDS];
       mesh.setMatrixAt(Math.floor(i / KINDS), m4); mesh.instanceMatrix.needsUpdate = true;
       b.set = b.rest;
@@ -349,6 +358,7 @@ export class Debris {
   }
   removeStump(mesh) { this.stumps.remove(mesh); mesh.geometry.dispose(); for (const c of mesh.children) if (c.userData.own) c.geometry.dispose(); }
   dispose() {
+    this.gpu?.dispose(); this.gpu = null;
     this.root.parent?.remove(this.root);
     for (const s of [...this.stumps.children]) this.removeStump(s);
     for (const m of this.meshes) { m.dispose(); m.geometry.dispose(); }

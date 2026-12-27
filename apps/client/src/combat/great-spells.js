@@ -97,8 +97,12 @@ export class GreatSpells {
     dir.normalize();
     const enemy = aim.enemy || this.met(head, dir, slope, aim.point), at = enemy ? enemy.worldPos(new THREE.Vector3()) : aim.point.clone();
     at.y = this.floor(at.x, at.z);
-    const s = this.add(form, obj, at, { deed: true, k: sizeOf(hold), from: from.clone(), dx: dir.x, dz: dir.z, scope: obj.scope, target: enemy, foes, each: blows.each, left: blows.all, done: new Map(), menu: c._menuWeaponContext || null });
-    DEEDS[form].begin?.(this, s, { head, dir });
+    const menu = c._menuWeaponContext || null;
+    const begin = () => {
+      const s = this.add(form, obj, at, { deed: true, k: sizeOf(hold), from: from.clone(), dx: dir.x, dz: dir.z, scope: obj.scope, target: enemy, foes, each: blows.each, left: blows.all, done: new Map(), menu });
+      DEEDS[form].begin?.(this, s, { head, dir });
+    };
+    if (!c.fracture?.defer(begin)) begin();
     return true;
   }
   // the first one stood in the way one looks, though one looks over its head (a hollow is lower than the eye)
@@ -122,20 +126,23 @@ export class GreatSpells {
     const dir = way ? new THREE.Vector3(way.x, 0, way.z) : G.player.forwardVec().clone().setY(0);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
     dir.normalize();
-    const s = this.add(name, obj, { x: at.x, y: floor, z: at.z }, { k: Math.max(0.45, r / look.reach), foe: e, up: e ? (e.hover || 0) + e.h * 0.5 : 0.4, dx: dir.x, dz: dir.z, first, hit: { x: at.x, y: floor, z: at.z }, me: { x: head.x, y: head.y, z: head.z } });
-    // (the blade is in them already: it is not drawn back first)
-    s.quick = this.art && !fresh;
-    if (!ARM[name] && obj.damage?.type || name === 'cloud') this.combat.breach?.scorch?.({ x: at.x, y: e ? floor : at.y, z: at.z }, Math.min(2.6, Math.max(0.55, r * 0.55)), obj);
-    s.floor = floor;
-    if (name === 'cut') this.cut(s, head);
-    if (name === 'sweep') Object.assign(s, { x: head.x, y: this.floor(head.x, head.z), z: head.z, k: 1 });
-    // (a cut that was swung at someone and one into the open alike: strikeAll gives no one for it)
-    if (ARM[name]) this.arm(s, name, head, !e && !(fresh && obj.scope !== 2 && name !== 'cut'), strokes, fresh || this.art);
-    if (TOLL[name] && [1, 2, 5, 6].includes(obj.damage?.type)) this.toll(s, TOLL[name], at, e);
-    if (name === 'thrust') Object.assign(s, { x: head.x, y: head.y - 0.45, z: head.z, k: 1, len: Math.max(LAND.thrust.reach, Math.hypot(at.x - head.x, at.z - head.z) + 1.5) });
-    if (name === 'nova') this.combat.breach?.jolt?.(s, 4.5, 1);
-    if (name === 'quake') { s.life = this.lasts(s, name, 1); this.quake(s, r); }
-    if (s.move?.shake) this.after(drawn(s) + (L0[name] ?? 0.05), () => this.shake(at, s.move.shake * (s.quick ? 0.6 : 1)));
+    const art = this.art, land = () => {
+      const s = this.add(name, obj, { x: at.x, y: floor, z: at.z }, { k: Math.max(0.45, r / look.reach), foe: e, up: e ? (e.hover || 0) + e.h * 0.5 : 0.4, dx: dir.x, dz: dir.z, first, hit: { x: at.x, y: floor, z: at.z }, me: { x: head.x, y: head.y, z: head.z } });
+      // (the blade is in them already: it is not drawn back first)
+      s.quick = art && !fresh;
+      if (!ARM[name] && obj.damage?.type || name === 'cloud') this.combat.breach?.scorch?.({ x: at.x, y: e ? floor : at.y, z: at.z }, Math.min(2.6, Math.max(0.55, r * 0.55)), obj);
+      s.floor = floor;
+      if (name === 'cut') this.cut(s, head);
+      if (name === 'sweep') Object.assign(s, { x: head.x, y: this.floor(head.x, head.z), z: head.z, k: 1 });
+      // (a cut that was swung at someone and one into the open alike: strikeAll gives no one for it)
+      if (ARM[name]) this.arm(s, name, head, !e && !(fresh && obj.scope !== 2 && name !== 'cut'), strokes, fresh || art);
+      if (TOLL[name] && [1, 2, 5, 6].includes(obj.damage?.type)) this.toll(s, TOLL[name], at, e);
+      if (name === 'thrust') Object.assign(s, { x: head.x, y: head.y - 0.45, z: head.z, k: 1, len: Math.max(LAND.thrust.reach, Math.hypot(at.x - head.x, at.z - head.z) + 1.5) });
+      if (name === 'nova') this.combat.breach?.jolt?.(s, 4.5, 1);
+      if (name === 'quake') { s.life = this.lasts(s, name, 1); this.quake(s, r); }
+      if (s.move?.shake) this.after(drawn(s) + (L0[name] ?? 0.05), () => this.shake(at, s.move.shake * (s.quick ? 0.6 : 1)));
+    };
+    if (!this.combat.fracture?.defer(land)) land();
   }
   // its shot went through a tree: it bursts there too. Whether it has a way to
   through(obj, at) {
@@ -153,10 +160,10 @@ export class GreatSpells {
     const mid = { x: at.x, y: e ? low + 1 : Math.max(at.y ?? low, low + 0.4), z: at.z };
     const strike = () => {
       c.breach?.stain?.(mid, L.wide * k, groundKind(s.obj));
-      c.breakables?.blast({ ...mid, y: low }, L.wide * k, L.power);
+      c.breakables?.blast({ ...mid, y: low }, L.wide * k, L.power, undefined, s.obj.hit_type);
       const top = L.shaft && works?.peak(mid.x, mid.z, 0.9);
       if (top) { const line = []; for (let y = top.y; y > low; y -= 0.4) line.push({ x: top.x, y, z: top.z }); works.bore(line, L.shaft * k); }
-      else works?.strike(mid, 0.55 + 0.3 * L.wide * k, null);
+      else works?.strike(mid, 0.55 + 0.3 * L.wide * k, null, undefined, s.obj.hit_type);
     };
     if (!L.draw) { strike(); return; }
     // (it draws in for as long as it is seen to, then lets go)
@@ -241,6 +248,7 @@ export class GreatSpells {
     return hit;
   }
   strike(s, e, at) {
+    if (s.cheat) { this.combat.cheat.hurt(s, e, s.c.share, at); return; }
     const c = this.combat, hit = () => c.applyUsableToEnemy(e, s.obj, new THREE.Vector3(at.x, at.y || 0, at.z), { seen: true });
     if (e.alive && !e.hidden) { if (s.menu) c.withMenuWeapon(s.menu, hit); else hit(); }
   }
@@ -254,9 +262,9 @@ export class GreatSpells {
   ground(s, at, r) { this.combat.groundMagic?.burst(s.obj, at3(at), r); }
   smash(at, r, power, dig = 0) {
     const c = this.combat;
-    c.breakables?.blast(at3(at), r, power);
+    c.breakables?.blast(at3(at), r, power, undefined, this.casting?.hit_type);
     if (dig) c.breach?.blast(at3(at), dig, power, this.casting || null);
-    G.sandbox?.works?.blast(at3(at, 0.6), r, power);
+    G.sandbox?.works?.blast(at3(at, 0.6), r, power, undefined, this.casting?.hit_type);
     G.scenery?.gust(at3(at), r * 2);
   }
   pieces() { return [this.combat.breakables?.debris, this.combat.breach?.debris, G.sandbox?.works?.debris, G.sandbox?.works?.slabs].filter(Boolean); }
@@ -286,7 +294,7 @@ export class GreatSpells {
   // what was burnt, broken or dug there is whole again
   mend(at, r) {
     this.douse(at, r, true);
-    if (this.combat.breach?.on) this.combat.breach.fill?.(at.x, at.z, r);
+    if (this.combat.breach?.on || this.combat.breach?.chaos?.on) this.combat.breach.fill?.(at.x, at.z, r);
     if (this.combat.breakables?.on) this.combat.breakables.regrow?.(at.x, at.z, r);
     G.sandbox?.works?.regrow(at.x, at.z, r);
   }
@@ -343,7 +351,7 @@ export class GreatSpells {
       if (!done && !o.whole) c.breach?.gash?.({ x: o.x, z: o.z }, o.half * 0.9, o.way, 1);
       if (name === 'cut' || cuts.length) return;
       const a = Math.cos(o.way), b = Math.sin(o.way), steps = Math.max(1, Math.round(o.half));
-      for (let i = -steps; i <= steps; i += 2) c.breakables?.blast(at3({ x: o.x + a * o.half * i / (steps + 1), y: s.floor ?? s.y, z: o.z + b * o.half * i / (steps + 1) }), 0.75, A.power);
+      for (let i = -steps; i <= steps; i += 2) c.breakables?.blast(at3({ x: o.x + a * o.half * i / (steps + 1), y: s.floor ?? s.y, z: o.z + b * o.half * i / (steps + 1) }), 0.75, A.power, undefined, s.obj.hit_type);
       G.scenery?.gust(at3(o), 3);
     });
     if (name === 'cut') return;
@@ -351,18 +359,18 @@ export class GreatSpells {
       G.sandbox?.works?.cleave(o, true); c.breakables?.blade(o, A.power + 1);
       if (o.round) return;
       const at = new THREE.Vector3(o.x, o.y, o.z), dir = new THREE.Vector3(s.dx, 0, s.dz), line = { turn: o.roll, thin: name === 'claw' ? 0.11 : 0.16, r: Math.min(o.half, 1.9) };
-      if (A.wall) c.breach?.hit?.(at, dir, A.wall, undefined, null, line); else c.breach?.score?.(at, dir, line);
+      if (A.wall) c.breach?.hit?.(at, dir, A.wall, undefined, s.obj, line); else c.breach?.score?.(at, dir, line);
     });
     // (a point goes in where one looks, deeper with every stroke)
     if (name === 'thrust') for (let i = 0; i < Math.min(4, n + 1); i++) this.after(0.04 + i * 0.05, () => {
       const aim = open ? c.readyAim?.() : null, at = aim?.origin || new THREE.Vector3(head.x, head.y - 0.45, head.z), to = aim?.dir || new THREE.Vector3(s.dx, 0, s.dz);
-      G.sandbox?.works?.hit?.(at, to, 1.1, L.reach);
+      G.sandbox?.works?.hit?.(at, to, 1.1, L.reach, undefined, s.obj.hit_type);
     });
     this.after(drawn(s) + (L.fall || 0.05), () => {
       const y = s.floor ?? s.y, at = { x: s.x, y, z: s.z };
-      if (A.dig) c.breach?.crater?.(at3(at), A.dig * s.k * (0.85 + Math.min(0.5, (s.obj.mp_cost || 0) / 50)), true, null);
-      if (A.power && !cuts.length) { c.breakables?.blast(at3(at), A.wide * s.k, A.power); if (name !== 'thrust') G.sandbox?.works?.blast(at3(at, 0.6), A.wide * s.k, A.power); }
-      if (A.wall && !cuts.length) c.breach?.hit?.(at3(at, 1), new THREE.Vector3(s.dx, 0, s.dz), A.wall, undefined, null);
+      if (A.dig) c.breach?.crater?.(at3(at), A.dig * s.k * (0.85 + Math.min(0.5, (s.obj.mp_cost || 0) / 50)), true, null, { type: s.obj.hit_type });
+      if (A.power && !cuts.length) { c.breakables?.blast(at3(at), A.wide * s.k, A.power, undefined, s.obj.hit_type); if (name !== 'thrust') G.sandbox?.works?.blast(at3(at, 0.6), A.wide * s.k, A.power, undefined, s.obj.hit_type); }
+      if (A.wall && !cuts.length) c.breach?.hit?.(at3(at, 1), new THREE.Vector3(s.dx, 0, s.dz), A.wall, undefined, s.obj);
       if (A.shake) this.shake(at, A.shake);
       if (name === 'rush') for (let i = 0; i < 5; i++) this.dust({ x: at.x - s.dx * i * 0.6, y, z: at.z - s.dz * i * 0.6 }, 1, 0.7);
     });

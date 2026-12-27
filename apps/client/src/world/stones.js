@@ -18,7 +18,7 @@ const key = (i, j, k) => i + j * 512 + k * 262144;
 const cellKey = (x, y) => x + y * 512;
 export const CHUNK = PER * 4;                          // stones along a side of what is drawn at once
 const TALL = 14;                                       // ... and up
-const chunkOf = (i, j, k) => Math.floor(i / CHUNK) + Math.floor(j / CHUNK) * 512 + Math.floor(k / TALL) * 262144;
+export const chunkOf = (i, j, k) => Math.floor(i / CHUNK) + Math.floor(j / CHUNK) * 512 + Math.floor(k / TALL) * 262144;
 
 // each building: [w, h] tiles and the stones of it, by stone from its north-west corner
 const ring = (w, h, fn) => { for (let j = 0; j < h * PER; j++) for (let i = 0; i < w * PER; i++) {
@@ -213,7 +213,9 @@ export class Stones {
   blast({ x, y, z }, r) {
     const out = [], span = Math.ceil(r * 1.3 / STONE / PER) + 1, cx = Math.floor(x / STONE / PER), cy = Math.floor(z / STONE / PER);
     for (let j = cy - span; j <= cy + span; j++) for (let i = cx - span; i <= cx + span; i++) {
-      for (const s of this.cells.get(cellKey(i, j))?.stones || []) {
+      const c = this.cells.get(cellKey(i, j));
+      if (!c?.left) continue;
+      for (const s of c.stones) {
         if (s.gone !== null) continue;
         const d = Math.hypot((s.i + 0.5) * STONE - x, s.floor + (s.k + 0.5) * STONE - y, (s.j + 0.5) * STONE - z);
         if (d <= r * SOFT[s.mat] * (0.82 + 0.3 * (((s.i * 7 + s.j * 13 + s.k * 5) % 10) / 10))) out.push(s);
@@ -346,11 +348,19 @@ export class Stones {
   sink(x, z, r) {
     const out = [], fell = [], wide = STONE * PER;
     for (const c of this.cells.values()) if (c.left && Math.hypot((c.x + 0.5) * wide - x, (c.y + 0.5) * wide - z) <= r) for (const s of c.stones) if (s.gone === null) (s.k < 1 ? out : fell).push(s);
-    const both = [...out, ...fell];
-    if (!both.length) return { out, fell };
-    for (const s of both) s.gone = this.time;
-    fell.push(...this.settle(new Set(both.map(s => s.b))));
-    this.bruise(out); for (const s of fell) this.soil(s);
+    if (!out.length && !fell.length) return { out, fell };
+    const touched = new Set();
+    for (const list of [out, fell]) for (const s of list) { s.gone = this.time; touched.add(s.b); }
+    // A blast can swallow the entire structure. Only remaining masonry can
+    // carry a load or display a crack. Still dirty its mesh and collision.
+    for (const b of touched) if (!this.own[b].some(s => s.gone === null)) {
+      for (const c of this.plots[b]) this.count(c);
+      touched.delete(b);
+    }
+    if (touched.size) fell.push(...this.settle(touched));
+    for (const s of out) if (!touched.has(s.b)) this.soil(s);
+    this.bruise(out.filter(s => touched.has(s.b)));
+    for (const s of fell) this.soil(s);
     this.revision++;
     return { out, fell };
   }
@@ -427,14 +437,25 @@ export class Stones {
   }
   // those gone since a moment (`time` then) stand again
   restore(since) {
+    const changed = new Set();
     let n = 0;
     for (const s of this.all.values()) {
-      if (s.gone !== null && !s.lost && s.gone >= since) { s.gone = null; n++; }
-      if (s.past) while (s.past.length && s.past.at(-1).at >= since) { s.parts = s.past.pop().parts; this.soil(s); n++; }
+      if (s.gone !== null && !s.lost && s.gone >= since) { s.gone = null; changed.add(s.b); this.soil(s); n++; }
+      if (s.past) while (s.past.length && s.past.at(-1).at >= since) { s.parts = s.past.pop().parts; changed.add(s.b); this.soil(s); n++; }
     }
     if (!n) return 0;
-    this.weighed(); this.heal();
-    for (const c of this.cells.values()) this.count(c);
+    // Recalculate support and cracks only in buildings that gained stones.
+    // Re-bruising every other ruin can dominate a partial rewind.
+    for (const b of changed) {
+      const layer = this.layers[b], now = layer.map(() => 0), absent = [];
+      for (const s of this.own[b]) {
+        if (s.gone === null) now[s.k]++; else absent.push(s);
+        if (s.hurt) { this.soil(s); s.hurt = false; }
+      }
+      for (let i = 0; i < layer.length; i++) layer[i] = Math.max(layer[i], now[i]);
+      this.bruise(absent);
+      for (const c of this.plots[b]) this.count(c);
+    }
     this.revision++;
     return n;
   }

@@ -4,6 +4,7 @@ import { bonfireShown, bonfirePickable } from '../data/scriptdata.js';
 import * as THREE from 'three';
 import { G, magicOn } from '../core/globals.js';
 import { tr, lang as uiLang } from './i18n.js';
+import { skillCostText } from './skill-cost.js';
 import { Hangul, KO_KEYS, KO_SHIFT } from './hangul.js';
 import { $data, destinationName, loadMapNames } from '../data/data.js';
 import { loadCanvas } from '../data/assets.js';
@@ -16,6 +17,7 @@ import * as J from '../game/skilljudge.js';
 import { WALL_VOLUMES, wallSample } from '../combat/bladefx.js';
 import { MacroMenuPart } from './macro-menu.js';
 import { CheatMenuPart } from './cheat-menu.js';
+import { PlayerStatsMenuPart } from './player-stats-menu.js';
 import { SandboxMenuPart } from './sandbox-menu.js';
 import { battlerEffects, effectsKey, fitLabel } from './battler-status.js';
 import { NavigationMap } from './navigation-map.js';
@@ -1469,7 +1471,7 @@ export class UI {
     const index = this.choice.visible && this.choice.items.length === items.length ? Math.max(0, this.choice.index) : 0;
     this.choice.open(n.code ? n.title || '' : tr('수량 / 숫자 입력'), items, {
       index,
-      footer: G.vr ? tr('스틱 좌우: 자릿수 · 상하: 값 · A/트리거: 결정') : n.code ? tr('←→ 자릿수 · ↑↓ 값 · Enter 결정') : tr('←→ 자릿수 · ↑↓ 값 · Home 최대 · End 0 · Enter 결정'),
+      footer: G.vr ? tr('스틱 좌우: 자릿수 · 상하: 값 · A/트리거: 결정') : n.allowTyping ? tr('숫자 입력 · Backspace 삭제 · Enter 결정') : n.code ? tr('←→ 자릿수 · ↑↓ 값 · Enter 결정') : tr('←→ 자릿수 · ↑↓ 값 · Home 최대 · End 0 · Enter 결정'),
     });
     this.layoutPanels();
   }
@@ -1497,6 +1499,23 @@ export class UI {
       if (input.keyPressed('ArrowLeft') || input.keyPressed('KeyA')) move = -1;
       if (input.keyPressed('ArrowUp') || input.keyPressed('KeyW')) turn = 1;
       if (input.keyPressed('ArrowDown') || input.keyPressed('KeyS')) turn = -1;
+      if (n.allowTyping) {
+        if (move || turn || input.keyPressed('Home') || input.keyPressed('End')) n.typed = undefined;
+        for (const code of n.presses || input.keys) {
+          if (!input.keyPressed(code)) continue;
+          const digit = /^(?:Digit|Numpad)(\d)$/.exec(code);
+          if (digit) {
+            n.typed = Math.min(n.max, (n.typed ?? 0) * 10 + Number(digit[1]));
+          } else if (code === 'Backspace') {
+            n.typed = Math.floor((n.typed ?? n.value) / 10);
+          } else continue;
+          n.value = n.typed;
+          n.cursor = 0;
+          this.drawNumber();
+        }
+        if (n.presses) n.presses.length = 0;
+        if (input.keyPressed('Backspace')) return; // normally also Cancel
+      }
       if (input.keyPressed('Home')) { n.value = n.max; this.drawNumber(); }
       if (input.keyPressed('End')) { n.value = n.min; this.drawNumber(); }
     }
@@ -2097,11 +2116,11 @@ export class UI {
     });
   }
   // the game's number input (as Input Number shows it), for a number of this layer: resolves to the number, or null
-  askNumber(title, prompt, digits, value = 0, group = 0) {
+  askNumber(title, prompt, digits, value = 0, group = 0, range = null) {
     this.list.close();
     return new Promise(resolve => {
-      this.showMessage({ face: '', lines: [prompt], position: 2, number: {
-        digits, value, code: true, group, title, cursor: digits - 1,
+      this.showMessage({ face: '', lines: [prompt], position: 2, instant: !!range, number: {
+        digits, value, code: true, group, title, cursor: range ? 0 : digits - 1, range, allowTyping: !!range,
         onDone: v => resolve(v), onCancel: () => resolve(null),
       } });
     });
@@ -2274,7 +2293,7 @@ export class UI {
       const y = currencyY + 44, x = bonus.icon ? 62 : 24;
       if (bonus.icon) drawIcon(ctx, bonus.icon, 24, y - 14, 28);
       ctx.font = `25px ${FONT}`;
-      write(fitLabel(ctx, tr('보너스 행동 ×{n}', { n: bonus.count }), canvas.width - x - 24), x, y,
+      write(fitLabel(ctx, (G.combat?.fracture?.supported ? '[L Grip + R3] ' : '') + tr('보너스 행동 ×{n}', { n: bonus.count }), canvas.width - x - 24), x, y,
         canvas.width - x - 24, 25, 'left', textColor(16));
     }
     if (shown.length) {
@@ -2315,7 +2334,7 @@ export class UI {
     if (key === this.lastHud) return;
     this.lastHud = key;
     const result = paintDesktopHud({ hud: this.hud, status: this.statusPanel, leader, stamina, sen, menuVar, faceCanvas: this.desktopFace,
-      currency: { amount: G.state.party.gold, unit: $data.system.currency_unit }, effects, bonus,
+      currency: { amount: G.state.party.gold, unit: $data.system.currency_unit }, effects, bonus, fractureKey: G.combat?.fracture?.supported,
       helpers: { windowBg, drawIcon, textColor, fitLabel, stripEscapes, tr, FONT } });
     this.hudPaintHeight = result.height;
     this.desktopStatusVisible = result.statusVisible;
@@ -2485,7 +2504,7 @@ export class UI {
     return false;
   }
   reopenMain(id) {
-    if (['turn', 'speed', 'diff', 'options', 'spectator'].includes(id)) { this.showSettingsMenu(id); return; }
+    if (['turn', 'speed', 'diff', 'options', 'playerStats', 'spectator'].includes(id)) { this.showSettingsMenu(id); return; }
     if (['map', 'load', 'coop', 'macros', 'sandbox', 'cheats', 'adjust', 'settings'].includes(id)) { this.showToolsMenu(id); return; }
     const order = ['items', 'skills', 'equip', 'status', 'oath', 'save', 'title', 'tools'];
     this.menuIndex = id === 'tools' ? this.mainReturnIndex || 0 : Math.max(0, order.indexOf(id)); this.showMainMenu();
@@ -2512,6 +2531,8 @@ export class UI {
     const s = G.settings;
     this.menuGroup(tr('설정'), [
       { text: tr('전투·화면 설정'), id: 'options' },
+      { text: tr('플레이어 능력치'), id: 'playerStats', enabled: !G.coop?.active && !!G.state?.party?.leader?.(),
+        desc: G.coop?.active ? tr('협동 플레이에서는 쓸 수 없습니다') : this.statSaveHint() },
       { text: tr('회전 방식: {v}', { v: s.snapTurn ? tr('스냅 {a}°', { a: s.snapAngle }) : tr('부드럽게') }), id: 'turn' },
       { text: tr('이동 속도: {v} m/s', { v: s.moveSpeed.toFixed(1) }), id: 'speed' },
       { text: tr('난이도(적 공격력): ×{v}', { v: s.difficulty.toFixed(2) }), id: 'diff' },
@@ -2529,6 +2550,7 @@ export class UI {
       case 'resume': this.closeMenu(); break;
       case 'tools': this.showToolsMenu(); break;
       case 'settings': this.showSettingsMenu(); break;
+      case 'playerStats': this.showPlayerStats(); break;
       case 'items': this.showItems(); break;
       case 'skills': this.showSkills(); break;
       case 'equip': this.showEquipSlots(); break;
@@ -2696,11 +2718,11 @@ export class UI {
       this.skillProfile?.open('grid'); return;
     }
     const items = a.allSkills().map(s => {
-      const cost = a.skillMpCost(s), hpCost = a.skillHpCost(s);
+      const cost = skillCostText(a, s, G.combat?.skillUseStatus?.(s), true);
       const slot = quickSlotOf({ kind: 'skill', id: s.id });
       const ok = a.skillTypeUsable(s) && !a.skillSealed(s.id);
       return { text: s.name, icon: s.icon_index, id: s.id, desc: s.description, enabled: ok,
-        right: `${slot >= 0 ? `[${slot + 1}] ` : ''}${cost ? 'MP' + cost : hpCost ? 'HP' + hpCost : ''}` };
+        right: `${slot >= 0 ? `[${slot + 1}] ` : ''}${cost}` };
     });
     this.grid.open(tr('스킬'), [{ label: $data.system.skill_types?.[1] || tr('스킬'), items }], {
       tab: 0,
@@ -2721,8 +2743,8 @@ export class UI {
     const status = G.combat?.skillUseStatus(s), effective = status?.skill || s;
     const aimed = effective.scope >= 1 && effective.scope <= 6;
     this.grid.close();
-    const cost = a.skillMpCost(effective), hpCost = a.skillHpCost(effective);
-    this.list.open(`${stripEscapes(s.name)}${cost ? `  (MP ${cost})` : hpCost ? `  (HP ${hpCost})` : ''}`, [
+    const cost = skillCostText(a, s, status, true);
+    this.list.open(`${stripEscapes(s.name)}${cost ? `  (${cost})` : ''}`, [
       { text: tr('사용'), id: 'use', enabled: !!status?.ok,
         desc: !status?.ok ? status?.reason || tr('사용할 수 없습니다') : aimed
           ? tr('가까이 보이는 적에게 바로 사용합니다. 없으면 보는 곳으로 나갑니다') : s.description },
@@ -2888,7 +2910,7 @@ export class UI {
       { text: tr('피격 흔들림'), id: 'hitShake', right: s.hitShake === false ? tr('끔') : tr('켬'), desc: tr('공격에 맞으면 시야가 맞은 방향으로 살짝 흔들립니다 (멀미가 나면 끄세요)') },
       { text: tr('강한 공격에 밀려남'), id: 'knock', right: s.hitKnockback === false ? tr('끔') : tr('켬'), desc: tr('보스의 돌진에 맞으면 밀려나고, 뛰어올라 내려찍는 공격에 맞으면 위로 튀어오릅니다 (멀미가 나면 끄세요)') },
       { text: tr('풍부한 풍경'), id: 'scenery', right: s.scenery === false ? tr('끔') : tr('켬'), desc: tr('바람에 흔들리는 풀과 꽃, 움직이는 하늘, 햇빛과 그림자, 반짝이는 물 · 느려지면 끄세요') },
-      { text: tr('입체 그림'), id: 'solidArt', right: s.solidArt === false ? tr('끔') : tr('켬'), desc: tr('사람, 몬스터, 나무, 물건이 납작한 그림이 아니라 원작 그림으로 만든 입체로 서 있습니다 · 느려지면 끄세요') },
+      { text: tr('입체 그림'), id: 'solidArt', right: s.solidArt === false ? tr('끔') : tr('켬'), desc: tr('인물, 나무, 물건을 입체로 표시합니다 · 적은 쓰러질 때까지 원작의 평면 그림으로 보입니다') },
       { text: tr('하늘 배경'), id: 'sky', right: s.sky === false ? tr('끔') : tr('켬'), desc: tr('야외 맵의 원작 배경 그림(하늘·바다·우주 등)을 하늘에 두릅니다 (끄면 원작처럼 검은 하늘)') },
       { text: tr('행동 불가 상태이상'), id: 'restrain', right: s.restrainStates === true ? tr('켬') : tr('끔'), desc: tr('수면·스턴 등에 걸리면 원작처럼 그동안 움직이거나 공격할 수 없습니다 (끄면 움직일 수 있음)') },
       { text: tr('순간 노이즈 때 화면'), id: 'noiseView', right: s.noiseView === 'follow' ? tr('머리를 따라옴') : tr('멈춤 (원작)'), desc: tr('원작은 순간 노이즈 동안 화면이 그대로 멈춥니다 · 헤드셋에서 어지러우면 머리를 따라오게 바꾸세요 (게임은 어느 쪽이든 멈춥니다)') },
@@ -2923,7 +2945,7 @@ export class UI {
         if (it.id === 'hitShake') s.hitShake = s.hitShake === false;
         if (it.id === 'knock') s.hitKnockback = s.hitKnockback === false;
         if (it.id === 'scenery') { s.scenery = s.scenery === false; G.rebuildMapView?.(G.arena?.open || null); }
-        if (it.id === 'solidArt') { s.solidArt = s.solidArt === false; G.combat?.allies?.relook(true); G.combat?.reshape?.(); G.rebuildMapView?.(G.arena?.open || null); }
+        if (it.id === 'solidArt') { s.solidArt = s.solidArt === false; G.combat?.allies?.relook(true); G.rebuildMapView?.(G.arena?.open || null); }
         if (it.id === 'sky') { s.sky = s.sky === false; G.sky?.refresh(); }
         if (it.id === 'restrain') s.restrainStates = s.restrainStates !== true;
         if (it.id === 'fxNoise') s.fxNoise = s.fxNoise === false;
@@ -3601,6 +3623,6 @@ export class UI {
 for (const k of Object.getOwnPropertyNames(MacroMenuPart.prototype)) {
   if (k !== 'constructor') Object.defineProperty(UI.prototype, k, Object.getOwnPropertyDescriptor(MacroMenuPart.prototype, k));
 }
-for (const Part of [SandboxMenuPart, CheatMenuPart]) for (const k of Object.getOwnPropertyNames(Part.prototype)) {
+for (const Part of [SandboxMenuPart, CheatMenuPart, PlayerStatsMenuPart]) for (const k of Object.getOwnPropertyNames(Part.prototype)) {
   if (k !== 'constructor') Object.defineProperty(UI.prototype, k, Object.getOwnPropertyDescriptor(Part.prototype, k));
 }

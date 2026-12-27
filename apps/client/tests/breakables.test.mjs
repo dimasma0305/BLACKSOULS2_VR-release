@@ -11,6 +11,8 @@ import { ordinaryGeometryChunks } from '../src/world/map-geometry.js';
 
 globalThis.addEventListener ||= () => {};
 const { Breakables } = await import('../src/combat/breakables.js');
+const { Breach } = await import('../src/combat/breach.js');
+const { GameMap } = await import('../src/world/gamemap.js');
 const { MapGrid, T, buildMapMesh } = await import('../src/world/mapmesh.js');
 
 const names = ['', '', '', '', '', 'Inside_B', 'Inside_C', 'VXTileD', 'RoyalTileset-TileB'];
@@ -28,7 +30,7 @@ async function room(t, rows, { events = [], loop = false } = {}) {
     Object.assign(G, old);
     if (doc) Object.defineProperty(globalThis, 'document', doc); else delete globalThis.document;
   });
-  const context = new Proxy({ getImageData: (_x, _y, w, h) => ({ data: art(w, h) }) }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+  const context = new Proxy({ createImageData: (w, h) => ({ data: art(w, h) }), getImageData: (_x, _y, w, h) => ({ data: art(w, h) }) }, { get: (o, k) => (k in o ? o[k] : () => {}) });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ width: 32, height: 32, getContext: () => context }) } });
   t.mock.method(globalThis, 'fetch', async () => Response.json({ files: [] }));
   await initAssets();
@@ -40,6 +42,7 @@ async function room(t, rows, { events = [], loop = false } = {}) {
   rows.forEach((r, y) => [...r].forEach((c, x) => {
     if (c === 'b') data[x + y * w + w * h] = COUNTER;
     if (c === '#') data[x + y * w] = 2864;
+    if (c === '|') { data[x + y * w] = 2912; flags[2912] = 4; }
     const id = { c: CRATE, h: CHAIR, t: TABLE, p: POT }[c];
     if (id) data[x + y * w + 2 * w * h] = id;
   }));
@@ -64,6 +67,24 @@ async function room(t, rows, { events = [], loop = false } = {}) {
   const hit = (x, y, power = 3.9) => { b.time += 1; return b.strike(prop(x, y), power, new THREE.Vector3((x + 0.5) * T, 1, (y + 2) * T)); };
   return { b, combat, mesh, grid, prop, hit, at, sounds, broken: (x, y) => !!b.state.get(b.key(prop(x, y)))?.broken };
 }
+test('large shock splinters still require enough wear and respect occupied props and restoration', async t => {
+  const { b, prop, broken } = await room(t, ['.....', '.c.c.', '.....'], { events: [{ x: 3, y: 1, characterName: 'someone' }] });
+  const from = new THREE.Vector3(0, 0, 0);
+  assert.equal(b.within(from, 12).length, 2);
+  assert.equal(b.looks.size, 0, 'finding distance does not rasterize the artwork');
+  b.body = () => assert.fail('no rigid body needed for a pulverized prop');
+  const hit = (x, power) => b.strike(prop(x, 1), power, from, null, 2, undefined, true);
+  assert.ok(hit(1, 1));
+  assert.equal(broken(1, 1), false);
+  b.time++;
+  assert.ok(hit(1, 6));
+  assert.ok(broken(1, 1) && b.gone(1, 1));
+  assert.equal(hit(3, 6), false);
+  assert.equal(broken(3, 1), false);
+  b.restore(-Infinity);
+  assert.equal(broken(1, 1), false);
+});
+
 // the area the map's meshes draw over a cell above its floor
 function drawnOver(mesh, x, y, wide = 0.5) {
   let area = 0;
@@ -254,7 +275,11 @@ test('pieces fall, come to rest on the floor, stay bounded and are freed', () =>
   d.blocks.length = 0; d.next = 0;
   d.throwBlock({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 1, z: 0 }, 0.2, new THREE.Color(1, 0, 0));
   for (let k = 0; k < 200; k++) d.update(0.05, () => 0, () => 0.75);
-  assert.ok(d.blocks.some(b => b.y > 0.77 && b.y < 0.87), 'on the table, not in it');
+  // A tilted rock can have a centre above 0.87 m. Check its actual
+  // contact point using the vertical projection of its oriented extents.
+  const rock = d.blocks[0];
+  const extent = rock.half.reduce((sum, half, i) => sum + half * Math.abs(rock.ax[i * 3 + 1]), 0);
+  assert.ok(rock.rest && Math.abs(rock.y - extent * 0.94 - 0.75) < 0.001, 'resting on the tabletop');
   d.addStump(new THREE.BoxGeometry(), new THREE.Vector3());
   d.dispose(); assert.equal(parent.children.length, 0);
 });
@@ -383,4 +408,126 @@ test('setBlock only ever takes away what is a block of its own', async t => {
   assert.equal(r.mesh.isSolid(0, 0), true); assert.equal(r.mesh.isSolid(1, 1), false);
   r.mesh.setBlock(2, 1, false); assert.equal(r.mesh.isSolid(2, 1), false);
   r.mesh.setBlock(2, 1, true); assert.equal(r.mesh.isSolid(2, 1), true);
+});
+
+async function chaosRoom(t, rows) {
+  const r = await room(t, rows);
+  const breach = r.combat.breach = G.breach = new Breach(r.combat, { palette: () => [[145, 140, 120]] });
+  Object.setPrototypeOf(G.map, GameMap.prototype);
+  G.map.tilesAt = () => undefined;
+  G.solidTopAt = (x, y) => breach.cell(x, y) ? -Infinity : r.mesh.solidTopAt(x, y);
+  G.floorAt = (x, y) => breach.floorAt(x, y) ?? r.mesh.floorAt(x, y) * T;
+  breach.startChaos(); r.b.sync();
+  t.after(() => breach.clear());
+  return { ...r, breach, c: breach.chaos };
+}
+
+test('Chaos removes only the struck wall indices, then restores the original geometry', async t => {
+  const { mesh, c, breach } = await chaosRoom(t, ['#######', '#.....#', '#.....#', '#######']);
+  const area = x => drawnOver(mesh, x, 0);
+  const before = [area(2), area(3)];
+  assert.ok(before.every(n => n > 0));
+  assert.ok(c.clearTile(2, 0, { x: 3, z: 2 }));
+  c.flush();
+  assert.equal(area(2), 0); assert.equal(area(3), before[1]);
+  const g = [...c.plots.values()][0].geometry;
+  assert.ok(g.getAttribute('position').count > 96);
+  assert.ok(g.getAttribute('position').array.every(Number.isFinite));
+  breach.clear({ step: true });
+  assert.deepEqual([area(2), area(3)], before);
+});
+
+test('Chaos removes a real rail in either direction, and a broken table no longer blocks movement', async t => {
+  const { mesh, c, hit, breach } = await chaosRoom(t, ['........', '.|...t..', '........']);
+  assert.ok(mesh.railParts(2, 1, 1, 1).length);
+  assert.equal(G.map.playerEdgePassable(1, 1, 6), false);
+  const area = () => drawnOver(mesh, 1.5, 1, 0.1);
+  assert.ok(area() > 0);
+  assert.ok(c.ray(new THREE.Vector3(3.6, 1.5, 2.25), { x: -1, z: 0 }, 1, 0, 2));
+  assert.ok(G.map.playerEdgePassable(1, 1, 6));
+  assert.equal(area(), 0);
+  G.map.blockedCells = new Set(mesh.lyingCells);
+  assert.equal(G.map.playerEdgePassable(4, 1, 6), false);
+  assert.ok(hit(5, 1, 5));
+  assert.ok(G.map.playerEdgePassable(4, 1, 6));
+  breach.clear({ step: true });
+  assert.ok(area() > 0);
+  assert.equal(G.map.playerEdgePassable(4, 1, 6), false);
+});
+
+test('Cleave splits a turned, hovering enemy on both drawn planes and the pieces can be cut again', async t => {
+  const { b } = await chaosRoom(t, ['.....', '.....', '.....']);
+  const g = new THREE.BoxGeometry(1.4, 2, 0.8).translate(0, 1, 0), original = g.attributes.position.array.slice();
+  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: new THREE.Texture() }));
+  mesh.rotation.y = 0.42; mesh.position.y = 0.1; mesh.scale.setScalar(1.05);
+  const e = { mesh, solid: true, hover: 0.4, w: 1.4, h: 2, worldPos: p => p.set(3, 0, 3) };
+  const flat = { x: 3, y: 1.3, z: 3, n: [0, 1, 0], drawing: Symbol() };
+  assert.ok(b.shatterEnemy(e, [flat, { ...flat, n: [1, 0, 0] }]));
+  assert.equal(b.chunks.all.length, 4);
+  assert.equal(b.blood.mesh.count, 32);
+  assert.ok(b.chunks.all.every(c => c.mesh.geometry.attributes.uv.array.includes(-1)));
+  for (let i = 0; i < 9; i++) b.blood.burst(mesh, 2, [flat]);
+  assert.equal(b.blood.mesh.count, 192, 'crowd kills share one capped pool');
+  for (let i = 0; i < 30; i++) b.blood.update(0.05, () => 0);
+  assert.ok(b.blood.drops.some(d => d.landed));
+  for (let i = 0; i < 35; i++) b.blood.update(0.05, () => 0);
+  assert.equal(b.blood.mesh.count, 0);
+  assert.deepEqual(g.attributes.position.array, original);
+  const signs = new Set();
+  for (const c of b.chunks.all) {
+    const sx = Math.sign(c.v.x), sy = Math.sign(c.v.y);
+    signs.add([sx, sy].join());
+    const pos = c.mesh.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const p = new THREE.Vector3().fromBufferAttribute(pos, i).applyQuaternion(c.q).add(c.p);
+      assert.ok((p.x - 3) * sx >= -1e-5 && (p.y - 1.3) * sy >= -1e-5);
+    }
+  }
+  assert.equal(signs.size, 4);
+  const c = b.chunks.all[0], skin = c.own;
+  assert.equal(b.slice(c, flat), false);
+  const next = { ...flat, drawing: Symbol(), d: [0, 0, 1], u: [1, 0, 0], half: 5, from: -5, to: 5, gap: 0.3, y: c.p.y };
+  assert.ok(b.slice(c, next, b.chunks, c.p));
+  assert.equal(skin.n, 5);
+  b.chunks.clear();
+  assert.equal(skin.n, 0);
+});
+
+test('a defeated creature breaks into textured physics fragments with independent lifetimes', async t => {
+  const { b } = await chaosRoom(t, ['.....', '.....', '.....']);
+  const map = new THREE.Texture(), mat = new THREE.MeshLambertMaterial({ map });
+  const e = { mesh: new THREE.Mesh(new THREE.PlaneGeometry(1, 2), mat), w: 1, h: 2, worldPos: p => p.set(3, 0, 3) };
+  assert.equal(b.shatterEnemy({ ...e, hidden: true }), false);
+  assert.equal(b.shatterEnemy({ ...e, puppet: true }), false);
+  assert.equal(b.shatterEnemy({ ...e, offStage: true }), false);
+  mat.visible = false;
+  assert.equal(b.shatterEnemy(e), false);
+  mat.visible = true;
+  assert.ok(!b.blood);
+  assert.ok(b.shatterEnemy(e));
+  assert.ok(b.chunks.all.length >= 5);
+  const part = b.chunks.all[0], texture = part.mesh.material.map;
+  assert.notEqual(texture, map);
+  let disposed = 0;
+  texture.addEventListener('dispose', () => disposed++);
+  b.chunks.clear();
+  assert.equal(disposed, 1);
+});
+
+test('Chaos breaks props under live event art without erasing an actor or opening its route', async t => {
+  const { b, c, mesh, hit, broken } = await chaosRoom(t, ['.....', '.c.b.', '.....']);
+  const ev = { page: {}, characterName: 'Villager', x: 1, y: 1, priorityType: 1, list: [{ code: 101 }] };
+  const trigger = { ...ev, characterName: '!Flame', x: 3 };
+  G.map.eventList = [ev, trigger];
+  const before = structuredClone(G.map.eventList);
+  for (const x of [1, 3]) {
+    assert.ok(hit(x, 1, 8));
+    assert.ok(broken(x, 1));
+    assert.ok(!c.cell(x, 1));
+  }
+  assert.equal(mesh.isSolid(3, 1), true);
+  assert.deepEqual(G.map.eventList, before);
+  b.restore(-Infinity);
+  assert.equal(broken(1, 1), false);
+  assert.equal(broken(3, 1), false);
 });

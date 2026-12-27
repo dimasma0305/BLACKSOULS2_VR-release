@@ -179,11 +179,18 @@ export class Slabs {
   // ... and after
   update(dt) {
     this.ready();
+    let crackedAt = null;
     for (const slab of [...this.all]) {
       const b = slab.body;
       if (!b) continue;
       if (b.dead) { slab.body = null; continue; }
       if (b.lost) { this.drop(slab); continue; }
+      if (slab.aftershock && (crackedAt === null || performance.now() - crackedAt < 1.5)) {
+        crackedAt ??= performance.now();
+        const { stone, speed } = slab.aftershock;
+        slab.aftershock = null;
+        if (this.crack(slab, slab.where(stone, new THREE.Vector3()), speed)) continue;
+      }
       if (slab.asleep && !slab.due) continue;
       slab.age += dt;
       if (slab.due && slab.age > slab.due.at) this.urge(slab);
@@ -193,6 +200,7 @@ export class Slabs {
       const at = this.solids.spot(b, new THREE.Vector3()), speed = b.hit;
       slab.broke = slab.age;
       this.struck({ slab, at, speed });
+      if (slab.gripped) continue;                              // (held together by a spell: power-magic.js)
       // (small ones are tougher: they only break when they are thrown)
       if (speed > (slab.bulk > SLAB.small * (this.all.length > SLAB.crowd ? 3 : 1) ? SLAB.hard : SLAB.hard * 2.2)) this.crack(slab, at, speed);
     }
@@ -226,7 +234,11 @@ export class Slabs {
       const away = s.p.clone().sub(at), k = (1.2 + 1.3 * power) / Math.max(1, s.bulk ** 0.4);
       away.y = Math.max(0.4 * away.length(), away.y); away.normalize();
       s.asleep = false; s.v.addScaledVector(away, k); s.w.x += away.z * k * 0.5; s.w.z -= away.x * k * 0.5;
-      this.crack(s, s.where(near, new THREE.Vector3()), 3 + 3 * power);
+      // All impulses arrive on the wave. Spread the secondary fractures
+      // across physics steps when a huge blast hits a whole pile at once.
+      const speed = 3 + 3 * power;
+      if (r >= 18) s.aftershock = { stone: near, speed: Math.max(speed, s.aftershock?.speed || 0) };
+      else this.crack(s, s.where(near, new THREE.Vector3()), speed);
     }
     return n;
   }

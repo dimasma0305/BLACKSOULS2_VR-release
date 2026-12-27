@@ -52,6 +52,7 @@ export class WorldTone {
   constructor(scene) {
     this.scene = scene;
     this.uniform = { value: new THREE.Vector4() };
+    this.heldUniform = { value: new THREE.Vector4() };
     this.patched = new WeakSet();
     this.done = new WeakMap();                                           // (object -> the one material it wears, patched)
     this.background = null;
@@ -60,7 +61,7 @@ export class WorldTone {
     this.backgroundScratch = new THREE.Color();
   }
 
-  patch(material) {
+  patch(material, held = false) {
     if (!material || material.isShaderMaterial || material.isRawShaderMaterial || this.patched.has(material)) return;
     this.patched.add(material);
     const previousCompile = material.onBeforeCompile;
@@ -69,7 +70,7 @@ export class WorldTone {
     // original value before replacing that callback; custom keys remain dynamic.
     const defaultKey = previousKey === THREE.Material.prototype.customProgramCacheKey;
     const originalKey = defaultKey ? previousKey.call(material) : null;
-    const uniform = this.uniform;
+    const uniform = held ? this.heldUniform : this.uniform;
     material.onBeforeCompile = function (shader, renderer) {
       previousCompile.call(this, shader, renderer);
       if (!shader.fragmentShader.includes(FOG) || shader.fragmentShader.includes(`// ${PATCH}`)) return;
@@ -82,9 +83,11 @@ export class WorldTone {
     material.needsUpdate = true;
   }
 
-  apply(tone = {}) {
+  apply(tone = {}, heldTone = tone) {
+    this.heldUniform.value.fromArray(toneValues(heldTone));
     this.uniform.value.fromArray(toneValues(tone));
-    const visit = object => {
+    const visit = (object, held = false) => {
+      held ||= object.userData?.heldTone;
       if (object.userData?.worldTone === false || object.renderOrder >= 2900) return;
       // The wrist HUD uses renderOrder 900. UI and full-view overlays disable
       // depth testing, unlike world sprites, sky and weather.
@@ -92,10 +95,10 @@ export class WorldTone {
       if (worn && this.done.get(object) !== worn) {
         const all = Array.isArray(worn);
         let left = all;
-        for (const material of all ? worn : [worn]) { if (material.depthTest !== false && material.userData?.worldTone !== false) this.patch(material); else left = true; }
+        for (const material of all ? worn : [worn]) { if (material.depthTest !== false && material.userData?.worldTone !== false) this.patch(material, held); else left = true; }
         if (!left) this.done.set(object, worn);
       }
-      for (const child of object.children) visit(child);
+      for (const child of object.children) visit(child, held);
     };
     if (this.scene) visit(this.scene);
     this.applyBackground(tone);

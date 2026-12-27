@@ -250,6 +250,9 @@ test('people turn the way they go, not to the viewer; the setting gives the flat
   const c = { characterName: '$test-person', characterIndex: 0, tileId: 0, priorityType: 1, through: false, moveType: 1, x: 1, y: 2, realX: 1, realY: 2, direction: 6, pattern: 1, opacity: 255, page: {}, jumping: () => false };
   const s = new CharacterSprite(c, new THREE.Group(), { isWall: () => false });
   G.settings.solidArt = true; assert.match(s.graphicKey(), /\/3d/);
+  c.isEvent = true; G.combat = { fieldLook: ev => ev === c && {} };
+  assert.doesNotMatch(s.graphicKey(), /\/3d/, 'a roaming enemy keeps its original field sheet');
+  G.combat = null; c.isEvent = false;
   G.settings.solidArt = false; assert.doesNotMatch(s.graphicKey(), /\/3d/);
   c.blendType = 1; G.settings.solidArt = true; assert.doesNotMatch(s.graphicKey(), /\/3d/, 'a light has no body');
   s.dispose();

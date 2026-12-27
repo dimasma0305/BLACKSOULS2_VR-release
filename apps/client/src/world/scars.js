@@ -65,7 +65,7 @@ export function scar(list, { x, z, floor, r, kind, born, seed = Math.random() * 
 // calm: whether nothing ends near a spot, so that its surroundings need not be felt for
 export function scarGeometry(...of) { return whole(scarSheet(...of)); }
 // (a tile at a time: core/bit-by-bit.js)
-export function* scarSheet(s, craters, ok, { lay = null, ends = null, calm = null } = {}) {
+export function* scarSheet(s, craters, ok, { lay = null, ends = null, calm = null, grid = null } = {}) {
   const g = PIT.grid, tile = g * FINE, R = s.r * SCARS[s.kind].wide, pos = [], at = [], soft = [], idx = [], known = new Map();
   const near = craters.filter(c => Math.hypot(c.x - s.x, c.z - s.z) < R + spanOf(c) * PIT.rim && Math.abs(c.floor - s.floor) < 0.05), land = relief(near.length ? landOf(craters) : landOf([]), lay);
   const corner = (i, j) => {
@@ -81,8 +81,12 @@ export function* scarSheet(s, craters, ok, { lay = null, ends = null, calm = nul
   };
   // (finely where the ground is broken, where a lake is or where it has to fade; a flat tile needs hardly any)
   for (let cx = Math.floor((s.x - R) / tile); cx * tile < s.x + R; cx++) for (let cy = Math.floor((s.z - R) / tile); cy * tile < s.z + R; cy++) {
+    if (grid?.valid && !grid.valid(cx, cy)) continue;
     if (Math.hypot(Math.max(cx * tile - s.x, 0, s.x - (cx + 1) * tile), Math.max(cy * tile - s.z, 0, s.z - (cy + 1) * tile)) > R) continue;
-    const wet = !!lay && [0, 0.5, 1].some(a => [0, 0.5, 1].some(b => lay((cx + a) * tile, (cy + b) * tile))), n = Math.max(wet || ends && !calm?.((cx + 0.5) * tile, (cy + 0.5) * tile) ? FINE : 2, near.length ? land.grid(cx, cy) : 0), step = FINE / n;
+    const wet = !!lay && [0, 0.5, 1].some(a => [0, 0.5, 1].some(b => lay((cx + a) * tile, (cy + b) * tile)));
+    // Dry terrain uses a single permission per map cell. Never tessellate a whole protected tile.
+    if (grid && !wet && !ok((cx + 0.5) * tile, (cy + 0.5) * tile)) continue;
+    const n = Math.max(wet || ends && !calm?.((cx + 0.5) * tile, (cy + 0.5) * tile) ? FINE : 2, near.length ? land.grid(cx, cy) : 0), step = FINE / n;
     for (let p = 0; p < n; p++) for (let q = 0; q < n; q++) {
       const i = cx * FINE + p * step, j = cy * FINE + q * step, x = (i + step / 2) * g, z = (j + step / 2) * g;
       if (Math.hypot(x - s.x, z - s.z) > R + (n < FINE ? step * g : 0) || !ok(x, z)) continue;

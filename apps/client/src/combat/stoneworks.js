@@ -2,6 +2,7 @@
 // magic, fire and walking. Only there while the sandbox is (game/sandbox.js); breach.js and great-spells.js pass on what
 // strikes, collision.js, gamemap.js and main.js ask what stands.
 import * as THREE from 'three';
+import { footprint } from './impact.js';
 import { G } from '../core/globals.js';
 import { BitByBit } from '../core/bit-by-bit.js';
 import { clearEdgeCache } from '../world/collision.js';
@@ -10,7 +11,7 @@ import { masonry, pieceTone, stoneGeometry, stoneSheet } from '../world/masonry.
 import { SLAB, Slabs, bulkOf } from '../world/slabs.js';
 import { Solids } from '../world/physics.js';
 import { pieces, shapes } from '../world/severing.js';
-import { STONE, PER, Stones, BUILDINGS, burnsUp } from '../world/stones.js';
+import { STONE, PER, Stones, BUILDINGS, burnsUp, chunkOf } from '../world/stones.js';
 import { parting } from '../world/halve.js';
 import { inPlane } from '../world/great-forms.js';
 
@@ -23,7 +24,7 @@ const DUST = [0xa39a8c, 0x9c8466, 0x9d7768, 0xd8d2c6, 0x6d6872], PIECE = ['rock'
 
 // the buildings, a part at a time (Stones.chunks): only what changed is made anew
 class StonesView {
-  constructor(parent) { this.root = new THREE.Group(); this.root.name = 'stoneworks'; parent.add(this.root); this.parts = new Map(); this.material = masonry(); this.works = new BitByBit(); this.batch = null; this.late = 0; this.waits = 0; }
+  constructor(parent) { this.root = new THREE.Group(); this.root.name = 'stoneworks'; parent.add(this.root); this.parts = new Map(); this.material = masonry(); this.works = new BitByBit(); this.batch = null; this.late = 0; this.waits = new Set(); }
   mesh(geometry) {
     const m = new THREE.Mesh(geometry, this.material);
     m.castShadow = m.receiveShadow = true;
@@ -32,23 +33,25 @@ class StonesView {
   }
   // (when much changed at once the rest waits for the next frames. True when all is shown)
   show(field) {
-    // (where a piece has just come loose the wall is drawn anew a frame later: till then the two look alike)
-    if (this.loose) { this.loose = false; return false; }
-    if (this.waits && this.late < LATE) return false;
+    // Keep the old stones only where a replacement slab is still being
+    // built. A distant falling roof must not hold up a new hole in a wall.
     const start = this.parts.size ? performance.now() : Infinity;
     for (const q of field.stale) {
       if (performance.now() - start > 3) return false;
+      if (this.late < LATE && this.waits.size && [...this.waits].some(batch => batch.chunks.has(q))) continue;
       field.stale.delete(q);
       const list = (field.chunks.get(q) || []).filter(s => s.gone === null), old = this.parts.get(q);
       if (old) { old.removeFromParent(); old.geometry.dispose(); this.parts.delete(q); }
       if (list.length) this.parts.set(q, this.mesh(stoneGeometry(list, (i, j, k, s) => s.gone === null, (i, j, k) => field.was(i, j, k))));
     }
+    return field.stale.size === 0;
   }
   slab(slab, field) {
     // (made over the next frames, together with all that broke off in this one: it hangs still till then, and what it came off is
     // seen in its place)
-    const b = this.batch ||= { slabs: [], old: [], field, wall: false };
-    slab.unmade = true; b.slabs.push(slab); if (!slab.part) b.wall = true;
+    const b = this.batch ||= { slabs: [], old: [], field, chunks: new Set() };
+    slab.unmade = true; b.slabs.push(slab);
+    if (!slab.part) for (const s of slab.stones) b.chunks.add(chunkOf(s.i, s.j, s.k));
   }
   *making(b) {
     const made = [];
@@ -58,13 +61,14 @@ class StonesView {
       slab.unmade = false; slab.mesh = this.mesh(geometry); this.place(slab);
     }
     for (const mesh of b.old) this.remove(mesh);
-    if (b.wall) { this.waits--; this.loose = this.parts.size > 0; }
+    this.waits.delete(b);
   }
   // each frame
-  go() {
-    if (this.batch) { if (this.batch.wall) this.waits++; this.works.add(this.making(this.batch)); this.batch = null; }
+  go(start) {
+    if (this.batch) { if (this.batch.chunks.size) this.waits.add(this.batch); this.works.add(this.making(this.batch)); this.batch = null; }
     this.late = this.works.idle ? 0 : this.late + 1;
-    this.works.go(MAKE + Math.min(10, this.late));
+    const available = start == null ? Infinity : Math.max(2, 12 - (performance.now() - start));
+    this.works.go(Math.min(available, MAKE + Math.min(10, this.late)));
   }
   remove(mesh) { mesh.removeFromParent(); mesh.geometry.dispose(); }
   // (its drawing is measured from where it was built, as a wall's is: turned about its own middle)
@@ -74,7 +78,7 @@ class StonesView {
     if (slab.mesh) { if (broken && this.batch) this.batch.old.push(slab.mesh); else this.remove(slab.mesh); }
     slab.mesh = null; slab.unmade = false;
   }
-  dispose() { this.works.drop(); this.batch = null; this.root.removeFromParent(); this.root.traverse(o => o.geometry?.dispose()); this.parts.clear(); }
+  dispose() { this.works.drop(); this.waits.clear(); this.batch = null; this.root.removeFromParent(); this.root.traverse(o => o.geometry?.dispose()); this.parts.clear(); }
 }
 
 // the breaking gone through on a wall and a hut nobody sees, a small part at a time: code that runs for the first time is slow, and
@@ -100,7 +104,7 @@ export class StoneWorks {
     this.shown = -1; this.burning = new Map(); this.burnAt = 0; this.heard = -9; this.dusted = 0; this.unshaded = false; this.shadeAt = 0; this.next = [];
     this.slabs = new Slabs({ random, solids: this.solids,
       crumbled: (stones, slab) => this.crumble(stones, slab), struck: hit => this.next.push(hit),
-      shown: slab => this.view.slab?.(slab, this.field), gone: (slab, broken) => this.view.drop?.(slab, broken) });
+      shown: slab => { slab.releasedAt = this.time; this.view.slab?.(slab, this.field); }, gone: (slab, broken) => this.view.drop?.(slab, broken) });
   }
   get time() { return this.field.time; }
   // ---- what the rest of the game asks (tiles; heights in tiles, as G.solidTopAt) ---------------------------
@@ -139,35 +143,51 @@ export class StoneWorks {
 
   // ---- blows ----------------------------------------------------------------------------------------------
   // a heavy blow or a shot that ended at a place, going dir: into the first stone there
-  hit(at, dir, power = 2, reach = 0.9) {
+  hit(at, dir, power = 2, reach = 0.9, caster, type) {
     const s = this.field.along(at, dir, reach, 0.5);
-    if (s) return this.strike(s, 0.2 + 0.2 * power, dir);
+    if (s) return this.strike(s, 0.2 + 0.2 * power, dir, caster, type);
     const l = Math.hypot(dir.x, dir.y || 0, dir.z) || 1;
     return power >= 2 && this.slabs.blast(new THREE.Vector3(at.x + dir.x / l * reach * 0.5, at.y + (dir.y || 0) / l * reach * 0.5, at.z + dir.z / l * reach * 0.5), 0.3 + 0.12 * power, power * 0.6) > 0;
   }
   // an explosion or spell at a place, r metres wide
-  blast(at, r, power = 3) {
+  blast(at, r, power = 3, caster, type) {
     const y = Math.max(at.y ?? 0, G.floorAt(at.x / T - 0.5, at.z / T - 0.5) + 0.6);
-    return this.strike({ x: at.x, y, z: at.z }, Math.min(r * 0.8, 0.4 + 0.42 * power), null);
+    return this.strike({ x: at.x, y, z: at.z }, Math.min(r * 0.8, 0.4 + 0.42 * power), null, caster, type);
   }
-  strike(at, r, dir) {
+  strike(at, r, dir, caster, type) {
+    r *= footprint(type ?? 0, caster);
     const res = this.field.blast(at, r), hit = this.slabs.blast(new THREE.Vector3(at.x, at.y, at.z), r + 0.2, 1 + r);
     if (!res.out.length) return hit > 0;
     this.scatter(res, at, dir);
     return true;
   }
   // the ground under them is gone, r m round a place (a great crater): whatever stood there goes down into it whole
-  sink(at, r) {
+  sink(at, r, shock = false, type = 2) {
+    r *= footprint(type);
     const res = this.field.sink(at.x, at.z, r);
     if (!res.out.length && !res.fell.length) return 0;
-    this.scatter(res, at);
-    return res.out.length + res.fell.length;
+    const count = res.out.length + res.fell.length;
+    if (shock && r >= 18 && res.fell.length > 600) {
+      // The field already recorded every lost stone for rewind. Pulverize the hot core
+      // directly and keep the outer walls and high roof as intact, re-cuttable slabs.
+      const rubble = res.out.slice(), fell = [];
+      for (const s of res.fell) {
+        const dx = (s.i + 0.5) * STONE - at.x, dz = (s.j + 0.5) * STONE - at.z, dy = s.floor + (s.k + 0.5) * STONE - (at.y ?? 0);
+        (dx * dx + dy * dy + dz * dz < r * r ? rubble : fell).push(s);
+      }
+      const stride = Math.max(1, Math.ceil(rubble.length / 240));
+      this.scatter({ out: rubble.filter((_, i) => i % stride === 0), fell }, at);
+    } else this.scatter(res, at);
+    return count;
   }
   // right through, along a line of places (r m wide): a light, a bolt that runs down it. dir: where the stones go
-  bore(line, r, dir = null) {
+  // quiet: nothing is left of it, no rubble and no dust - only what it held up comes down
+  bore(line, r, dir = null, quiet = false, type = 2) {
+    r *= footprint(type);
     const res = this.field.bore(line, r);
     if (!res.out.length) return 0;
     const mid = line[line.length >> 1];
+    if (quiet) { this.slabs.add(pieces(res.fell), () => {}); this.disturb(mid); this.changed(); return res.out.length; }
     this.scatter(res, { ...mid }, dir);
     return res.out.length;
   }
@@ -192,6 +212,8 @@ export class StoneWorks {
   floor(p) { return G.floorAt(p.x / T - 0.5, p.z / T - 0.5); }
   // stones torn off by a wind round a place, whole, into it
   pluck(at, r, n, { swirl = 6, up = 5, inward = 2 } = {}) {
+    const scale = footprint(2);
+    r *= scale; n = Math.max(1, Math.round(n * scale));
     const list = this.field.open(at.x, at.z, r, n, this.random);
     if (!list.length) return 0;
     const { out, fell } = this.field.take(list), p = new THREE.Vector3(), v = new THREE.Vector3();
@@ -217,6 +239,14 @@ export class StoneWorks {
   // a blade goes through (o: great-forms.js planes): the stones part along its very line, and what hangs on nothing any more slides
   // off or falls. great: what it split down to the ground comes apart too. Returns how many stones it went through or loosened
   cleave(o, great = false) {
+    const scale = footprint(1);
+    if (scale < 0.8) {
+      // A weak blade scores the near face instead of splitting an entire tower.
+      const first = this.reach(o);
+      if (first === null) return 0;
+      o = { ...o, to: Math.min(o.to, first + 0.3 + 3 * scale * scale) };
+      great = false;
+    }
     const plane = [...o.n, o.x * o.n[0] + o.y * o.n[1] + o.z * o.n[2]], reach = { ...o, gap: 0.45 }, { cut, loose } = this.field.sever(plane, (x, y, z) => inPlane(reach, x, y, z), great);
     if (!cut.length) return 0;
     const at = this.lean(cut, o), n = new THREE.Vector3(...o.n), p = new THREE.Vector3(), R = () => this.random() - 0.5;
@@ -361,8 +391,9 @@ export class StoneWorks {
     G.audio?.playSe(G.seAt(name, volume, 78 + 24 * this.random()), new THREE.Vector3(at.x, at.y, at.z));
   }
   // since a moment (`time` then) nothing happened (the sandbox made whole). Nobody is walled in by it
-  restore(since) {
-    this.slabs.clear();
+  restore(since, playback = false) {
+    if (!playback) this.slabs.clear();
+    else for (const slab of this.slabs.all) slab.aftershock = null;
     this.lay(true);
     if (this.field.restore(since)) this.unwall();
   }
@@ -439,7 +470,7 @@ export class StoneWorks {
       if (this.unshaded && G.scenery && (this.time >= this.shadeAt || this.time < this.shadeAt - 1)) { G.scenery.shaded = null; this.shadeAt = this.time + SHADE; this.unshaded = lively; }
       if (this.time >= this.burnAt) { this.burnAt = this.time + BURN_STEP; this.burn(); }
     }
-    this.view.go?.();
+    this.view.go?.(this.combat.effectsStart);
     if (this.shown !== this.field.revision && this.view.show(this.field) !== false) { this.shown = this.field.revision; this.field.stale.clear(); }
   }
   dispose() { this.slabs.clear(); this.lying.clear(); for (const q of this.firm.keys()) this.solids.stand(`stones${q}`, []); if (this.own) this.solids.clear(); this.view.dispose(); this.debris.dispose(); this.burning.clear(); clearEdgeCache(); }

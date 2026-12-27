@@ -3,7 +3,7 @@
 // gone. A crater is a dip one walks down into and up out of again: it opens nothing, shuts nothing and drops nobody out of the place.
 import * as THREE from 'three';
 import { whole } from '../core/bit-by-bit.js';
-import { COARSE, FINE, follows, landOf, landing } from './land.js';
+import { COARSE, DUG, DUG_PARS, FINE, STEP, follows, landOf, landing } from './land.js';
 import { worldFx } from './worldfx.js';
 
 const T = 1.5;                                        // metres a tile (mapmesh.js)
@@ -34,11 +34,23 @@ export const along = (c, u) => { const a = Math.cos(c.way), b = Math.sin(c.way),
 // of many cells those near enough to a place to matter, found once for each tile
 const NEAR = new WeakMap();
 function beside(keep, reach, x, z) {
-  const cx = Math.floor(x / T), cy = Math.floor(z / T), k = cx * 4096 + cy, n = Math.ceil(reach / T) + 1;
+  const cx = Math.floor(x / T), cy = Math.floor(z / T), k = cx * 4096 + cy, n = Math.ceil(reach / T);
   let m = NEAR.get(keep);
-  if (!m) NEAR.set(keep, m = new Map());
-  let l = m.get(k);
-  if (!l) m.set(k, l = keep.filter(c => Math.abs(c[0] - cx) <= n && Math.abs(c[1] - cy) <= n));
+  if (!m || m.n !== n) {
+    // A single shock can border thousands of protected tiles. Look up only the local square.
+    m = { n, cells: new Map(), nearby: new Map() };
+    for (const c of keep) m.cells.set(c[0] * 4096 + c[1], c);
+    NEAR.set(keep, m);
+  }
+  let l = m.nearby.get(k);
+  if (!l) {
+    l = [];
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const c = m.cells.get(k + i * 4096 + j);
+      if (c) l.push(c);
+    }
+    m.nearby.set(k, l);
+  }
   return l;
 }
 const pointOf = (i, j) => (i + 32768) * 65536 + j + 32768;
@@ -47,8 +59,12 @@ function clearOf(c, x, z) {
   if (!c.keep?.length) return 1;
   let near = Infinity;
   const reach = isGreat(c) ? Math.min(GREAT.slope, 0.5 + 0.9 * c.depth) : 0.5 + 0.9 * c.depth;
-  for (const [kx, ky] of c.keep.length > 5 ? beside(c.keep, reach, x, z) : c.keep) near = Math.min(near, Math.hypot(Math.max(kx * T - x, 0, x - (kx + 1) * T), Math.max(ky * T - z, 0, z - (ky + 1) * T)));
-  const k = Math.min(1, near / reach);
+  for (const [kx, ky] of c.keep.length > 5 ? beside(c.keep, reach, x, z) : c.keep) {
+    const dx = Math.max(kx * T - x, 0, x - (kx + 1) * T), dz = Math.max(ky * T - z, 0, z - (ky + 1) * T);
+    near = Math.min(near, dx * dx + dz * dz);
+    if (!near) return 0;
+  }
+  const k = Math.min(1, Math.sqrt(near) / reach);
   return k * k * (3 - 2 * k);
 }
 // how far below (or, on its rim, above) the floor a place is, for one crater
@@ -92,7 +108,7 @@ export { landOf };
 export function planCrater(x, z, r, env) {
   const floor = env.floor(x, z);
   if (floor === null) return null;
-  if (r > PIT.most && env.great && env.beside) { const c = planGreat(x, z, Math.min(r, GREAT.most), floor, env); if (c) return c; }
+  if (r > PIT.most && env.great && env.beside) { const c = planGreat(x, z, Math.min(r, env.shock ? 28 : GREAT.most), floor, env); if (c) return c; }
   // the cells within R of it that are not dug, or null where one may not be reached
   const about = R => {
     const keep = []; let shore = false; const c0 = cellOf(x - R), c1 = cellOf(x + R), r0 = cellOf(z - R), r1 = cellOf(z + R);
@@ -134,11 +150,14 @@ function planGreat(x, z, r, floor, env) {
     const d = Math.hypot(Math.max(cx * T - x, 0, x - (cx + 1) * T), Math.max(cy * T - z, 0, z - (cy + 1) * T));
     if (d >= far) continue;
     const h = env.floor((cx + 0.5) * T, (cy + 0.5) * T), as = h !== null && Math.abs(h - floor) <= 0.02 ? 'dug' : env.beside(cx, cy, floor);
-    if (!as) stop = Math.min(stop, d); else cells.push([d, cx, cy, as]);
+    // Mask out stairs, drops and protected ground locally. A single
+    // protected tile shouldn't reduce the whole shock to a tiny pit.
+    if (!as && !env.shock) stop = Math.min(stop, d);
+    else cells.push([d, cx, cy, as || 'none']);
   }
   for (let R = Math.min(r, (stop - 0.1) / PIT.rim); R > PIT.most + 0.02; R *= 0.92) {
     const inside = cells.filter(c => c[0] < R), kept = inside.filter(c => c[3] === 'keep' || c[3] === 'none').length;
-    if (kept > inside.length * GREAT.kept) continue;
+    if (!env.shock && kept > inside.length * GREAT.kept) continue;
     const about = cells.filter(c => c[0] < R * PIT.rim + 0.1), c = { x, z, r: R, floor, depth: deepOf(R), keep: about.filter(o => o[3] === 'keep' || o[3] === 'none').map(o => [o[1], o[2], o[3] === 'none']), shore: about.some(o => o[3] === 'shore') };
     if (-dipOf(c, x, z) > 0.12) return c;
   }
@@ -240,8 +259,11 @@ export function* earthTiles(land, colours, lay, cache) {
     if (!t) { const low = underOf(rgb); tones.set(rgb, t = { top: new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace), low: new THREE.Color().setRGB(low[0] / 255, low[1] / 255, low[2] / 255, THREE.SRGBColorSpace) }); }
     return t;
   };
+  // Tile-local vertex indices fit in a 9 by 9 grid. Reuse the scratch space for every tile.
+  const stride = FINE + 1, put = new Int16Array(stride * stride);
   const make = t => {
-    const n = t.n, step = FINE / n, pos = [], norm = [], col = [], down = [], idx = [], put = new Map();
+    const n = t.n, step = FINE / n, pos = [], norm = [], col = [], down = [], idx = [];
+    put.fill(-1);
     const at = (i, j) => {
       const id = pointOf(i, j), had = known.get(id);
       if (had && had.floor === t.floor) return had;
@@ -251,20 +273,21 @@ export function* earthTiles(land, colours, lay, cache) {
       return p;
     };
     // (the ground's own colour at the rim, what lies under it further in; its layers: GRAIN)
-    const point = (i, j) => {
-      const id = pointOf(i, j);
-      if (put.has(id)) return put.get(id);
+    const point = (i, j, id) => {
+      if (put[id] >= 0) return put[id];
       const p = at(i, j), t2 = toneOf(colours(p.x, p.z)), out = Math.min(1, Math.max(0, 1 + p.v / 0.32));
       c.copy(t2.top).lerp(t2.low, 0.97 - 0.72 * out ** 4);
       c.multiplyScalar(0.82 + 0.34 * out + 0.08 * rough(p.x * 7, p.z * 7));
       nor.set(at(i - step, j).y - at(i + step, j).y, 2 * step * s, at(i, j - step).y - at(i, j + step).y).normalize();
-      pos.push(p.x, p.y, p.z); norm.push(nor.x, nor.y, nor.z); col.push(c.r, c.g, c.b); down.push(-p.v); put.set(id, pos.length / 3 - 1);
-      return pos.length / 3 - 1;
+      pos.push(p.x, p.y, p.z); norm.push(nor.x, nor.y, nor.z); col.push(c.r, c.g, c.b); down.push(-p.v);
+      put[id] = down.length - 1;
+      return put[id];
     };
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
       const i = t.cx * FINE + a * step, j = t.cy * FINE + b * step;
-      if (!land.h(i, j) && !land.h(i + step, j) && !land.h(i, j + step) && !land.h(i + step, j + step)) continue;
-      const [p, q, u, v] = [point(i, j), point(i + step, j), point(i, j + step), point(i + step, j + step)];
+      if (!t.h[(b * FINE + a) * step] && !land.h(i + step, j) && !land.h(i, j + step) && !land.h(i + step, j + step)) continue;
+      const id = b * stride + a;
+      const p = point(i, j, id), q = point(i + step, j, id + 1), u = point(i, j + step, id + stride), v = point(i + step, j + step, id + stride + 1);
       idx.push(p, u, q, q, u, v);
     }
     return { pos, norm, col, down, idx };
@@ -326,13 +349,57 @@ const GRAIN = `
 }
 #endif
 `;
-export function earthMaterial() {
+// One grid per draw, instanced across all affected tiles. The same texture
+// that cuts the map floor displaces this surface without any GPU readback.
+export function impactGrid(tiles, colours) {
+  const geometry = new THREE.InstancedBufferGeometry(), positions = [], indices = [], stride = FINE + 1;
+  for (let j = 0; j <= FINE; j++) for (let i = 0; i <= FINE; i++) {
+    positions.push(i * STEP, 0, j * STEP);
+    const a = j * stride + i;
+    if (i < FINE && j < FINE) indices.push(a, a + stride, a + 1, a + 1, a + stride, a + stride + 1);
+  }
+  geometry.setIndex(indices);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const origins = new Float32Array(tiles.length * 3), top = new Float32Array(origins.length), low = new Float32Array(origins.length);
+  const color = new THREE.Color(), rgb = ([r, g, b]) => color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  tiles.forEach(({ cx, cy, floor }, i) => {
+    const tone = colours((cx + 0.5) * T, (cy + 0.5) * T);
+    origins.set([cx * T, floor, cy * T], i * 3);
+    rgb(tone).toArray(top, i * 3);
+    rgb(underOf(tone)).toArray(low, i * 3);
+  });
+  geometry.instanceCount = tiles.length;
+  geometry.setAttribute('patchTile', new THREE.InstancedBufferAttribute(origins, 3));
+  geometry.setAttribute('color', new THREE.InstancedBufferAttribute(top, 3));
+  geometry.setAttribute('soil', new THREE.InstancedBufferAttribute(low, 3));
+  return geometry;
+}
+
+export function earthMaterial(impact = false) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float down;\nvarying float vDown;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDown = down;');
+    if (impact) {
+      Object.assign(sh.uniforms, DUG);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+${DUG_PARS}
+attribute vec3 patchTile;
+attribute vec3 soil;
+varying float vDown;`).replace('#include <beginnormal_vertex>', `
+vec3 pointOnMap = patchTile + position;
+vec2 at = pointOnMap.xz, stepXZ = vec2(1.0 / dugGrid.z, 0.0);
+vDown = -dugThere(at).r;
+vec3 objectNormal = normalize(vec3(dugThere(at - stepXZ.xy).r - dugThere(at + stepXZ.xy).r,
+  2.0 * stepXZ.x, dugThere(at - stepXZ.yx).r - dugThere(at + stepXZ.yx).r));
+float rim = clamp(1.0 - vDown / 0.32, 0.0, 1.0);
+vColor.rgb = mix(color.rgb, soil, 0.97 - 0.72 * pow(rim, 4.0)) * (0.86 + 0.34 * rim);
+`).replace('#include <begin_vertex>', 'vec3 transformed = pointOnMap - vec3(0.0, vDown, 0.0);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', 'if (abs(vDown) < 0.0001) discard;\n#include <color_fragment>');
+    } else {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float down;\nvarying float vDown;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDown = down;');
+    }
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vDown;\n${DIRT}`).replace('#include <color_fragment>', `#include <color_fragment>\n${GRAIN}`);
   };
-  mat.customProgramCacheKey = () => 'crater-earth';
+  mat.customProgramCacheKey = () => impact ? 'gpu-impact-earth' : 'crater-earth';
   return worldFx(mat, 'map');
 }
 export const cellOf = v => Math.round(v / T - 0.5);

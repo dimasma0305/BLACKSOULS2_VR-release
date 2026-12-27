@@ -112,7 +112,10 @@ def collect(root=ROOT):
                                payload[PREFIX + 'BlacksoulsVR.Engine.exe'])
     for filename, target in [('LICENSE', 'LICENSE'), ('RELEASE_NOTES.txt', 'RELEASE_NOTES.txt'),
                              ('vendor/launcher/upstream.json', 'upstream.json'),
-                             ('AGENTS.md', 'AGENTS.md')]:
+                             ('AGENTS.md', 'AGENTS.md'),
+                             ('docs/game-mechanics.md', 'docs/game-mechanics.md'),
+                             ('docs/balance.md', 'docs/balance.md'),
+                             ('docs/developer-notes.md', 'docs/developer-notes.md')]:
         payload[PREFIX + target] = (root / filename).read_bytes()
     for license_file in ['app/licenses/three.LICENSE', 'app/licenses/rapier3d.LICENSE', 'app/licenses/webxr-input-profiles-assets.LICENSE.md']:
         if PREFIX + license_file not in payload:

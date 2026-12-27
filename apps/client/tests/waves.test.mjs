@@ -87,3 +87,18 @@ test('what the player aims passes over open water, not through walls; what monst
     if (!lineOfSight(0, 1, 7, 1)) { assert.equal(sightOver(0, 1, 7, 1), true); assert.equal(sightOver(0, 1, 10, 1), false); assert.equal(sightOver(7, 1, 9, 1), false); } else assert.fail('the lake is meant to be shut');
   } finally { G.map = was.map; G.scenery = was.scenery; G.solidTopAt = was.top; G.floorAt = was.floor; G.view = was.view; clearEdgeCache(); }
 });
+
+test('shallow solo cuts deform the bed without lowering the waterline or cutting the bank', async () => {
+  const { Water } = await import('../src/world/water.js');
+  const w = Object.assign(Object.create(Water.prototype), {
+    strikes: [{ x: 2.25, z: 2.25, r: 6, depth: 6, reach: 8 }],
+    cellAt: (x, y) => x >= 0 && y >= 0 ? { wade: true } : null,
+    lying: () => ({ level: 1, y: 0.8 }),
+  });
+  assert.equal(w.deeper(2.25, 2.25), 0);
+  w.shallows = true;
+  assert.equal(w.deeper(0, 2.25), 0);
+  const o = w.still(2.25, 2.25);
+  assert.equal(o.level, 1);
+  assert.ok(o.y < 0.4 && o.y >= 0.8 - BED.deepest * 0.1);
+});

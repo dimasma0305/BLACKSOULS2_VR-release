@@ -4,9 +4,11 @@
 //  - player: swing the weapon (VR) / click (desktop); shield block (left grip / RMB); dodge
 //  - original mechanics: Break (hit during wind-up -> defenceless), Guard (halves damage), Evade (dodge i-frames)
 import * as THREE from 'three';
+import { deathShape } from './enemy-death.js';
 import { BalloonIcon, BALLOON_TIME, BALLOON_SIZE } from '../ui/balloons.js';
 import { AllySystem } from '../entities/allies.js';
 import { G } from '../core/globals.js';
+import { enemySource, impact, intensity } from './impact.js';
 import { tr } from '../ui/i18n.js';
 import { $data } from '../data/data.js';
 import { T } from '../world/mapmesh.js';
@@ -17,6 +19,7 @@ import { Interpreter } from '../game/interpreter.js';
 import { commonEventList } from '../entities/character.js';
 import { resolveCircle, lineOfSight, sightOver, nextStep, clearEdgeCache } from '../world/collision.js';
 import { FONT, drawIcon, stripEscapes, iconAssetRevision } from '../ui/ui.js';
+import { canPay, nativeBlock, scaleNativeDamage, skillCosts, skillOf, spend } from '../game/skill-library.js';
 import { QuickRing, quickSlots, entryData } from '../ui/quickslots.js';
 import { FloorMarker, MARK, layOnFloors, levelled } from './telegraph.js';
 import { HELD_SCALE, heldPoint, makeShotLook, shotStyleOf } from './shotlooks.js';
@@ -32,13 +35,13 @@ import { GreatSpells } from './great-spells.js';
 import { GROW, sizeOf } from '../world/great-forms.js';
 import * as J from '../game/skilljudge.js';
 import { userHoldsPlace } from '../game/userrules.js';
-import { follow, paintingBody, solidArt } from '../entities/solid-bodies.js';
 import { worldFx } from '../world/worldfx.js';
 import { buildIconModel, getAdjust, setAdjust, resetAdjust, defaultAdjust } from './weapons.js';
 import { deskWay, DeskSwing } from './deskswing.js';
 import { WeaponLag, weaponSway } from './weaponlag.js';
 import { WeaponFx, ELEMENT_FX } from './weaponfx.js';
 import { desktopRest, desktopSwing, desktopModel, desktopShield, desktopShieldGuardPoint, desktopEquipmentHidden } from './desktop-weapon.js';
+import { TimeFracture, MAX_CHARGES } from './time-fracture.js';
 import { BonusActions } from './bonus-actions.js';
 import { GameplayDelay } from './gameplay-delay.js';
 import { worldMenuPaused } from '../game/world-pause.js';
@@ -320,7 +323,9 @@ function battlerTexture(name, hue, folder = 'Graphics/Battlers') {
       tex.anisotropy = 4;
       // Only a visible cutout can stand in for a blank controller. Opaque
       // scenery and fully transparent backgrounds are never enemy bodies.
-      return { tex, w: c.width, h: c.height, core, cutout: clear >= c.width * c.height * 0.01 && drawn > 0 };
+      const cutout = clear >= c.width * c.height * 0.01 && drawn > 0;
+      const shape = drawn && (cutout || folder === 'Graphics/Battlers') ? deathShape(pixels, c.width, c.height) : null;
+      return { tex, w: c.width, h: c.height, core, cutout, shape, blank: !drawn };
     }).catch(error => { console.warn('battler texture failed', folder, name, error); return null; }).then(t => {
       if (!t && battlerCache.get(key) === pending) battlerCache.delete(key);
       return t;
@@ -639,11 +644,10 @@ export class ActionEnemy {
     const core = t ? t.core * h / t.h : w * 0.4;
     this.r = THREE.MathUtils.clamp(core * 0.8, 0.2, 1.3) / T;
     this.hr = THREE.MathUtils.clamp(core, 0.25, 1.8) / T;
-    // (its picture swells into a body - solid-bodies.js; off, or without a picture that can be read: flat)
-    const own = t && solidArt() ? paintingBody(t.tex.image, w, h) : null;
-    const geo = own || new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
-    this.solid = !!own; this.looks = null;
-    this.mat = worldFx(new THREE.MeshLambertMaterial({ map: t?.tex || null, color: 0xffffff, visible: !!t, transparent: true, alphaTest: 0.25, side: own ? THREE.FrontSide : THREE.DoubleSide, emissive: 0x000000 }));
+    // Living enemies always show the original drawing, including its hue swap.
+    this.deathShape = t?.shape;
+    const geo = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    this.mat = worldFx(new THREE.MeshLambertMaterial({ map: t?.tex || null, visible: !!t && !t.blank, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide }));
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.rotation.order = 'YXZ';              // (turned to the player, then leant - in its own plane, or toward them)
     this.group.add(this.mesh);
@@ -862,6 +866,7 @@ export class CombatSystem {
     this.solids = new Solids({ floorAt: (x, z) => G.floorAt(x / 1.5 - 0.5, z / 1.5 - 0.5), topAt: (x, y) => (G.sandbox?.works?.has(x, y) ? -Infinity : G.solidTopAt(x, y) * 1.5) });
     G.breach = this.breach = new Breach(this);  // (setting) walls give way to strong blows and magic - breach.js
     G.cleared = this.breakables = new Breakables(this);     // (setting) the map's crates, chairs, pots and such break - breakables.js
+    this.fracture = new TimeFracture(this);
     this.cheat = new CheatMagic(this);          // spells for playing with, none of the game's - cheat-magic.js
     this.great = new GreatSpells(this);         // (setting) the game's own spells in their great forms - great-spells.js
     this.slashing = false;                // (the blade is cutting this frame - attacks.js)
@@ -897,7 +902,9 @@ export class CombatSystem {
   syncBonusClock(paused) {
     const previous = this.bonusClock ?? G.time, elapsed = Math.max(0, G.time - previous);
     this.bonusClock = G.time;
-    if (!paused || elapsed <= 0) return;
+    if (elapsed <= 0) return;
+    if (paused || this.fracture?.active) this.pauseWorldClocks(previous, elapsed);
+    if (!paused) return;
     if (this.playerActivePaused !== false && this.playerActiveUntil > previous) this.playerActiveUntil += elapsed;
     if (this.playerRecoveryPaused !== false && this.playerRecoveryUntil > previous) this.playerRecoveryUntil += elapsed;
     if (this.deskActUntil > previous) this.deskActUntil += elapsed;
@@ -908,11 +915,16 @@ export class CombatSystem {
       if (this[key] > previous) this[key] += elapsed;
     }
     if (this.poiseWear > 0 && Number.isFinite(this.poiseAt)) this.poiseAt += elapsed;
+  }
+  pauseWorldClocks(previous, elapsed) {
     this.allies?.pauseSkillClocks?.(previous, elapsed);
+    for (const p of this.projectiles || []) if (p.landAt > previous) p.landAt += elapsed;
+    for (const mark of this.areaMarks || []) if (mark.until > previous) mark.until += elapsed;
     const enemies = new Set([...(this.enemies || []), ...[...(this.symbols?.values() || [])].map(symbol => symbol.enemy).filter(Boolean)]);
     for (const enemy of enemies) {
       for (const id of Object.keys(enemy.cool || {})) if (enemy.cool[id] > previous) enemy.cool[id] += elapsed;
-      for (const key of ['healReady', 'nextMove', 'counterReady']) if (enemy[key] > previous) enemy[key] += elapsed;
+      for (const key of ['healReady', 'nextMove', 'counterReady', 'hideUntil', 'grabMoteAt', 'actUntil', 'dustAt']) if (enemy[key] > previous) enemy[key] += elapsed;
+      for (const key of ['grogT', 'divingAt', 'blinkAt', 'artAt', 'deathlessAt', 'delayedAt']) if (Number.isFinite(enemy[key])) enemy[key] += elapsed;
     }
   }
   bonusStatus() {
@@ -922,10 +934,17 @@ export class CombatSystem {
     if (!fighting) return null;
     this.syncBonusClock(this.bonusPaused());
     const context = this.bonusContext();
+    if (this.fracture?.active) return this.fracture.status();
     return this.withBonusLoadout(context, () => this.bonusManager().status(context));
   }
   bonusAvailable() { return !!this.bonusStatus(); }
+  // Solo attacks bank their rolls. Only an explicit menu chain or a
+  // manually opened window can skip recovery. Shared worlds keep the old rule.
+  canFollowUp() {
+    return (!this.fracture?.supported || this.fracture.active || this.menuSkillChain?.released) && this.bonusAvailable();
+  }
   clearBonusActions() {
+    this.fracture?.finish(false);
     this._bonusActions?.clear(); this.bonusPending = []; this.vrStrokeAction = null;
     this.menuSkillChain = null;
     this.bonusCombatActive = false;
@@ -1005,7 +1024,7 @@ export class CombatSystem {
   meleeBonusEligible() {
     const actor = G.state?.party?.leader(), armed = this.skillArm?.skill;
     const skill = armed || this.skillByState(actor, this.playerAttackSkill(actor));
-    if (!this.bonusSkillEligible(skill) || armed && (!actor.skillCostPayable(armed) || actor.skillSealed(armed.id) || !actor.skillTypeUsable(armed) || this.skillCooling(armed) > 0)) return false;
+    if (!this.bonusSkillEligible(skill) || armed && this.preparedReason(actor, armed, this.skillArm.prepared)) return false;
     const head = G.player.headWorld(new THREE.Vector3()), forward = G.player.forwardVec();
     const reach = this.weaponLength() + 0.9;
     return this.allTargets().some(e => {
@@ -1016,7 +1035,8 @@ export class CombatSystem {
   playerActionReady(eligible, until = 0) {
     this.syncBonusClock(this.bonusPaused());
     if (G.time + 1e-9 < (this.playerActiveUntil || 0)) return false;
-    return G.time + 1e-9 >= Math.max(this.playerRecoveryUntil || 0, until) || eligible && this.bonusAvailable();
+    if (this.fracture?.active) return this.fracture.left > 0;
+    return G.time + 1e-9 >= Math.max(this.playerRecoveryUntil || 0, until) || eligible && this.canFollowUp();
   }
   beginPlayerAction(eligible, { active = 0, recovery = 0, pauseRecovery = true, targeted = false, preferBonus = false } = {}) {
     if (this.bonusInvalid()) return false;
@@ -1026,11 +1046,17 @@ export class CombatSystem {
     const context = this.bonusContext();
     // A real opening hit may engage a dormant symbol during its active phase.
     // Support can only roll inside a fight; waiting near dormant enemies cannot prime it.
-    const manager = this.bonusManager(), sources = eligible ? manager.sources(context.actor) : [];
-    const ticket = this.bonusFighting() || targeted && eligible
-      ? this.withBonusLoadout(context, () => manager.begin(context, { eligible, consumeBonus })) : null;
-    if (preferBonus && !ticket?.bonus) return false;
-    if (ticket) ticket.sources = sources;
+    let ticket = null;
+    if (this.fracture?.active) {
+      // Even a swing or cast into open space uses one action in stopped time.
+      if (!this.fracture.spend()) return false;
+      ticket = { bonus: true, completed: true };
+    } else if (this.bonusFighting() || targeted && eligible) {
+      const manager = this.bonusManager(), sources = eligible ? manager.sources(context.actor) : [];
+      ticket = this.withBonusLoadout(context, () => manager.begin(context, { eligible, consumeBonus }));
+      if (preferBonus && !ticket?.bonus) return false;
+      if (ticket) ticket.sources = sources;
+    }
     this.playerActiveUntil = G.time + active;
     this.confusionAction = null; // A newly accepted manual action owns its recovery.
     // A follow-up bypasses the previous action's tail. Its own full tail still
@@ -1045,9 +1071,11 @@ export class CombatSystem {
       return this.withMenuWeapon(action.menuWeaponContext, () => this.completePlayerAction(action));
     if (this.bonusInvalid() || !this.bonusFighting()) { this.clearBonusActions(); return; }
     this.bonusCombatActive = true;
-    if (action?.ticket) {
+    if (action?.ticket && !action.ticket.bonus && !this.fracture?.active) {
       const context = this.bonusContext();
-      this.withBonusLoadout(context, () => this.bonusManager().complete(action.ticket, context, { eligible: action.eligible }));
+      const bank = this.bonusManager();
+      this.withBonusLoadout(context, () => bank.complete(action.ticket, context, { eligible: action.eligible }));
+      if (this.fracture?.supported && bank.icons.length > MAX_CHARGES) bank.icons.length = MAX_CHARGES;
     }
   }
   finishPlayerAction(action, delay = 0) {
@@ -1057,15 +1085,16 @@ export class CombatSystem {
   }
   updateBonusActions(dt, paused) {
     paused ||= this.bonusPaused();
-    this.updateDelayedActions(dt, paused || !!G.xrAway);
+    this.updateDelayedActions(dt, paused || !!G.xrAway || !!this.fracture?.active);
     const context = this.bonusContext();
     const fighting = this.bonusFighting();
     const clear = this.bonusInvalid(context) || !fighting && this.bonusCombatActive;
     this.syncBonusClock(paused || !!G.xrAway);
     this.withBonusLoadout(context, () => this.bonusManager().update(dt, context, { paused: paused || !!G.xrAway, clear }));
-    if (clear) { this.menuSkillChain = null; this.bonusPending = []; this.vrStrokeAction = null; this.bonusCombatActive = false; return; }
+    if (clear) { this.fracture?.finish(false); this.menuSkillChain = null; this.bonusPending = []; this.vrStrokeAction = null; this.bonusCombatActive = false; return; }
     this.bonusCombatActive = fighting;
     if (this.menuSkillChain && !this.validMenuSkillChain()) this.menuSkillChain = null;
+    this.fracture?.update(dt, paused || G.xrAway);
     if (paused || G.xrAway) return;
     const pending = this.bonusPending || [];
     for (const p of pending) p.remaining -= dt;
@@ -1195,6 +1224,7 @@ export class CombatSystem {
   }
   onMapLoaded() {
     this.reset({ carry: true });                // (a run carried over from the map left goes on - reset)
+    this.breach?.startChaos();
     G.theater?.prepare();                      // (a map a play is put on: its lights hung now, dark)
     this.reviveEnemies(false);
     for (const ev of G.map.eventList) this.onEventPageChanged(ev);
@@ -1209,6 +1239,7 @@ export class CombatSystem {
     sys.bonfireRest = (sys.bonfireRest || 0) + 1;
     for (const s of this.symbols.values()) if (s.engaged) s.ev.unlock?.();
     this.reset();
+    this.breach?.startChaos();
     this.reviveEnemies(true);
     for (const ev of G.map.eventList) this.onEventPageChanged(ev);
   }
@@ -1366,18 +1397,18 @@ export class CombatSystem {
     if (!s || s.engaged || !this.openFightTroops(ev).length) return false;
     return (s.oneOff ??= this.oneOffSymbol(s, s.troopId));
   }
-  // the event that started a fight is replaced by the 3D enemies while it lasts; a beaten enemy's event
+  // the event that started a fight is replaced by the enemy battlers while it lasts; a beaten enemy's event
   // stays out of sight while its comeback is held
   // (setting 필드 몬스터 원작 그림, off by default: a roaming monster not yet in its fight drawn as its event's own picture
   // where its body is - the body unseen; in its fight, its battle picture) - { fx, fy, dir, pattern } for sprites.js, or null
   fieldLook(ev) {
     if (G.settings?.fieldSprites !== true) return null;
     const s = this.symbols.get(ev), e = s?.enemy;
-    if (!e || e.battle || s.engaged || !this.isSymbolPage(ev) || !(ev.characterName || ev.tileId > 0)) return null;
+    if (!e || e.shattered || e.battle || s.engaged || !this.isSymbolPage(ev) || !(ev.characterName || ev.tileId > 0)) return null;
     return { fx: e.fx, fy: e.fy, dir: e.fieldDir || ev.direction, pattern: e.fieldPattern ?? 1 };
   }
   // (an event standing where a stage set lies over the map - stageset.js: out of sight and out of the way with its ground)
-  hidesEvent(ev) { return (this.controlsEvent(ev) && !this.fieldLook(ev)) || this.eventInBattle(ev) || this.holdsPage(ev) || !!G.arena?.hides(ev) || this.sharesOpenFight(ev) || this.phantomHides(ev) || !!G.terrain?.setAt(ev.x, ev.y); }
+  hidesEvent(ev) { return !!this.breach?.chaos?.hides(ev) || (this.controlsEvent(ev) && !this.fieldLook(ev)) || this.eventInBattle(ev) || this.holdsPage(ev) || !!G.arena?.hides(ev) || this.sharesOpenFight(ev) || this.phantomHides(ev) || !!G.terrain?.setAt(ev.x, ev.y); }
   // which way a roaming body walks and its step, from how it moved since the frame before (its event's picture drawn
   // where it is - fieldLook, bodiesForEvents); a jump to the map's other side - a looping map - is no step
   fieldStep(e) {
@@ -1922,11 +1953,6 @@ export class CombatSystem {
     e.remove(); e.group = new THREE.Group(); this.root.add(e.group); e.ready = e.build();
     G.theater?.onTransform(e);
   }
-  // the setting solidArt was changed: those here are made again as it now says (a rider and its mount share one picture: they
-  // change when they next come)
-  reshape() {
-    for (const e of this.enemies) if (e.alive && !e.pair && e.group.parent) { e.remove(); e.group = new THREE.Group(); this.root.add(e.group); e.ready = e.build(); }
-  }
   // A boss fight's big ones - those standing (not still hidden, not out of reach) whose HP is near the biggest's, at
   // most three - use some of their skills as moves of their own (bossFamily). Counted as the fight starts and again
   // as hidden members come out or one changes into something else (a boss's next phase)
@@ -1997,6 +2023,7 @@ export class CombatSystem {
     const wrapDesktop = (m, roll, shield = false) => vr ? m : desktopModel(m, { roll, shield });
     const wModel = model(ws);
     this.weapon = new THREE.Group();
+    this.weapon.userData.heldTone = true;
     if (ws) {
       const wInner = wrapDesktop(wModel || makeWeaponMesh(wtype), -Math.PI / 2);
       this.weapon.add(wInner);
@@ -2033,6 +2060,7 @@ export class CombatSystem {
     if (os) {
       const sModel = model(os);
       this.shield = new THREE.Group();
+      this.shield.userData.heldTone = true;
       if (os.gun) {
         // pistol in the left hand: held like a weapon (cannot guard with it)
         const gunModel = sModel || makeWeaponMesh(WTYPE.GUN);
@@ -2574,6 +2602,7 @@ export class CombatSystem {
     if (G.coop?.phantom) { G.coop.phantomFell(); return; }      // (a guest falling in another's world: by the rules - coop.js)
     if (G.coop?.worldFalls?.()) return;                           // (the developer's world: in another's boss fight, by the rules)
     if (G.coop?.hostFalls?.()) return;                            // (a co-op host fallen in a boss fight: watching it)
+    if (this.cheat?.returns?.()) return;                          // (death put off a few seconds - power-magic.js)
     this.onPlayerDeath(killer);
   }
   autoRevivePlayer(actor) {
@@ -2641,6 +2670,7 @@ export class CombatSystem {
   // a stage of a skill that grows a stage a turn (STAGE_TURNS): the next stage no sooner than a turn on - its cool-down
   // on the first stage's id (the quick slot's, which the stages are used through)
   stageCool(s) {
+    if (!$data.skills) return;
     if (!this._stageRoot) {
       this._stageRoot = new Map();
       for (const id of builtinRules() ? STAGE_TURNS : []) {
@@ -2665,7 +2695,8 @@ export class CombatSystem {
   skillCooling(skill) {
     if (G.sandbox?.free()) return 0;
     this.syncSkillClock();
-    return Math.max(0, (this.skillCD?.[skill.id] || 0) - G.time);
+    const shared = this.isBreakSkill(skill) ? this.breakCooldown || 0 : 0;
+    return Math.max(0, Math.max(shared, this.skillCD?.[skill.id] || 0) - G.time);
   }
   // BLACK SOULS II's Break: a skill or item of it, by number (skilljudge.js)
   isBreakSkill(obj) { return J.isBreak(obj); }
@@ -2698,10 +2729,10 @@ export class CombatSystem {
       valid: () => (!context || this.menuWeaponValid(context)) && (!valid || valid()) });
   }
   menuSkillPlan(skill) {
-    const actor = G.state?.party?.leader(), source = $data.skills[skill?.id];
+    const actor = G.state?.party?.leader(), source = skillOf('skill', skill?.id, $data.skills);
     const base = this.skillUseStatus(skill);
     const decorate = (status, weapon = null, kind = null, requiresSwap = false) => ({ ...status, weapon, weaponKind: kind, requiresSwap,
-      costs: actor && status.skill ? { hp: actor.skillHpCost(status.skill), mp: actor.skillMpCost(status.skill), tp: status.skill.tp_cost || 0 }
+      costs: actor && status.skill ? skillCosts(actor, status.skill, { free: G.sandbox?.free?.(actor) })
         : { hp: 0, mp: 0, tp: 0 } });
     const context = (equips, weapon, kind, requiresSwap) => ({ actor, equips: equips.map(e => ({ ...e })), weapon, kind, requiresSwap,
       gen: this.gen, state: G.state, map: G.map, mapId: G.map?.mapId });
@@ -2723,8 +2754,27 @@ export class CombatSystem {
     return { status: first || decorate(base), context: null };
   }
   menuSkillUseStatus(skill) { return this.menuSkillPlan(skill).status; }
+  nativeReason(actor, skill) {
+    const cd = this.skillCooling(skill);
+    switch (nativeBlock(actor, skill, cd)) {
+      case 'invalid': return tr('지금은 쓸 수 없는 스킬입니다');
+      case 'sealed': return tr('봉인되어 있습니다');
+      case 'cost': return this.costShort(actor, skill);
+      case 'cooldown': return tr('재사용 대기 {s}초', { s: cd.toFixed(1) });
+      default: return '';
+    }
+  }
+  // A slot can wait in a hand or on a blade through a change of gear or state.
+  // Do not silently replace the aimed skill, or spend a new leader's resources.
+  preparedReason(actor, skill, prepared) {
+    if (!prepared) return this.nativeReason(actor, skill);
+    if (actor !== prepared.actor || actor !== G.state.party.leader() || G.map?.transferring) return tr('지금은 쓸 수 없는 스킬입니다');
+    const status = this.skillUseStatus(prepared.source);
+    if (!status.ok) return status.reason;
+    return status.skill === skill ? '' : tr('지금은 쓸 수 없는 스킬입니다');
+  }
   skillUseStatus(skill) {
-    const actor = G.state.party.leader(), source = $data.skills[skill?.id];
+    const actor = G.state.party.leader(), source = skillOf('skill', skill?.id, $data.skills);
     const fail = (reason, selected = source || skill) => ({ ok: false, skill: selected, reason });
     if (!actor || !source || this.playerDead || this.spectating || this.restrained) return fail(tr('지금은 쓸 수 없는 스킬입니다'));
     if (this.manualConfusionBlocked()) return fail(tr('혼란 중에는 일반 공격을 합니다'));
@@ -2735,10 +2785,8 @@ export class CombatSystem {
     for (const s of new Set([source, effective])) {
       if (s.occasion === 3) return fail(tr('사용할 수 없습니다'), s);
       if (s.occasion === 2 && this.inCombat) return fail(tr('전투 중에는 쓸 수 없습니다'), s);
-      if (actor.skillSealed(s.id) || !actor.skillTypeUsable(s)) return fail(tr('봉인되어 있습니다'), s);
-      if (!actor.skillCostPayable(s)) return fail(this.costShort(actor, s), s);
-      const cd = this.skillCooling(s);
-      if (cd > 0) return fail(tr('재사용 대기 {s}초', { s: cd.toFixed(1) }), s);
+      const reason = this.nativeReason(actor, s);
+      if (reason) return fail(reason, s);
     }
     return { ok: true, skill: effective, reason: '' };
   }
@@ -2747,6 +2795,7 @@ export class CombatSystem {
     if (entry?.kind === 'cheat') return this.cheat.take(entry.id);
     let obj = entryData(entry);
     const actor = G.state.party.leader();
+    const prepared = entry?.kind === 'skill' ? { actor, source: obj } : null;
     if (!obj || !actor || this.playerDead) return false;
     const name = stripEscapes(obj.name);
     const fail = msg => { G.ui.toast(`${name}: ${msg}`, obj.icon_index); G.audio?.playSystemSe(3); return false; };
@@ -2771,16 +2820,16 @@ export class CombatSystem {
       // a weapon's own move takes the weapons up again (무장해제 ends)
       if (this.disarmed && (this.isBreakSkill(obj) || !direct && this.isWeaponArt(obj))) this.toggleDisarm(false);
       if (this.isBreakSkill(obj)) {
-        if (J.isGunBreak(obj)) { if ((this.breakCooldown || 0) <= G.time) this.fireGunBreak(obj); return true; }
-        this.breakArm = { skill: obj, until: G.time + 3 };          // the next swing that lands within 3 s
+        if (J.isGunBreak(obj)) return this.fireGunBreak(obj);
+        this.breakArm = { skill: obj, prepared, until: G.time + 3 };          // the next swing that lands within 3 s
         G.input.haptic('right', 0.3, 40);
         return true;
       }
       // a physical blow on one enemy (일섬, 참수, 삼단 베기...): it goes onto the weapon, which glows red, and
       // comes out with the next blow that lands - MP and cool-down are paid then. X puts it away
-      if (!direct && this.isWeaponArt(obj)) { this.armSkill(obj); return true; }
+      if (!direct && this.isWeaponArt(obj)) return this.armSkill(obj, prepared);
     }
-    return this.performUsable(obj, entry.kind, from, { direct, preferBonus });
+    return this.performUsable(obj, entry.kind, from, { direct, preferBonus, prepared });
   }
   // HP damage on one enemy that is not a spell: RPG Maker's 물리 공격 (일섬, 참수...), or 필중 (sure hit) when it
   // hits by attack power / defence (혈도 찌르기, 거합베기, 월광도, 다리 쏘기, 피의 시련...) or comes with a weapon
@@ -2796,28 +2845,29 @@ export class CombatSystem {
     }
     return this._weaponSkillIds.has(s.id);
   }
-  armSkill(s) {
+  armSkill(s, prepared = null) {
     if (this.manualConfusionBlocked()) return false;
     this.cancelReady();
     this.cancelHeld();
-    this.skillArm = { skill: s };
+    this.skillArm = { skill: s, prepared };
     this.weaponFx.burst(this.weaponSeg(), 'armed');
     G.audio?.playSe(G.seAt('Powerup', 70, 125));
     G.input.haptic('right', 0.5, 80);
+    return true;
   }
   // the blow that lands with a weapon art on: that skill, paid for now (with too little MP left by then: a
   // plain blow, and the art is gone)
   takeArmedSkill(actor, battle = null) {
     const s = this.skillArm?.skill;
     if (!s || !actor) return null;
+    const reason = this.preparedReason(actor, s, this.skillArm.prepared);
     this.skillArm = null;
-    if (!actor.skillCostPayable(s) || actor.skillSealed(s.id) || !actor.skillTypeUsable(s) || this.skillCooling(s) > 0) {
-      G.ui.toast(`${stripEscapes(s.name)}: ${this.costShort(actor, s)}`, s.icon_index);
+    if (reason) {
+      G.ui.toast(stripEscapes(s.name) + ': ' + reason, s.icon_index);
       G.audio?.playSystemSe(3);
       return null;
     }
-    this.actorPays(actor, s);
-    this.setSkillCooldown(s, this.coolSeconds(s));
+    this.commitPlayerSkill(actor, s);
     this.actorUserEffect(s, battle);
     return s;
   }
@@ -2847,22 +2897,26 @@ export class CombatSystem {
       if (obj.scope >= 1 && obj.scope <= 6) this.itemGlobalEffects(obj, battle);
     }
     else {
-      this.actorPays(G.state.party.leader(), obj);
-      this.setSkillCooldown(obj, this.coolSeconds(obj));
-      this.stageCool(obj);
+      this.commitPlayerSkill(G.state.party.leader(), obj);
       this.actorUserEffect(obj, battle);
     }
   }
   // a skill of mine paid for: MP, TP and the HP it costs (script 128 - shown as it goes, like a blow taken)
   actorPays(actor, s) {
     if (!actor || !s) return;
-    const hp = actor.skillHpCost(s);
+    const before = actor.hp;
     actor.paySkillCost(s);
-    if (hp > 0) this.popupAtPlayer(`-${hp}`, '#ff9a9a');
+    if (actor.hp < before) this.popupAtPlayer(`-${before - actor.hp}`, '#ff9a9a');
+  }
+  commitPlayerSkill(actor, skill) {
+    this.actorPays(actor, skill);
+    this.setSkillCooldown(skill, this.coolSeconds(skill));
+    this.stageCool(skill);
   }
   // which of a skill's costs I cannot pay
   costShort(actor, s) {
-    return actor.mp >= actor.skillMpCost(s) && actor.tp >= (s.tp_cost || 0) ? tr('HP가 부족합니다') : tr('MP가 부족합니다');
+    const { mp, tp } = skillCosts(actor, s);
+    return actor.mp < mp ? tr('MP가 부족합니다') : actor.tp < tp ? tr('TP가 부족합니다') : tr('HP가 부족합니다');
   }
   // a skill of mine with <使用者効果 n> (script 113): skill n's effects on me as well, once the skill has done its
   // work (the next cut's mark of 삼단 베기, a bullet loaded, a guard)
@@ -2890,13 +2944,13 @@ export class CombatSystem {
     this.finishPlayerAction(action, DESK_ACT + tail);
     return true;
   }
-  performUsable(obj, kind, from = 'quick', { direct = false, preferBonus = false } = {}) {
+  performUsable(obj, kind, from = 'quick', { direct = false, preferBonus = false, prepared = null } = {}) {
     if (this.manualConfusionBlocked()) return false;
     const menuWeaponContext = this._menuWeaponContext;
     const scope = obj.scope || 0;
     const name = stripEscapes(obj.name);
     // things aimed at enemies go into the right hand first; the attack button lets them go
-    if (scope >= 1 && scope <= 6 && !direct) return this.readyUsable(obj, kind);
+    if (scope >= 1 && scope <= 6 && !direct) return this.readyUsable(obj, kind, prepared);
     if (scope >= 1 && scope <= 6) {
       const targets = this.pickTargets(obj, kind);
       // (an earned extra is not thrown away on nobody)
@@ -3246,11 +3300,11 @@ export class CombatSystem {
     const actor = G.state.party.leader(), skill = this.skillByState(actor, this.playerAttackSkill(actor));
     const forcedAttack = { actor, states: actor.states.filter(id => $data.states[id]?.restriction === 1).map(id => [id, stateInstance(actor, id)]) };
     if (ranged) return this.fireRanged({ forcedTarget: enemy, forcedAttack });
-    if (!skill || !actor.skillCostPayable(skill) || actor.skillSealed(skill.id) || !actor.skillTypeUsable(skill) || this.skillCooling(skill) > 0) return false;
+    if (!skill || nativeBlock(actor, skill, this.skillCooling(skill))) return false;
     const action = this.beginPlayerAction(this.bonusSkillEligible(skill), { active: 0.224, recovery: G.vr ? 0.45 : 0.32, targeted: true });
     if (!action) return false;
     this.confusionAction = forcedAttack;
-    this.actorPays(actor, skill); this.setSkillCooldown(skill, this.coolSeconds(skill));
+    this.commitPlayerSkill(actor, skill);
     this.deskActUntil = G.time + 0.32; this.confusionSwing = { t: 0, duration: 0.32 };
     this.stamina = Math.max(0, this.stamina - 0.12); this.staminaDelay = 0.7;
     this.later(112, () => this.playerHitEnemy(enemy, 1, false, G.player.headWorld(new THREE.Vector3()), { melee: true, normalAttackOnly: true, forcedAttack, critBonus: G.vr ? 0 : 0.08 }),
@@ -3379,13 +3433,13 @@ export class CombatSystem {
     holder.userData.icon = obj.icon_index; holder.userData.knife = !!knife;
     return holder;
   }
-  readyUsable(obj, kind) {
+  readyUsable(obj, kind, prepared = null) {
     if (this.manualConfusionBlocked()) return false;
     // (a blow with the weapon is no orb in the hand: it waits on the blade for the next swing, whoever that meets - or, a gun
     // or a bow in the hand, for the trigger)
     const bladed = kind === 'skill' && !!this.great?.bladed?.(obj);
     if (bladed && this.disarmed) this.toggleDisarm(false);
-    if (bladed && this.weapon && !this.weapon.userData.ranged && this.great.form(obj) !== 'shot') { this.armSkill(obj); return true; }
+    if (bladed && this.weapon && !this.weapon.userData.ranged && this.great.form(obj) !== 'shot') return this.armSkill(obj, prepared);
     this.cancelReady();
     const fx = new THREE.Group();
     if (bladed) { /* nothing in the hand but the weapon */ }
@@ -3412,7 +3466,8 @@ export class CombatSystem {
     const marker = new FloorMarker(this.root, area
       ? { shape: 'circle', r: physicalArea ? 3.5 : 2.5, color: MARK.player }
       : { shape: 'circle', r: 0.45, color: MARK.player, label: '' });
-    this.ready = { obj, kind, fx, marker, physicalArea, area, bladed, t: 0 };
+    fx.userData.heldTone = true;
+    this.ready = { obj, kind, prepared, fx, marker, physicalArea, area, bladed, t: 0 };
     G.audio?.playSe(G.seAt(kind === 'item' ? 'Equip1' : 'Magic1', 60, 120));
     G.input.haptic('right', 0.4, 50);
     if (!this.readyHintShown) { this.readyHintShown = true; G.ui.toast(G.vr ? tr('오른손으로 겨누고 트리거로 발사 · X로 취소') : tr('겨누고 좌클릭으로 발사 · Q로 취소')); }
@@ -3521,12 +3576,10 @@ export class CombatSystem {
     const name = stripEscapes(obj.name);
     // costs are paid when it actually goes
     if (kind === 'item' && G.state.party.itemCount('item', obj.id) <= 0) { G.ui.toast(tr('{name}: 남은 것이 없습니다', { name }), obj.icon_index); this.cancelReady(); return; }
-    if (kind === 'skill' && !actor.skillCostPayable(obj)) {
-      const hpShort = actor.mp >= actor.skillMpCost(obj) && actor.tp >= (obj.tp_cost || 0);
-      G.ui.toast(hpShort ? tr('{name}: HP가 부족합니다', { name }) : tr('{name}: MP가 부족합니다', { name }), obj.icon_index); this.cancelReady(); return;
-    }
-    if (kind === 'skill' && (actor.skillSealed(obj.id) || !actor.skillTypeUsable(obj) || this.skillCooling(obj) > 0)) {
-      G.audio?.playSystemSe(3); this.cancelReady(); return;
+    if (kind === 'cheat') return false; // only the spell's own input handler may release it
+    if (kind === 'skill') {
+      const reason = this.preparedReason(actor, obj, r.prepared);
+      if (reason) { G.ui.toast(name + ': ' + reason, obj.icon_index); G.audio?.playSystemSe(3); this.cancelReady(); return false; }
     }
     const aim = r.aim || this.readyAim();
     const eligible = this.bonusSkillEligible(obj, kind) && (aim.enemy?.alive ||
@@ -3727,10 +3780,11 @@ export class CombatSystem {
   burstUsable(obj, at, radius, menuWeaponContext = this._menuWeaponContext) {
     if (menuWeaponContext && this._menuWeaponContext !== menuWeaponContext)
       return this.withMenuWeapon(menuWeaponContext, () => this.burstUsable(obj, at, radius, menuWeaponContext));
+    if (this.fracture?.defer(() => this.burstUsable(obj, at, radius, menuWeaponContext))) return;
     this.burstFx(this.skillColor(obj), obj.animation_id, at, radius, obj);
     if (obj.__class !== 'RPG::Item') { this.showArt(obj, at, radius); this.great?.lands(obj, at, radius); }
     this.groundMagic?.burst(obj, at, radius);
-    if ([1, 2, 5, 6].includes(obj.damage?.type)) { this.breakables?.blast(at, radius); this.breach?.blast(at, radius, 3, obj); }
+    if ([1, 2, 5, 6].includes(obj.damage?.type)) { this.breakables?.blast(at, radius, 3, undefined, obj.hit_type); this.breach?.blast(at, radius, 3, obj); }
     const n = usableRepeats(obj);
     for (const e of this.allTargets()) {
       const wp = e.worldPos(tmpB);
@@ -3868,6 +3922,13 @@ export class CombatSystem {
   // an item / skill landing on an enemy: damage formula, drain, added / removed states.
   // mult scales the damage (swing power, back stab, critical); 0 damage stays 0 like the original
   applyUsableToEnemy(e, obj, sourcePos, options = {}) {
+    if (this.fracture?.active) {
+      const from = sourcePos?.clone?.() ?? sourcePos, context = this._menuWeaponContext;
+      this.fracture.defer(() => {
+        if (e.alive && !e.hidden && !e.battle?.done) this.withMenuWeapon(context, () => this.applyUsableToEnemy(e, obj, from, options));
+      });
+      return 0;
+    }
     if (!e.alive) return 0;
     if (this.heldBoss(e)) return -1;
     const counter = options.canCounter === false ? null : this.enemyCounterSkill(e, obj);
@@ -3878,15 +3939,15 @@ export class CombatSystem {
       }
       const landed = this.applyEnemyHit(e, obj, sourcePos, options);
       if (landed !== -1) this.groundMagic?.landed(e, obj, options.by || null);
-      if (landed !== -1 && obj.hit_type === 1 && !options.by) this.artLands(e, obj);
+      if (landed !== -1 && obj.hit_type === 1 && !options.by && !obj.cheat) this.artLands(e, obj);
       if (landed !== -1 && !options.by && !options.seen && obj.id > 7) this.great?.lands(obj, e.worldPos(new THREE.Vector3()), 0.9 * T, e);
-      if (landed !== -1 && obj.hit_type === 2 && [1, 5].includes(obj.damage?.type)) this.breakables?.blast(e.worldPos(new THREE.Vector3()), 0.9 * T, 2);
+      if (landed !== -1 && obj.hit_type === 2 && !obj.cheat && [1, 5].includes(obj.damage?.type)) this.breakables?.blast(e.worldPos(new THREE.Vector3()), 0.9 * T, 2);
       return landed;
     } finally {
       if (counter) this.answerEnemyCounter(e, counter, options.by || null);
     }
   }
-  applyEnemyHit(e, obj, sourcePos, { mult = 1, crit = false, critBonus = 0, knock = 0.1, weak = false, color = null, by = null, blow = null } = {}) {
+  applyEnemyHit(e, obj, sourcePos, { mult = 1, crit = false, critBonus = 0, knock = 0.1, weak = false, color = null, by = null, blow = null, cuts = null } = {}) {
     if (!e.alive) return 0;
     if (this.heldBoss(e)) return -1;
     const actor = by || G.state.party.leader();          // (by: a companion using its skill)
@@ -3966,7 +4027,7 @@ export class CombatSystem {
     if (userGain.hpGain > 0) {
       if (by) this.allies.healActor(by, userGain.hpGain); else this.popupAtPlayer(`+${userGain.hpGain}`, '#60ff80');
     }
-    this.checkEnemyDeath(e);
+    this.checkEnemyDeath(e, dmg > 0 ? cuts : null);
     return dmg;
   }
   // script 220: an item / skill that lands whatever the target evades - <絶対命中> on it, or its user's features
@@ -4106,11 +4167,11 @@ export class CombatSystem {
   }
   // VX Ace: at 0 HP an enemy gets the death state unless it resists it (불사신 and other gimmicks); then
   // it stays standing at 0 HP until the gimmick takes the resistance away
-  checkEnemyDeath(e) {
+  checkEnemyDeath(e, cuts = null) {
     if (e.puppet) return;                          // (it falls when the host's falls - coop.js)
     if (!e.alive || e.b.hp > 0) return;
     if (!e.b.stateResist(1) && e.battle && this.autoReviveEnemy(e)) return;
-    if (!e.b.stateResist(1)) { this.killEnemy(e); return; }
+    if (!e.b.stateResist(1)) { this.killEnemy(e, cuts); return; }
     if (!e.deathlessAt || G.time - e.deathlessAt > 2) {
       e.deathlessAt = G.time;
       // (it does not go down yet: the shimmer the player's own deathless state makes - no words over it)
@@ -4350,6 +4411,9 @@ export class CombatSystem {
   computeDamage(attacker, target, skill, mult = 1) {
     if (!skill?.damage || skill.damage.type === 0) return 0;
     let v = evalFormula(skill.damage.formula, attacker.solo ? attacker.solo() : attacker, target);
+    // Preserve native stat formulas. In Chaos, give fixed-damage player
+    // skills a progression curve too, without scaling items or enemy moves.
+    if (this.breach?.chaos?.on && scaleNativeDamage(skill) && attacker === G.state.party.leader()) v *= impact(skill.hit_type, attacker);
     // element
     const el = skill.damage.element_id;
     if (el > 0) v *= target.elementRate(el);
@@ -4485,7 +4549,7 @@ export class CombatSystem {
       G.audio?.playSe(G.seAt('Explosion1', 55, 140), at);
       G.input.haptic('right', 1, 260); G.input.haptic('left', 0.6, 160);
       this.spawnSparks(at, way.lengthSq() > 1e-4 ? way : new THREE.Vector3(0, 0, 1), 16, 0xffc070);
-      this.endStagger(e);
+      this.onResume(() => { if (e.alive && e.state === 'stagger') this.endStagger(e); });
     } else if (heavy) {
       G.audio?.playSe(G.seAt('Blow3', 95, 85), at);
       G.input.haptic('right', 1, 160);
@@ -4512,7 +4576,7 @@ export class CombatSystem {
       const next = a.id > 0 ? this.skillByState(actor, $data.skills[a.id]) : null;
       if (!next) continue;
       this.menuWeaponLater(menuWeaponContext, 320, () => {
-        if (this.playerDead || !actor.skillCostPayable(next) || actor.skillSealed(next.id) || !actor.skillTypeUsable(next) || this.skillCooling(next) > 0) return;
+        if (this.playerDead || actor !== G.state.party.leader() || nativeBlock(actor, next, this.skillCooling(next))) return;
         let targets = [];
         if (next.scope >= 1 && next.scope <= 6) {
           const head = G.player.headWorld(new THREE.Vector3()), op = new THREE.Vector3();
@@ -4522,8 +4586,7 @@ export class CombatSystem {
             : e?.alive && !e.hidden ? [e] : near.slice(0, 1);
           if (!targets.length) return;
         }
-        this.actorPays(actor, next);
-        this.setSkillCooldown(next, this.coolSeconds(next));
+        this.commitPlayerSkill(actor, next);
         const at = from || this.castOrigin();
         const gun = this.skillLook(next) === 'gun', reps = usableRepeats(next);
         for (const t of targets) {
@@ -4723,6 +4786,7 @@ export class CombatSystem {
   }
   enemySize(e) { return THREE.MathUtils.clamp(Math.max(e.h, e.w || 0) * 1.1, 0.9, 3.5); }
   reviveEnemy(e) {
+    e.shattered = false;
     if (!this.enemies.includes(e)) this.enemies.push(e);
     if (!e.group.parent) { e.group = new THREE.Group(); this.root.add(e.group); e.ready = e.build(); }
     e.state = 'recover'; e.timer = 0.8; e.fadeOnly = false; e.alertTime = 0.4;
@@ -4752,7 +4816,7 @@ export class CombatSystem {
       if (e.actionStates) delete e.actionStates[id];
     }
   }
-  killEnemy(e) {
+  killEnemy(e, cuts = null) {
     this.clearTroopBreaks(e.battle, e);
     if (e.state === 'dying' || e.state === 'dead') return;
     this.dropMarker(e);
@@ -4762,6 +4826,8 @@ export class CombatSystem {
     // as VX Ace's die: its other states go (a fallen 거울의 그림자 is no longer broken - 반상의 고왕's count of its
     // broken shadows counted it again every turn, and the king fell after three of six)
     e.b.die(); this.pruneStateTimers(e);
+    e.shattered = !!this.breakables?.shatterEnemy?.(e, cuts);
+    if (e.shattered && e.mat) e.mat.opacity = 0;
     const big = e.b.solo().mhp >= 3000;
     G.audio?.playSystemSe(big ? 12 : 11);
     if (!e.battle) {
@@ -4785,6 +4851,8 @@ export class CombatSystem {
       G.input.haptic('left', 0.2, 30); G.input.haptic('right', 0.2, 30);
       return;
     }
+    // (slipped, or stopped by what stands about the player - legend-magic.js)
+    if (this.cheat?.meets?.(e, { certain, delayed })) return;
     // VX invocation chooses counter before reflection. Script 173 then applies
     // this attack normally before the selected counter is allowed to answer.
     const counter = !skill?._counterResponse && e && this.playerCounterSkill(e, skill, actor);
@@ -5092,7 +5160,7 @@ export class CombatSystem {
   // (owner 'peer': another co-op player's shot as this world shows it - peerShot; anim: what plays where it ends)
   // (style: how it looks in flight - shotlooks.js: a gun's round, a knife, a spell of its kind; tint: a colour with a meaning
   // over that look - an enemy's sure-hit shot purple. An enemy's are bigger, to be seen coming. Neither: a ball of its colour)
-  spawnProjectile(from, dir, { speed = 7, color = 0x8844ff, owner = 'enemy', enemy = null, skill = null, power = 1, homing = 0.6, target = null, usable = null, mesh = null, certain = false, aoe = 0, dest = null, life = 4, breakSkill = null, cap = null,
+  spawnProjectile(from, dir, { speed = 7, color = 0x8844ff, owner = 'enemy', enemy = null, skill = null, power = 1, homing = 0.6, target = null, usable = null, mesh = null, certain = false, aoe = 0, dest = null, life = 4, breakSkill = null, breakArm = null, cap = null,
     gravity = 0, track = null, landAt = 0, align = false, tumble = false, fine = false, aimAt = null, steer = 0, accel = 0, maxSpeed = speed, pierce = false, ghost = false, one = false, volley = null, anim = 0,
     staff = 0, menuWeaponContext = null, normalAttackOnly = false, forcedAttack = null, style = null, tint = null }) {
     // (an enemy's spell turned back - owner 'mirror' - is as big as it came)
@@ -5112,7 +5180,7 @@ export class CombatSystem {
     }
     mesh.position.copy(from);
     this.root.add(mesh);
-    const p = { mesh, vel: dir.clone().normalize().multiplyScalar(speed), owner, enemy, skill, power, life, homing, speed, target, usable, certain, aoe, dest, breakSkill, cap,
+    const p = { mesh, vel: dir.clone().normalize().multiplyScalar(speed), owner, enemy, skill, power, life, homing, speed, target, usable, certain, aoe, dest, breakSkill, breakArm, cap,
       gravity, track, landAt, align, tumble, fine, aimAt, steer, accel, maxSpeed, pierce, ghost, one, volley, anim, color, staff, menuWeaponContext, normalAttackOnly, forcedAttack, style: mesh.userData?.style || null, tint };
     this.projectiles.push(p);
     if (owner === 'player') this.shareShot(p, from);
@@ -5300,7 +5368,7 @@ export class CombatSystem {
 
   update(dt) {
     // Expiry must precede both queued action tails and new forced dispatch.
-    if (G.map?.grid) this.updateActorStates(dt, this.paused());
+    if (G.map?.grid && !this.fracture?.active) this.updateActorStates(dt, this.paused());
     this.updateBonusActions(dt, this.paused());
     if (!G.map?.grid) return;
     if (this.gripAdjust) this.updateGripAdjust();
@@ -5310,7 +5378,7 @@ export class CombatSystem {
     if (this.playerDead && !G.map.interpreter.running() && !G.map.transferring && !G.map.reservedCommon.length &&
         (G.state.party.leader()?.hp || 0) > 0) { this.playerDead = false; this.deathHandled = false; }
     const paused = this.paused();
-    this.updateConfusion(dt, paused);
+    if (!this.fracture?.active) this.updateConfusion(dt, paused);
     // stamina - running in a fight wears it down (player.js runningNow), nothing coming back meanwhile; run out, one
     // walks till RUN_AGAIN is back (canRun)
     this.staminaDelay = Math.max(0, this.staminaDelay - (paused || G.xrAway ? 0 : dt));
@@ -5336,12 +5404,14 @@ export class CombatSystem {
     G.emotes?.update(paused);
     this.updateReady(dt, paused);
     this.updateHeld(dt, paused);
-    this.updateFx(dt);
-    this.updateAreaMarks();
-    if (this.fadingMarkers.length) this.fadingMarkers = this.fadingMarkers.filter(m => !m.fadeOut(dt));
+    if (!this.fracture?.active) {
+      this.updateFx(dt);
+      this.updateAreaMarks();
+    }
+    if (!this.fracture?.active && this.fadingMarkers.length) this.fadingMarkers = this.fadingMarkers.filter(m => !m.fadeOut(dt));
     if (!paused && !this.playerDead) {
       this.updatePlayerAttack(dt);
-      this.updateSymbols(dt);
+      if (!this.fracture?.active) this.updateSymbols(dt);
     } else { this.weaponLag.settle(); this.slashing = false; this.attackAskedAt = -99; }       // (held still meanwhile: straight in the hand, swung from there again)
     // (PC: whatever took the hands this frame - a blow, a cast, a drink - has the guard down before any blow lands)
     if (this.guardUp && this.handsBusy()) this.updateGuard();
@@ -5354,7 +5424,9 @@ export class CombatSystem {
     if (this.spectating) this.setGhostly(true);       // (co-op: watching a fight fallen - what it holds stays a shade)
     // (a co-op guest: the host's world it stands in does not wait while this player is in its menu)
     const held = paused && !(G.coop?.phantom && !G.map.transferring);
+    this.effectsStart = performance.now();
     this.cheat?.update(dt, paused);
+    if (this.fracture?.active) return;
     // (time stopped by it, or all but: the world waits, not the player)
     const flow = this.cheat?.flow ?? 1, sdt = dt * flow, stop = held || flow <= 0;
     this.updateEnemies(sdt, stop);
@@ -5530,7 +5602,7 @@ export class CombatSystem {
       if (e.state === 'dying') {
         e.timer += dt;
         const k = Math.min(1, e.timer / (e.fadeOnly ? 0.6 : 1.1));
-        e.mat.opacity = 1 - k;
+        e.mat.opacity = e.shattered ? 0 : 1 - k;
         e.mesh.position.y = -k * (e.fadeOnly ? 0 : e.h * 0.25);
         e.mat.color.setRGB(1, 1 - k * 0.6, 1 - k * 0.6);
         if (k >= 1) { e.state = 'dead'; e.group.visible = false; }
@@ -5554,9 +5626,7 @@ export class CombatSystem {
       e.group.position.y += e.hover || 0;
       e.updateNameplate(head);
       const facing = Math.atan2(head.x - wp.x, head.z - wp.z);
-      // (one with a body turns after the player at its own pace, quicker as it strikes: run round it and its side shows. A
-      // rider's and a mount's one picture is told apart by who looks at it: that one keeps facing them)
-      e.mesh.rotation.y = e.looks = e.solid && !e.pair ? follow(e.looks, facing, dt, e.state === 'windup' || e.state === 'act' ? 6 : e.state === 'stagger' || e.state === 'dying' ? 0.4 : 2.6) : facing;
+      e.mesh.rotation.y = facing;
       e.mesh.rotation.z = 0; e.mesh.position.x = 0; e.mesh.position.z = 0;
       // (one hanging high over the player - the stage machine in the flies - leans its face down toward them)
       e.mesh.rotation.x = (e.hover || 0) > 2 ? 0.75 * Math.atan2(e.group.position.y + e.h * 0.5 - head.y, Math.max(0.5, Math.hypot(head.x - wp.x, head.z - wp.z))) : 0;
@@ -5672,10 +5742,7 @@ export class CombatSystem {
     if (!s) return false;
     this.syncSkillClock();
     if ((e.b.featuresSet?.(44) || []).includes(s.id) || (e.b.featuresSet?.(42) || []).includes(s.stype_id)) return false;
-    if (e.b.mp < Math.floor((s.mp_cost || 0) * e.b.mcr)) return false;
-    if ((e.b.tp || 0) < (s.tp_cost || 0)) return false;
-    const hp = e.b.skillHpCost(s);
-    if (hp > 0 && e.b.hp <= hp) return false;                   // (script 128: not with the last of its HP)
+    if (!canPay(e.b, skillCosts(e.b, s))) return false;
     return !((e.cool?.[s.id] || 0) > G.time);
   }
   // an enemy goes for a skill: it pays the MP, the skill cools down, a boss's heal holds the next one back
@@ -5683,10 +5750,9 @@ export class CombatSystem {
     if (!s) return;
     this.syncSkillClock();
     e.acted = s;
-    e.b.mp = Math.max(0, e.b.mp - Math.floor((s.mp_cost || 0) * e.b.mcr));
-    e.b.tp = Math.max(0, (e.b.tp || 0) - (s.tp_cost || 0));
-    const hp = e.b.skillHpCost(s);
-    if (hp > 0) { e.b.hp = Math.max(1, e.b.hp - hp); e.drawBar(); }
+    const costs = skillCosts(e.b, s);
+    spend(e.b, costs);
+    if (costs.hp) e.drawBar();
     const turns = coolTurns(s);
     if (turns) (e.cool ||= {})[s.id] = G.time + turns * COOL_TURN;
     if (e.boss && this.isHealSkill(s)) e.healReady = G.time + BOSS_HEAL_REST;
@@ -6054,7 +6120,7 @@ export class CombatSystem {
           // coiling: it turns away (narrower and narrower, as a card turning), leans into the turn, sinks and draws
           // back a little; then holds it, trembling, and a blade glints as it is about to let go
           const c = THREE.MathUtils.smootherstep(Math.min(1, k / 0.7), 0, 1);
-          if (e.solid) m.rotation.y -= SPIN_COIL * c; else s.x *= turnWidth(-SPIN_COIL * c);
+          s.x *= turnWidth(-SPIN_COIL * c);
           s.y *= 1 - 0.08 * c;
           m.rotation.z = 0.1 * c;
           away(0.12 * c);
@@ -6123,9 +6189,7 @@ export class CombatSystem {
   // after-images a moment behind it
   spinBody(e) {
     const m = e.mesh, s = m.scale, t = e.act.t, sx = s.x;
-    // (a body truly goes round; a flat picture is drawn narrow and wide again)
-    const facing = m.rotation.y;
-    if (e.solid) m.rotation.y = facing + spinAngle(t); else s.x = sx * turnWidth(spinAngle(t));
+    s.x = sx * turnWidth(spinAngle(t));
     if (!e.ghosts) {
       e.ghosts = [[0.035, 0.34], [0.07, 0.17]].map(([lag, opacity]) => {
         const mat = e.mat.clone();
@@ -6140,8 +6204,7 @@ export class CombatSystem {
       gh.g.visible = t > gh.lag && t < SPIN_TIME - 0.05;
       gh.g.position.copy(m.position);
       gh.g.rotation.copy(m.rotation);
-      if (e.solid) { gh.g.rotation.y = facing + spinAngle(t - gh.lag); gh.g.scale.copy(s); }
-      else gh.g.scale.set(sx * turnWidth(spinAngle(t - gh.lag)), s.y, s.z);
+      gh.g.scale.set(sx * turnWidth(spinAngle(t - gh.lag)), s.y, s.z);
     }
   }
   // the moment before a whirl: a blade glints at its chest, with the ring of steel
@@ -6819,8 +6882,9 @@ export class CombatSystem {
       else G.audio?.playSe(G.seAt('Explosion1', 55, 120), at);
       this.spawnGlow(at.clone().setY(p.y + 0.2), { color: this.skillColor(s), size: p.r * 2.2, life: 0.3, grow: 1.2 });
       this.groundMagic?.enemyArea(e, s, { x: p.x, z: p.z, w: 2 * p.r });
-      this.breakables?.blast(p, p.r);
-      this.breach?.blast(p, p.r, 2, s);
+      const caster = enemySource(e);
+      this.breakables?.blast(p, p.r, 3, caster, s.hit_type);
+      this.breach?.blast(p, p.r, 2, s, caster);
       const head = G.player.headWorld(new THREE.Vector3());
       if (plan.cap.left > 0 && Math.hypot(head.x - p.x, head.z - p.z) <= p.r + 0.38) { plan.cap.left--; this.enemyStrikePlayer(e, s, { blockable: false, certain: !!plan.certain, parry: this.parryable(plan) }); }
       this.strikeAlliesNear(e, s, p.x, p.z, p.r, 1);
@@ -7076,7 +7140,7 @@ export class CombatSystem {
         else G.audio?.playSe(G.seAt('Explosion1', 60, 120), at);
         this.spawnGlow(at.clone().setY(h.y + 0.25), { color: this.skillColor(h.s), size: PURSUIT.r * 2.2, life: 0.3, grow: 1.2 });
         this.groundMagic?.enemyArea(h.e, h.s, { x: h.x, z: h.z, w: PURSUIT.r * 2 });
-        this.breakables?.blast(h, PURSUIT.r);
+        this.breakables?.blast(h, PURSUIT.r, 3, enemySource(h.e), h.s.hit_type);
         if (h.cap.left > 0 && !this.playerDead && Math.hypot(head.x - h.x, head.z - h.z) <= PURSUIT.r + 0.38) { h.cap.left--; this.enemyStrikePlayer(h.e, h.s, { blockable: false, parry: true }); }
         this.strikeAlliesNear(h.e, h.s, h.x, h.z, PURSUIT.r, 1);
         this.fadingMarkers.push(h.mk);
@@ -7186,7 +7250,7 @@ export class CombatSystem {
     let n = 0;
     const objects = e.b.featureObjects?.() || e.b.states.map(id => $data.states[id]);
     for (const object of objects) for (const f of object?.features || []) if (f.code === 61 && Number.isFinite(f.value)) n += THREE.MathUtils.clamp(f.value, 0, 1);
-    return (1 + n) * this.duelPace(e);
+    return (1 + n) * this.duelPace(e) * (1 + 0.45 * intensity(enemySource(e)?.agi));
   }
   // (in her duel 흑기사 린다메아 does everything quicker - inDuel)
   duelPace(e) { return this.inDuel(e) ? DUEL_PACE : 1; }
@@ -7203,6 +7267,18 @@ export class CombatSystem {
     return G.player.headWorld(new THREE.Vector3());
   }
   planAttack(e, skill, style) {
+    const plan = this.baseAttack(e, skill, style);
+    // Marker and collision share this snapshot. Keep locked attacks, projectiles
+    // and scripted boss patterns on their original escape windows.
+    if (!plan?.r || plan.certain) return plan;
+    const caster = enemySource(e);
+    if (!caster) return plan;
+    const bonus = skill.hit_type === 2 ? 0.6 * intensity(caster.mat) : 0.35 * intensity(caster.atk);
+    const body = plan.ground ? 0 : e.r * T;
+    plan.r += Math.max(0, plan.r - body) * bonus;
+    return plan;
+  }
+  baseAttack(e, skill, style) {
     const certain = skill.hit_type === 0;
     const hits = this.skillHits(skill);
     const ep = e.worldPos(new THREE.Vector3());
@@ -7401,7 +7477,7 @@ export class CombatSystem {
   }
   // a companion struck n times by one blow (thrown back by the first only - takeHit)
   hitAlly(al, e, s, n = 1, opts = {}) {
-    if (al.remote) return;               // (a co-op guest judges the blows on itself, on its own side - coop.js)
+    if (al.remote || al.spares?.(e)) return;               // (a co-op guest judges the blows on itself, on its own side - coop.js)
     for (let i = 0; i < (n || 1); i++) this.later(i * 140, () => al.takeHit(e, s, i ? { push: 0 } : opts), { battle: e.battle, valid: () => !al.gone && al.alive });
   }
   // is a point (world x/z, a body that wide) inside an attack area
@@ -7525,8 +7601,11 @@ export class CombatSystem {
     if (own) this.great.seenAs(skill, { x: span.x, z: span.z }, Math.min(span.w / 2, 4 * T), ep && Math.hypot(span.x - ep.x, span.z - ep.z) > 0.2 ? { x: span.x - ep.x, z: span.z - ep.z } : null);
     this.groundMagic?.enemyArea(e, skill, span);
     if (span && !own && skill?.hit_type === 2) this.showArt(skill, { x: span.x, y: -1e3, z: span.z }, Math.min(span.w / 2, 4 * T));
-    if (span && skill?.hit_type === 2 && [1, 2, 5, 6].includes(skill.damage?.type)) this.breach?.blast({ x: span.x, z: span.z }, Math.min(span.w / 2, 2 * T), 2, skill);
-    if (span && [1, 2, 5, 6].includes(skill?.damage?.type)) this.breakables?.blast(span, Math.min(span.w / 2, 4 * T));
+    if (!span || ![1, 2, 5, 6].includes(skill?.damage?.type)) return;
+    const caster = enemySource(e);
+    const smash = skill.hit_type === 1 && caster?.atk >= 100 && this.isHeavySkill(skill);
+    if (skill.hit_type === 2 || smash) this.breach?.blast({ x: span.x, z: span.z }, Math.min(span.w / 2, 2 * T), 2, skill, caster);
+    this.breakables?.blast(span, Math.min(span.w / 2, 4 * T), 3, caster, skill.hit_type);
   }
   // An attack's animation over its area: one drawing, as wide as the area, played on a body standing in its middle and
   // grown from there - one standing in it is in it (screen.js area)
@@ -7613,6 +7692,11 @@ export class CombatSystem {
       for (let k = 0; k < steps; k++) {
         p.mesh.position.addScaledVector(p.vel, dt / steps);
         this.breakables?.shot(p);
+        if (this.breach?.chaos?.on && p.owner === 'player' && !p.ghost &&
+            this.breach.chaos.ray(p.mesh.position, p.vel, 0, Math.hypot(p.vel.x, p.vel.z) * dt / steps, p.usable || p.skill ? 2 : 1, (p.usable || p.skill)?.hit_type || 1)) {
+          p.life = 0; p.landed = p.demolished = true;
+          break;
+        }
         this.projectileStep(p, head);
         if (p.life <= 0) break;
       }
@@ -7672,7 +7756,7 @@ export class CombatSystem {
         } else {
           // a companion it meets (a co-op guest: it flies on - the guest judges it on its own side)
           for (const al of this.allies.struckable()) {
-            if (al.remote) continue;
+            if (al.remote || al.spares?.(p.enemy)) continue;
             const ap = al.chest(new THREE.Vector3());
             if (Math.hypot(pos.x - ap.x, pos.z - ap.z) < al.r + 0.15 && pos.y > ap.y - al.h * 0.6 && pos.y < ap.y + al.h * 0.5) {
               p.life = 0; p.struck = true;
@@ -7730,7 +7814,7 @@ export class CombatSystem {
               for (let r = 0; r < n; r++) this.menuWeaponLater(p.menuWeaponContext, r * 120, () => this.applyUsableToEnemy(e, p.usable, pos));
               if (p.usable.animation_id > 0 && !p.volley?.shown) this.oldAnim(p.usable, new THREE.Vector3(wp.x, wp.y + e.h * 0.5, wp.z), p.usable.animation_id, { rate: 3, height: e.h });
               if (p.volley) p.volley.shown = true;
-            } else if (p.breakSkill && (this.breakCooldown || 0) <= G.time) this.breakOnHit(e, p.breakSkill, pos);
+            } else if (p.breakSkill && (this.breakCooldown || 0) <= G.time) this.breakOnHit(e, p.breakSkill, pos, p.breakArm);
             else {
               this.playerHitEnemy(e, p.power, false, pos, { one: p.one, normalAttackOnly: p.normalAttackOnly, forcedAttack: p.forcedAttack });
               if (p.staff) p.burstAt = e.worldPos(new THREE.Vector3());       // (its blow and its reach landed there: staffBurst shows it)
@@ -7747,7 +7831,7 @@ export class CombatSystem {
       this.groundMagic?.shotEnded(p);
       if (this.skillArm && p.owner === 'player' && !p.hit && !p.usable && !p.skill && !p.breakSkill && !p.forcedAttack && !p.normalAttackOnly) this.openArt(p.mesh.position.clone());
       if (p.owner === 'player' && p.usable?.__class === 'RPG::Item' && (p.hit || p.landed || p.struck) && !p.ghost) this.great?.tossed?.(p.usable, p.mesh.position, p.align ? 0.5 : p.aoe ? 1.6 : 1);
-      if (p.landed && !p.aoe && !p.staff && !p.ghost && (p.usable || p.skill) && p.owner !== 'peer') this.breach?.hit(p.mesh.position, p.vel, 2, undefined, p.usable || p.skill);
+      if (p.landed && !p.demolished && !p.aoe && !p.staff && !p.ghost && (p.usable || p.skill) && p.owner !== 'peer') this.breach?.hit(p.mesh.position, p.vel, 2, undefined, p.usable || p.skill, null, p.owner === 'enemy' ? enemySource(p.enemy) : undefined);
       if (p.owner === 'player' && p.landed && !p.hit && !p.aoe && !p.staff && p.usable) this.great?.lands(p.usable, p.mesh.position);
       if (!p.aoe && !p.staff && (p.hit || p.landed || p.struck) && !this.great?.shows?.(p.usable || p.skill, p.owner !== 'player')) this.spellArt?.burst(p.usable || p.skill, p.style, p.mesh.position, p.owner === 'player' ? 0.8 : 1);
       if (p.staff && !p.burst) { p.burst = true; this.staffBurst(p); }
@@ -7998,6 +8082,29 @@ export class CombatSystem {
     if (aim !== null && e.plan?.shot) { e.plan.aim = aim; e.aim = aim; }
     try { this.executeAttack(e, 0, 0, 0); } finally { this.dropMarker(e); }
   }
+  onResume(run) {
+    if (!this.fracture?.defer(run)) run();
+  }
+  sweepScenery(path, power, frozen = false) {
+    const touches = c => path.some(([pb, pt, cb, ct]) => this.segmentHitsCylinder(c, pb, pt, cb, ct));
+    const [, tip, base, end] = path[Math.floor(path.length / 2)];
+    this.swingAtNpcs(touches);
+    this.breakables?.swing(touches, power, this.strokePlane(tip, end, base));
+    const chaos = this.breach?.chaos?.on;
+    const ready = frozen || !this.vrCarved || G.time - this.vrCarved > (chaos ? 0.25 : 0.4);
+    if (ready) for (const [, pt, cb, ct] of path) {
+      const dir = ct.clone().sub(cb);
+      if ((chaos && this.breach.chaos.ray(cb, dir, Math.hypot(dir.x, dir.z) + 0.1, 0, power))
+          || this.carve(this.strokePlane(pt, ct, cb), head0(ct, cb))) {
+        this.vrCarved = G.time;
+        break;
+      }
+    }
+    if (this.breach && !chaos && power === 2) {
+      const low = end.y < G.floorAt(end.x / T - 0.5, end.z / T - 0.5) + 0.25;
+      this.breach?.hit(end, end.clone().sub(low ? tip : base), 2, 0.1);
+    }
+  }
   updatePlayerAttack(dt) {
     // (slashing: the blade is cutting this frame - what leaves its afterimage and strikes sparks off the walls, bladefx.js)
     this.slashing = false; this.slashSince = null;
@@ -8032,16 +8139,16 @@ export class CombatSystem {
           const charge = this.charge?.level || 0, strong = speed > needSpeed * 1.5;
           const contacts = this.allTargets().filter(e => this.segmentHitsEnemy(e, this.prevBase, this.prevTip, base, tip));
           let stroke = this.vrStrokeAction;
-          if (!stroke && contacts.some(e => e.hitCooldown <= 0 || this.bonusAvailable())) {
+          if (!stroke && (this.fracture?.active || contacts.some(e => e.hitCooldown <= 0 || this.canFollowUp()))) {
             const actor = G.state.party.leader(), skill = this.skillArm?.skill || this.skillByState(actor, this.playerAttackSkill(actor));
-            const eligible = this.bonusSkillEligible(skill) && (!this.skillArm || actor.skillCostPayable(skill) && !actor.skillSealed(skill.id) && actor.skillTypeUsable(skill) && this.skillCooling(skill) <= 0);
+            const eligible = this.bonusSkillEligible(skill) && (!this.skillArm || !this.preparedReason(actor, skill, this.skillArm.prepared));
             const action = this.beginPlayerAction(eligible, { recovery: 0.45, targeted: true });
             if (action) stroke = this.vrStrokeAction = { action, hits: new Set(), completed: false };
           }
           if (!stroke && this.armedWide()) {
             const action = this.beginPlayerAction(this.bonusSkillEligible(this.skillArm.skill), { recovery: 0.45, targeted: true });
             if (action && this.strikeArmed()) { this.completePlayerAction(action); stroke = this.vrStrokeAction = { action, hits: new Set(this.allTargets()), completed: true }; }
-          } else if (this.skillArm && !contacts.length) this.openArt();
+          } else if (this.skillArm && !contacts.length && (!this.fracture?.active || stroke)) this.openArt();
           let landed = false;
           for (const e of this.allTargets()) {
             if (!stroke || stroke.hits.has(e) || e.hitCooldown > 0 && !stroke.action.ticket?.bonus) continue;
@@ -8061,10 +8168,18 @@ export class CombatSystem {
           if (landed && !stroke.completed) { this.completePlayerAction(stroke.action); stroke.completed = true; }
           if (landed && this.charge && charge >= 0.35) { this.charge.spent = true; this.charge.level = 0; }
           const pb = this.prevBase.clone(), pt = this.prevTip.clone(), cb = base.clone(), ct = tip.clone();
-          this.swingAtNpcs(c => this.segmentHitsCylinder(c, pb, pt, cb, ct));
-          this.breakables?.swing(c => this.segmentHitsCylinder(c, pb, pt, cb, ct), strong || charge >= 0.35 ? 2 : 1, this.strokePlane(pt, ct, cb));
-          if (!this.vrCarved || G.time - this.vrCarved > 0.4) if (this.carve(this.strokePlane(pt, ct, cb), head0(ct, cb))) this.vrCarved = G.time;
-          if (strong || charge >= 0.35) this.breach?.hit(ct, ct.y < G.floorAt(ct.x / T - 0.5, ct.z / T - 0.5) + 0.25 ? ct.clone().sub(pt) : ct.clone().sub(cb), 2, 0.1);
+          const powerToCut = strong || charge >= 0.35 ? 2 : 1;
+          if (!this.fracture?.active) this.sweepScenery([[pb, pt, cb, ct]], powerToCut);
+          else if (stroke) {
+            // One paid gesture can cross an object late in the arc. Test
+            // the whole path once when time resumes, not once per frame.
+            if (!stroke.path) {
+              stroke.path = [];
+              this.fracture.defer(() => this.sweepScenery(stroke.path, stroke.powerToCut, true));
+            }
+            stroke.powerToCut = Math.max(stroke.powerToCut || 0, powerToCut);
+            if (stroke.path.length < 48) stroke.path.push([pb, pt, cb, ct]);
+          }
           this.clashWithPlayers(pb, pt, cb, ct, { strong: strong || charge >= 0.35 });   // (PvP: another's weapon or shield first)
           this.swingAtPlayers(c => this.segmentHitsCylinder(c, pb, pt, cb, ct), { power, strong, charge, crit: speed > needSpeed + 4.5 });
         } else this.vrStrokeAction = null;
@@ -8076,7 +8191,7 @@ export class CombatSystem {
       // desktop: click to swing - hold the click to charge, the swing comes on letting go (ranged weapons shoot)
       const eligible = !ranged && this.meleeBonusEligible();
       const swingRecovering = this.swing && this.swing.t / (this.swing.duration || DESK_SWING) >= 0.7;
-      const canSwing = !this.swing || swingRecovering && eligible && this.bonusAvailable();
+      const canSwing = !this.swing || swingRecovering && (eligible || this.fracture?.active) && this.canFollowUp();
       if (G.input.attackPressed()) this.attackAskedAt = G.time;
       if (G.time - (this.attackAskedAt ?? -99) <= INPUT_BUFFER && canSwing && this.deskCharge == null && this.stamina > 0.05 && !this.staggered()) {
         if (ranged) { if (this.fireRanged()) this.attackAskedAt = -99; }
@@ -8127,17 +8242,24 @@ export class CombatSystem {
           const head = G.player.headWorld(new THREE.Vector3());
           const f = G.player.forwardVec();
           const reach = this.weaponLength() + 0.9;
-          this.swingAtNpcs(c => {
-            const to = new THREE.Vector3(c.x - head.x, 0, c.z - head.z);
-            const d = to.length() - c.r;
-            return d < reach && to.normalize().dot(f) > 0.5;
+          const look = G.three.camera.getWorldDirection(new THREE.Vector3()), plane = this.deskPlane(s);
+          this.onResume(() => {
+            this.swingAtNpcs(c => {
+              const to = new THREE.Vector3(c.x - head.x, 0, c.z - head.z);
+              const d = to.length() - c.r;
+              return d < reach && to.normalize().dot(f) > 0.5;
+            });
+            this.breakables?.swing(c => {
+              const to = new THREE.Vector3(c.x - head.x, 0, c.z - head.z), d = to.length() - c.r;
+              return d < reach && (d < 0 || to.normalize().dot(f) > 0.6) && head.y - 2.2 < c.y + c.h && head.y + 0.5 > c.y;
+            }, (s.charge || 0) >= 0.35 ? 2 : 1, plane);
+            if (this.breach?.chaos?.on) {
+              if (!this.breach.chaos.ray(head, look, reach, 0, (s.charge || 0) >= 0.35 ? 2 : 1) && !this.carve(plane, head)) this.breach.swing(head, look, reach);
+            } else {
+              this.carve(plane, head);
+              if ((s.charge || 0) >= 0.35) this.breach?.swing(head, look, reach);
+            }
           });
-          this.breakables?.swing(c => {
-            const to = new THREE.Vector3(c.x - head.x, 0, c.z - head.z), d = to.length() - c.r;
-            return d < reach && (d < 0 || to.normalize().dot(f) > 0.6) && head.y - 2.2 < c.y + c.h && head.y + 0.5 > c.y;
-          }, (s.charge || 0) >= 0.35 ? 2 : 1, this.deskPlane(s));
-          this.carve(this.deskPlane(s), head);
-          if ((s.charge || 0) >= 0.35) this.breach?.swing(head, G.three.camera.getWorldDirection(new THREE.Vector3()), reach);
           this.swingAtPlayers(c => {
             const to = new THREE.Vector3(c.x - head.x, 0, c.z - head.z);
             const d = to.length() - c.r;
@@ -8450,13 +8572,13 @@ export class CombatSystem {
     G.audio?.playSystemSe(skill?.hit_type === 2 ? 19 : 18);
     G.input.haptic('left', 0.25, 40); G.input.haptic('right', 0.25, 40);
     if (!e || G.time - (this.answeredAt ?? -1) < 0.15) return;
-    const ans = answers.find(x => x.p > Math.floor(Math.random() * 100) && $data.skills[x.id] && actor.skillCostPayable($data.skills[x.id]) && !actor.skillSealed($data.skills[x.id].id) && actor.skillTypeUsable($data.skills[x.id]));
+    const ans = answers.find(x => x.p > Math.floor(Math.random() * 100) && $data.skills[x.id] && !nativeBlock(actor, $data.skills[x.id], this.skillCooling($data.skills[x.id])));
     if (!ans) return;
     this.answeredAt = G.time;
     const s = $data.skills[ans.id];
     this.later(150, () => {
-      if (this.playerDead || !e.alive || e.hidden) return;
-      this.actorPays(actor, s);
+      if (this.playerDead || !e.alive || e.hidden || actor !== G.state.party.leader() || nativeBlock(actor, s, this.skillCooling(s))) return;
+      this.commitPlayerSkill(actor, s);
       if (s.scope >= 1 && s.scope <= 6) {
         this.applyUsableToEnemy(e, s, this.castOrigin());
         const wp = e.worldPos(new THREE.Vector3()); wp.y += e.h * 0.5;
@@ -8514,13 +8636,27 @@ export class CombatSystem {
   }
   // a Break landing on e: the original command has no damage of its own (only the break, by the skill's
   // rate x the enemy's); Break skills with a blow (weapon / armor / karma break) hit with it too
-  breakOnHit(e, skill, src) {
-    const context = this.breakArm?.skill === skill ? this.breakArm.menuWeaponContext : this._menuWeaponContext;
-    if (context && this._menuWeaponContext !== context) return this.withMenuWeapon(context, () => this.breakOnHit(e, skill, src));
-    this.breakArm = null;
+  breakOnHit(e, skill, src, arm = this.breakArm) {
+    const context = arm?.menuWeaponContext || this._menuWeaponContext;
+    if (context && this._menuWeaponContext !== context) return this.withMenuWeapon(context, () => this.breakOnHit(e, skill, src, arm));
+    // Several projectiles may carry the same armed Break. Only the first impact pays.
+    if (arm?.used) return;
+    if (arm && arm === this.breakArm) this.breakArm = null;
+    const actor = G.state.party.leader();
+    if (this.preparedReason(actor, skill, arm?.prepared)) return;
+    if (arm) arm.used = true;
+    this.commitPlayerSkill(actor, skill);
     this.breakCooldown = G.time + Math.max(0.9, this.coolSeconds(skill));
     this.useStamina(0.2, 0.8);
-    if (this.heldBoss(e)) return;
+    if (this.fracture?.active) {
+      const from = src.clone();
+      this.fracture.defer(() => this.withMenuWeapon(context, () => this.resolveBreak(e, skill, from)));
+      return;
+    }
+    this.resolveBreak(e, skill, src);
+  }
+  resolveBreak(e, skill, src) {
+    if (!e.alive || this.heldBoss(e)) return;
     if (!e.battle) {
       const sym = [...this.symbols.values()].find(x => x.enemy === e);
       if (sym) this.engage(sym.ev, true);
@@ -8573,7 +8709,11 @@ export class CombatSystem {
   // The shot goes through enemies: everyone on its line is hit, up to a wall or the floor (GUN_BREAK_RANGE);
   // the cannon's shell bursts at each one it goes through and where it stops
   fireGunBreak(skill) {
-    if (this.manualConfusionBlocked()) return false;
+    if (this.manualConfusionBlocked() || (this.breakCooldown || 0) > G.time) return false;
+    const actor = G.state.party.leader();
+    if (nativeBlock(actor, skill, this.skillCooling(skill))) return false;
+    if (this.fracture?.active && !this.beginPlayerAction(true, { active: DESK_ACT, recovery: SKILL_RECOVERY })) return false;
+    this.commitPlayerSkill(actor, skill);
     this.breakCooldown = G.time + Math.max(0.9, this.coolSeconds(skill));
     this.useStamina(0.2, 0.8);
     const gun = this.offGun;
@@ -8616,18 +8756,21 @@ export class CombatSystem {
     this.gunBreakFx(shot);
     G.coop?.shareGunBreak?.(shot);
     G.input.haptic('left', 1, cannon ? 220 : 120);
-    const victims = new Set(hits.map(h => h.e));
-    this.breakables?.ray(from, end);
-    this.breach?.hit(end, end.clone().sub(from), cannon ? 2 : 3);
-    if (cannon) {
-      const blasts = hits.map(h => h.at).concat([end]);
-      for (const b of blasts) { this.breakables?.blast(b, 2.6); this.breach?.blast(b, 2.6, 4); }
-      for (const e of this.allTargets()) if (blasts.some(b => e.worldPos(tmpA).distanceTo(b) < 2.6 + e.hr * T)) victims.add(e);
-    }
-    // the parry (these guns' perfect guard): shot as its blow is about to land on the player
-    const parried = [...victims].filter(e => this.gunParryable(e));
-    for (const e of victims) this.gunBreakHit(e, skill, from);
-    if (parried.length) this.gunParry(parried, hits);
+    this.onResume(() => {
+      const victims = new Set(hits.map(h => h.e));
+      this.breakables?.ray(from, end);
+      this.breach?.hit(end, end.clone().sub(from), cannon ? 2 : 3);
+      if (cannon) {
+        const blasts = hits.map(h => h.at).concat([end]);
+        for (const b of blasts) { this.breakables?.blast(b, 2.6, 3, undefined, skill.hit_type); this.breach?.blast(b, 2.6, 4, skill); }
+        for (const e of this.allTargets()) if (blasts.some(b => e.worldPos(tmpA).distanceTo(b) < 2.6 + e.hr * T)) victims.add(e);
+      }
+      // the parry (these guns' perfect guard): shot as its blow is about to land on the player
+      const parried = [...victims].filter(e => this.gunParryable(e));
+      for (const e of victims) if (e.alive) this.gunBreakHit(e, skill, from);
+      if (parried.length) this.gunParry(parried, hits);
+    });
+    return true;
   }
   // what a Gun Break shot looks like: the muzzle's flash, its line (the cannon: none), the skill's animation where it
   // first struck (else where it stopped) and a spark - the cannon's shell: a burst - at each one it went through and where
@@ -8989,7 +9132,7 @@ export class CombatSystem {
   // (or unpaid), nothing fires: the original's stab goes on without its shot then
   fireSkillShot(actor, s, { forcedTarget = null, forcedAttack = null } = {}) {
     if (this.manualConfusionBlocked() && !forcedTarget) return false;
-    if (this.skillCooling(s) > 0 || !actor.skillCostPayable(s) || actor.skillSealed(s.id) || !actor.skillTypeUsable(s)) {
+    if (nativeBlock(actor, s, this.skillCooling(s))) {
       this.rangedCooldown = 0.25;
       G.audio?.playSystemSe(3);
       G.input.haptic('right', 0.25, 30);
@@ -9000,8 +9143,7 @@ export class CombatSystem {
     if (!this.playerActionReady(eligible, G.time + Math.max(0, this.rangedCooldown || 0))) return false;
     const action = this.beginPlayerAction(eligible, { active: DESK_ACT + tail, recovery: 0.6 + tail, targeted: true });
     if (!action) return false;
-    this.actorPays(actor, s);
-    this.setSkillCooldown(s, this.coolSeconds(s));
+    this.commitPlayerSkill(actor, s);
     this.actorUserEffect(s, forcedTarget?.battle);
     if (!G.vr) this.deskActUntil = action.ticket?.bonus ? G.time + DESK_ACT + tail
       : Math.max(this.deskActUntil ?? -Infinity, G.time + DESK_ACT + 0.6, G.time + DESK_ACT + tail);
@@ -9023,7 +9165,7 @@ export class CombatSystem {
     const dir = forcedTarget ? forcedTarget.worldPos(new THREE.Vector3()).add(new THREE.Vector3(0, forcedTarget.h * 0.6, 0)).sub(from).normalize()
       : ray ? ray.dir : this.deskShotDir(from);      // (PC: to what the cross in the middle of the view covers)
     this.spawnProjectile(from, dir, { speed: bow ? 18 : 16, color: magic ? 0x6688ff : 0xffe0a0, owner: 'player', power: 0.9, homing: 0, breakSkill, one, usable: skill, volley,
-      staff: magic && !skill ? STAFF_BURST : 0, menuWeaponContext: breakSkill ? this.breakArm?.menuWeaponContext : null,
+      staff: magic && !skill ? STAFF_BURST : 0, breakArm: breakSkill ? this.breakArm : null, menuWeaponContext: breakSkill ? this.breakArm?.menuWeaponContext : null,
       target: forcedTarget, normalAttackOnly: !!forcedTarget, forcedAttack,
       ...(bow ? { mesh: this.arrowMesh(), align: true } : { style: magic ? 'arcane' : 'bullet', tint: magic ? 0x6688ff : null }) });
     // (a gun: the flash at its muzzle, as an enemy's has)

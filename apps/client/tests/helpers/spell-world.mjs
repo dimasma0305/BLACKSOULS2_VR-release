@@ -22,12 +22,12 @@ export function world(t, rows, { hp = 100000, settings = {} } = {}) {
   const map = Object.create(GameMap.prototype), pc = { fx: 1, fy: 1, direction: 2 };
   Object.assign(map, { grid, mapId: 7, loopX: false, loopY: false, eventList: [], playerChar: pc, blockedCells: null, transferring: false, interpreter: { on: false, running() { return this.on; }, waitMode: null } });
   map.tilesAt = () => undefined;
-  const battler = (extra = {}) => ({ mat: 100, atk: 50, mdf: 0, hp, mhp: hp, mp: 1000, mmp: 1000, mdr: 1, pdr: 1, grd: 1, states: [], isState: () => false, certainty: () => false, skillCanceled: () => false,
+  const battler = (extra = {}) => ({ mat: 100, atk: 50, def: 0, mdf: 0, hp, mhp: hp, mp: 1000, mmp: 1000, mdr: 1, pdr: 1, grd: 1, states: [], isState: () => false, certainty: () => false, skillCanceled: () => false,
     featuresSet: () => [], featureObjects: () => [], elementRate(el) { return this.rates?.[el] ?? 1; }, atkElements: () => [], ...extra });
   const player = battler(), party = { leader: () => player }, said = [], struck = [];
   Object.assign($data, { states: [], skills: [], items: [] });
   const look = { x: 12, y: 5 };
-  const rig = { teleportTo(x, y) { pc.fx = x; pc.fy = y; this.moves = (this.moves || 0) + 1; }, invuln: 0, forwardVec: () => new THREE.Vector3(look.x - pc.fx, 0, look.y - pc.fy).normalize(), aloft: () => false, headWorld: out => out.set((pc.fx + 0.5) * T, 1.6, (pc.fy + 0.5) * T) };
+  const rig = { teleportTo(x, y) { pc.fx = x; pc.fy = y; this.moves = (this.moves || 0) + 1; }, invuln: 0, canMove: () => true, forwardVec: () => new THREE.Vector3(look.x - pc.fx, 0, look.y - pc.fy).normalize(), aloft: () => false, headWorld: out => out.set((pc.fx + 0.5) * T, 1.6, (pc.fy + 0.5) * T) };
   Object.assign(G, { map, time: 1, vr: false, coop: null, terrain: null, arena: null, theater: null, sandbox: null, scenery: null, lift: null, breach: null, view: null, settings: { greatSpells: true, hitShake: false, ...settings },
     floorAt: () => 0, solidTopAt: (x, y) => (rows[y]?.[x] === '#' ? 2 : -Infinity), seAt: name => ({ name }), audio: { playSe() {}, playSystemSe() {} }, screen: { hurtFlash() {}, hitShake() {} }, input: { haptic() {} },
     ui: { toast: s => said.push(s) }, state: { party, system: {}, sw: () => false }, player: rig });

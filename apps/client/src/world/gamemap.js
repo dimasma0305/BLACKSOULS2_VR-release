@@ -32,7 +32,7 @@ export class PlayerChar extends GameCharacter {
     G.player?.teleportTo(x, y);
   }
   collideWithCharacters(x, y) {
-    return G.map.eventsXyNt(x, y).some(ev => ev.normalPriority());
+    return G.map.eventsXyNt(x, y).some(ev => ev.normalPriority() && !G.breach?.chaos?.passes(ev));
   }
   // forced move routes on the player animate the camera along the grid
   updateMove() {
@@ -128,7 +128,10 @@ export class GameMap {
     const previousPage = this.exitPages.get(ev);
     this.exitPages.set(ev, ev.page);
     if (this.loading) return;
-    if (previousPage !== ev.page) this.exitRevision++;
+    if (previousPage !== ev.page) {
+      this.exitRevision++;
+      G.breach?.chaos?.forget(ev);
+    }
     G.combat?.onEventPageChanged(ev);
     // (a tile it lays that opens the way where the map's own tiles shut it - a bridge a lever lays: the 3D view is built again
     // with it, or without it - mapbuild.js openingTiles)
@@ -370,7 +373,8 @@ export class GameMap {
     let started = false;
     for (const ev of this.eventsXy(x, y)) {
       if (G.arena?.blocksTrigger(ev)) continue;          // a boss arena: only the fight's own event
-      if (ev.triggerIn(triggers) && ev.normalPriority() === normal && ev.start()) started = true;
+      const underfoot = !normal && G.breach?.chaos?.passes(ev);
+      if (ev.triggerIn(triggers) && (ev.normalPriority() === normal || underfoot) && ev.start()) started = true;
     }
     return started;
   }

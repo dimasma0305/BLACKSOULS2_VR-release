@@ -7,7 +7,9 @@ import { G } from '../core/globals.js';
 import { tr } from './i18n.js';
 import { $data } from '../data/data.js';
 import { FONT, drawIcon, stripEscapes } from './ui.js';
-import { cheatSkill } from '../world/cheat-forms.js';
+import { skillOf } from '../game/skill-library.js';
+import { skillCostText } from './skill-cost.js';
+import { cheatPrice } from '../combat/cheat-cost.js';
 import { macroIcon, macroName, macroOf } from '../game/macros.js';
 
 export const QUICK_SLOTS = 8;
@@ -31,8 +33,8 @@ export function quickSlots() {
 export function entryData(e) {
   if (!e) return null;
   if (e.kind === 'macro') return macroOf(e.id);                // (its steps - macros.js)
-  if (e.kind === 'cheat') return cheatSkill(e.id) || null;     // (none of the game's - cheat-forms.js)
-  return (e.kind === 'skill' ? $data.skills[e.id] : $data.items[e.id]) || null;
+  if (e.kind === 'item') return $data.items[e.id] || null;
+  return skillOf(e.kind, e.id, $data.skills);
 }
 export function quickSlotOf(entry) {
   return quickSlots().findIndex(s => s && s.kind === entry.kind && s.id === entry.id);
@@ -47,17 +49,21 @@ export function entryStatus(e) {
   const d = entryData(e);
   if (!d) return null;
   if (e.kind === 'macro') return { name: macroName(d), icon: macroIcon(d), sub: tr('{n}단계', { n: d.steps.length }), ok: d.steps.length > 0 };
-  if (e.kind === 'cheat') return { name: tr(d.name), icon: d.icon_index, sub: '', ok: !!G.combat?.cheat?.on };
+  if (e.kind === 'cheat') {
+    const { mp, enough } = cheatPrice(d.cheat);
+    const cooling = G.combat?.cheat?.cooling?.(d.cheat) || 0;
+    return { name: tr(d.name), icon: d.icon_index, sub: cooling > 0 ? `${Math.ceil(cooling)}s` : `MP ${mp}`, ok: !!G.combat?.cheat?.on && enough && !cooling };
+  }
   const actor = G.state?.party.leader();
   if (e.kind === 'item') {
     const n = G.state.party.itemCount('item', d.id);
     return { name: stripEscapes(d.name), icon: d.icon_index, sub: `×${n}`, ok: n > 0 };
   }
-  const cost = actor ? actor.skillMpCost(d) : d.mp_cost, hpCost = actor ? actor.skillHpCost(d) : 0;
-  const known = !!actor && actor.allSkills().some(s => s.id === d.id);
-  const cooling = G.combat?.skillCooling?.(d) || 0;
-  const ok = known && actor.skillCostPayable(d) && !actor.skillSealed(d.id) && actor.skillTypeUsable(d) && cooling <= 0;
-  return { name: stripEscapes(d.name), icon: d.icon_index, sub: cooling > 0 ? `${Math.ceil(cooling)}s` : (cost ? `MP ${cost}` : hpCost ? `HP ${hpCost}` : ''), ok };
+  // State-selected stages must satisfy both the original and effective skill's rules.
+  const status = actor && G.combat?.skillUseStatus?.(d), skill = status?.skill || d;
+  const cooling = Math.max(G.combat?.skillCooling?.(d) || 0, skill !== d ? G.combat?.skillCooling?.(skill) || 0 : 0);
+  const ok = !!status?.ok && cooling <= 0;
+  return { name: stripEscapes(d.name), icon: d.icon_index, sub: cooling > 0 ? `${Math.ceil(cooling)}s` : skillCostText(actor, d, status, true), ok };
 }
 
 // (also the emote ring's - src/emotes.js)

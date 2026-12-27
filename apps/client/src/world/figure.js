@@ -7,6 +7,7 @@
 //  - the skin is painted anew, finer than the sheet, each side running over into the next (skinOf)
 // Only numbers here: no three.js, no canvas. Pictures are RGBA arrays, y down; a body stands on y 0, x across, +z to the front.
 import { SEEN } from './solidify.js';
+import { paintSkin } from './painted-relief.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -390,7 +391,7 @@ function looks(pos, quads) {
 // ---- its skin -------------------------------------------------------------------------------------
 // how much of what is seen there the side drawing paints (0: all from the front or the back .. 1). The front goes further
 // round a head: a face is laid round it
-const sideShare = (x, z, turn) => { const l = Math.hypot(x, z); return l < 1e-4 ? 0 : smooth(turn - 5, turn + 5, Math.atan2(Math.abs(x), Math.abs(z)) * DEG); };
+const sideShare = (x, z, turn) => { const l = Math.hypot(x, z); return l < 1e-4 ? 0 : smooth(turn - 10, turn + 10, Math.atan2(Math.abs(x), Math.abs(z)) * DEG); };
 
 // how far each pixel of a drawing stands out (pixels): lines and shade are pressed in, hair lies on the face
 // behind: the colours of the back of the head (its hair, its hood)
@@ -529,6 +530,18 @@ export function figureOf(views, { step = 1, lead = 0, fine = 4, eye = null, like
     const [ax, ay] = on(a, x, y, z), [bx, by] = on(b, x, y, z), up = (mixAt(relief[a], w, h, a ? ax : wrap(ax, ay), ay) * (1 - s) + mixAt(relief[b], d, h, bx, by) * s) * (1 - Math.abs(nrm[i + 1]) * 0.7);
     for (let k = 0; k < 3; k++) pos[i + k] += nrm[i + k] * up;
   }
+  // Relax the raised paint along the surface, before splitting the UV seams.
+  // Keep the detail at hairlines and eyes, and round off the sheet's square steps.
+  const sum = new Float32Array(pos.length), count = new Uint16Array(pos.length / 3);
+  for (const q of quads) for (let k = 0; k < 4; k++) {
+    const v = q[k], a = q[(k + 1) % 4] * 3;
+    count[v]++;
+    for (let d = 0; d < 3; d++) sum[3 * v + d] += pos[a + d];
+  }
+  for (let i = 0; i < pos.length; i++) {
+    const n = count[Math.floor(i / 3)];
+    if (n) pos[i] += (sum[i] / n - pos[i]) * .36;
+  }
   const smoothNrm = nrm;
   nrm = looks(pos, quads);
 
@@ -560,7 +573,7 @@ export function figureOf(views, { step = 1, lead = 0, fine = 4, eye = null, like
 // body shows no seam
 function skinOf(four, g, { w, h, d, fine, W, H, uvOf, on, turnAt, wrap }) {
   const px = new Uint8ClampedArray(W * H * 4).fill(255), { nx, ny, nz, f, step, over } = g;
-  const big = four.map(s => finer(s.c, s.w, s.h, fine)), at = (i, j, k) => f[(j * nx + i) * nz + k];
+  const big = four.map(s => paintSkin(finer(s.c, s.w, s.h, fine), s.w, s.h, fine)), at = (i, j, k) => f[(j * nx + i) * nz + k];
   const pick = (v, x, y) => { const s = four[v], i = clamp(Math.floor((v ? x : wrap(x, y)) * fine), 0, s.w * fine - 1), j = clamp(Math.floor(y * fine), 0, h * fine - 1); return (j * s.w * fine + i) * 3; };
   for (let v = 0; v < 4; v++) {
     const flat = v === 0 || v === 3, across = flat ? w : d, nu = flat ? nx : nz, nd = flat ? nz : nx;
@@ -576,7 +589,13 @@ function skinOf(four, g, { w, h, d, fine, W, H, uvOf, on, turnAt, wrap }) {
         break;
       }
     }
-    const sample = (a, u, y) => { const i = clamp(Math.round(u / step) + 1, 0, nu - 1), j = clamp(Math.round(y / step) + 1 + over, 0, ny - 1); return a[j * nu + i]; };
+    const sample = (a, u, y) => {
+      const x = clamp(u / step + 1, 0, nu - 1), t = clamp(y / step + 1 + over, 0, ny - 1);
+      const i = Math.min(nu - 2, Math.floor(x)), j = Math.min(ny - 2, Math.floor(t)), p = j * nu + i;
+      if (a[p] < 0 || a[p + 1] < 0 || a[p + nu] < 0 || a[p + nu + 1] < 0) return a[Math.round(t) * nu + Math.round(x)];
+      const l = x - i, b = t - j;
+      return (1 - b) * ((1 - l) * a[p] + l * a[p + 1]) + b * ((1 - l) * a[p + nu] + l * a[p + nu + 1]);
+    };
     for (let ty = 0; ty < h * fine; ty++) for (let tx = 0; tx < across * fine; tx++) {
       const x = (tx + 0.5) / fine, y = (ty + 0.5) / fine, o = ((uvOf[v][1] * fine + ty) * W + uvOf[v][0] * fine + tx) * 4, p = pick(v, x, y);
       let r = big[v][p], gg = big[v][p + 1], b = big[v][p + 2];

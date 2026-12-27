@@ -25,7 +25,7 @@ export const G = {
     skillAnims: 'all',       // RPG Maker animation sprites: 'all' | 'skills' (not plain attacks) | 'off'
     battleBgm: 'boss',       // battle music: 'boss' (only fights with their own BGM) | 'all' (every fight, like the original)
     scenery: true,           // the richer scenery: grass, a moving sky, sunlight and shadows, water, land past the map's edge (world/scenery.js)
-    solidArt: true,          // people, monsters, trees and things have bodies made of their drawings, not flat pictures (entities/solid-bodies.js)
+    solidArt: true,          // map characters, trees and objects have bodies made of their drawings (entities/solid-bodies.js)
     spellArt: true,          // each skill's own lights and circle of signs (combat/spellart.js)
     breakWalls: true,       // strong blows, spells and explosions break holes through walls (combat/breach.js)
     swimming: true,          // deep water can be swum in; out of it one climbs only where one could walk to (world/swim.js)
@@ -52,6 +52,12 @@ export const G = {
   scripts: {},       // data extracted from the game's RGSS scripts
   log: (...a) => console.log('[game]', ...a),
 };
+
+// Both browser and server settings can still contain the retired Chaos switch.
+export function applySettings(saved) {
+  Object.assign(G.settings, saved);
+  delete G.settings.chaos;
+}
 
 // the magic that changes the world (settings breakWalls, groundMagic, greatSpells, breakables): on by its setting - in the
 // sandbox (game/sandbox.js), always

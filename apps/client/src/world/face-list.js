@@ -54,7 +54,8 @@ const FOUR_SIDES = new Set(['妖精小#4', '妖精小#5', '$エイリアン#0', 
   '!$深海騎士#0', '$イーディス_着陸#0', '!$ヤギ#0', '!$憂さ晴らし#0', '!$三角木馬#0', '手_女#0', '手_女#3']);
 // people, dolls and the like drawn from the front alone, each row another one: they get a back without a face
 // ('hair': the back of a head, 'plain': as its edges are, 'fur': that without its dark spots, 'row 3': the last row is its back)
-const FRONT_ONLY = { Damage1: 'hair', Damage2: 'hair', Damage3: 'hair', Damage4: 'hair', ぴえろ: 'hair', 人形: 'hair', $骸骨擬態: 'hair', ホテル: 'hair', 熊: 'fur', 熊3: 'fur', '!$_まねきねこ': 'plain', $赤ん坊: 'plain', $雪だる: 'row 3' };
+// The twins only have the centre pose on the front row. Empty walk cells are not other poses.
+const FRONT_ONLY = { $双子: 'still', Damage1: 'hair', Damage2: 'hair', Damage3: 'hair', Damage4: 'hair', ぴえろ: 'hair', 人形: 'hair', $骸骨擬態: 'hair', ホテル: 'hair', 熊: 'fur', 熊3: 'fur', '!$_まねきねこ': 'plain', $赤ん坊: 'plain', $雪だる: 'row 3' };
 // boxes with a front: a lock, a screen, a dial, a door. Their ends are plain
 const WITH_FRONT = /chest|びっくりばこ|テレビ|時計|objtate|door|扉|gate|secrets|switches|Map1_b|fireplace|処刑/i;
 

@@ -1,5 +1,6 @@
 // Character billboards for map events (4-direction RPG Maker sheets, view-dependent rows).
 import * as THREE from 'three';
+import { paintedArt } from './painted-art.js';
 import { G } from '../core/globals.js';
 import { voxelGeometryOf, SLAB_THICKNESS } from '../combat/weapons.js';
 import { T } from '../world/mapmesh.js';
@@ -198,7 +199,7 @@ export class CharacterSprite {
     let g = c.tileId > 0 ? `tile:${c.tileId}` : c.characterName ? `${c.characterName}#${c.characterIndex}` : '';
     if (characterPropProfile(c)?.kind === 'table') g += `/${c.direction}/${c.pattern}`;
     // (a body, or a flat picture: the setting solidArt; a light that is added to what is behind it has none)
-    if (g && solidArt() && c.blendType !== 1) g += '/3d';
+    if (g && solidArt() && c.blendType !== 1 && !(c.isEvent && G.combat?.fieldLook?.(c))) g += '/3d';
     return g ? `${g}|${this.layMode()}` : '';
   }
   // How an event stands in 3D, so you can tell at a glance what blocks you:
@@ -326,7 +327,7 @@ export class CharacterSprite {
     if (this.body) {
       // the uv of its bodies are the whole sheet's
       tex.repeat.set(1, 1); tex.offset.set(0, 0);
-      if (!info.tile && isSmooth(c.characterName, { how: this.body })) {
+      if (!info.tile && isSmooth(c.characterName, { how: this.body }, c.characterIndex)) {
         const as = pattern => ({ how: this.body, row: this.body === 'person' ? 0 : (c.direction - 2) / 2, pattern, w, h });
         geo = await bodyReady(c.characterName, sheetCanvas, info, c.characterIndex, as(1));
         if (this.key !== key) { tex.dispose(); return; }
@@ -342,8 +343,10 @@ export class CharacterSprite {
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, this.bodyDepth ? this.bodyDepth + 0.015 : 0.07, 0);
     } else geo.translate(0, h / 2, 0);
-    const mat = ofMap(new THREE.MeshLambertMaterial({ map: this.isFurniture ? null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: this.body ? THREE.FrontSide : THREE.DoubleSide,
-      transparent: this.translucent, depthWrite: !this.translucent }), this.ch);
+    const paint = !!this.body && (isSmooth(c.characterName, { how: this.body }, c.characterIndex) ||
+      this.body === 'thing' && !info.object && !info.tile);
+    const mat = ofMap(paintedArt(new THREE.MeshLambertMaterial({ map: this.isFurniture ? null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: this.body ? THREE.FrontSide : THREE.DoubleSide,
+      transparent: this.translucent, depthWrite: !this.translucent }), paint, geo), this.ch);
     this.mesh = new THREE.Mesh(geo, mat);
     this.sheetTex = tex;
     this.wear(geo);

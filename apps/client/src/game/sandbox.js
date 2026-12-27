@@ -12,7 +12,7 @@ import { normalizeMoveSpeed } from './movement-speed.js';
 import { SANDBOX_MAP, SANDBOX_SHEETS, sandboxField, sandboxNote } from '../world/sandbox-map.js';
 import { BUILDINGS, BUILDING_KINDS } from '../world/stones.js';
 import { WEIGHT } from '../world/debris.js';
-import { cheatOf } from '../world/cheat-forms.js';
+import { cheatOf } from '../game/skill-library.js';
 import { greatForm } from './skilljudge.js';
 import { StoneWorks } from '../combat/stoneworks.js';
 

@@ -3,6 +3,7 @@ import { $data } from '../data/data.js';
 import { loadCanvas } from '../data/assets.js';
 import { desktopViewport } from './desktop-layout.js';
 import { tr } from './i18n.js';
+import { skillCostText } from './skill-cost.js';
 import { fitLabel } from './battler-status.js';
 
 const PARAMS = ['MHP', 'MMP', 'ATK', 'DEF', 'MAT', 'MDF', 'AGI', 'LUK'];
@@ -61,9 +62,7 @@ export function skillProfileModel(actor, combat, skill, availability, chain = nu
   }
   if (Number.isFinite(actor.rec) && actor.rec !== 1) warnings.push({ name: tr('받는 회복 {p}', { p: percent(actor.rec) }), icon: 0 });
   const status = skill && (availability || (combat?.menuSkillUseStatus ? combat.menuSkillUseStatus(skill) : combat?.skillUseStatus?.(skill))), effective = status?.skill || skill;
-  const costs = effective ? [['HP', status?.costs?.hp ?? actor.skillHpCost?.(effective) ?? 0],
-    ['MP', status?.costs?.mp ?? actor.skillMpCost?.(effective) ?? 0], ['TP', status?.costs?.tp ?? effective.tp_cost ?? 0]]
-    .filter(([, value]) => value > 0).map(([label, value]) => `${label} ${value}`).join(' · ') || tr('소모 없음') : '';
+  const costs = effective ? skillCostText(actor, skill, status) : '';
   const cooldown = effective && combat?.skillCooling?.(effective);
   return { name: actor.name || tr('플레이어'), level: actor.level ?? 0, className: $data.classes?.[actor.classId]?.name || '',
     faceName: actor.faceName || '', faceIndex: actor.faceIndex || 0, params, resources, effects, warnings,

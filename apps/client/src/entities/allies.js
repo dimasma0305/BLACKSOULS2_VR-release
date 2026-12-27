@@ -6,6 +6,8 @@
 // shield) their face - follow the player, fight the enemies of the fight with their own skills and get hit.
 // One without auto-battle (Prickett) only walks along.
 import * as THREE from 'three';
+import { paintedArt } from './painted-art.js';
+import { nativeBlock } from '../game/skill-library.js';
 import { G } from '../core/globals.js';
 import { $data } from '../data/data.js';
 import { loadCanvas, resolveImage } from '../data/assets.js';
@@ -208,7 +210,7 @@ class Ally {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     const own = solidArt() ? paintingBody(c, w, h) : null, geo = own || new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
-    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: own ? 0.25 : 0.05, side: own ? THREE.FrontSide : THREE.DoubleSide, emissive: 0x000000 }));
+    const mat = worldFx(paintedArt(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: own ? 0.25 : 0.05, side: own ? THREE.FrontSide : THREE.DoubleSide, emissive: 0x000000 }), !!own, geo, true));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(side, 0, -back);
     this.body().add(mesh);
@@ -224,9 +226,11 @@ class Ally {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.repeat.set(1 / cols, 1 / rows);
     tex.offset.set((index % cols) / cols, 1 - (Math.floor(index / cols) + 1) / rows);
-    const geo = new THREE.PlaneGeometry(size, size);
+    // A face sheet contains close-ups only. Keep its selected crop on a thin portrait.
+    const solid = solidArt();
+    const geo = solid ? new THREE.BoxGeometry(size, size, size * 0.05) : new THREE.PlaneGeometry(size, size);
     geo.translate(0, size / 2, 0);
-    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 }));
+    const mat = worldFx(paintedArt(new THREE.MeshLambertMaterial({ map: tex, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, emissive: 0x000000 }), solid, geo));
     const mesh = new THREE.Mesh(geo, mat);
     this.body().add(mesh);
     this.parts.push({ mesh, mat });
@@ -242,15 +246,15 @@ class Ally {
     const w = info.fw / 32 * T * scale, h = info.fh / 32 * T * scale;
     // (a body of its four sides, the way it walks - solid-bodies.js)
     const kind = solidArt() ? bodyKind(name, c, info, index) : null;
-    if (kind) await bodyReady(name, c, info, index, { how: kind, row: 0, pattern: 1, w, h });
+    const own = kind && await bodyReady(name, c, info, index, { how: kind, row: 0, pattern: 1, w, h });
     if (this.gone) return false;
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.NearestFilter;
     tex.repeat.set(info.fw / c.width, info.fh / c.height);
-    const geo = new THREE.PlaneGeometry(w, h);
-    geo.translate(0, h / 2, 0);
-    const mat = worldFx(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, emissive: 0x000000 }));
+    const geo = own || new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0);
+    const mat = worldFx(paintedArt(new THREE.MeshLambertMaterial({ map: own?.userData.skin || tex, alphaTest: 0.4,
+      side: THREE.DoubleSide, emissive: 0x000000 }), !!kind, geo));
     const mesh = new THREE.Mesh(geo, mat);
     this.body().add(mesh);
     this.chip = { info, tex, index, w: c.width, h: c.height };
@@ -488,7 +492,7 @@ class Ally {
   usable(a) {
     const list = [G.combat.playerAttackSkill(a), ...a.allSkills()];
     return list.filter(s => s && s.name !== undefined && (s.occasion === 0 || s.occasion === 1) && s.scope !== 0 &&
-      a.skillCostPayable(s) && a.skillTypeUsable(s) && !a.skillSealed?.(s.id) && !this.sys.cooling(a, s) &&
+      !nativeBlock(a, s, this.sys.cooling(a, s)) &&
       !(s.effects || []).some(ef => ef.code === 44 || ef.code === 41));       // (common events, escape: not here)
   }
   choose(ctx) {
@@ -537,7 +541,7 @@ class Ally {
     for (const f of G.combat.afterActions(it.skill)) {
       if (f.p < Math.floor(Math.random() * 100)) continue;
       const s = f.id > 0 ? $data.skills[f.id] : null;
-      if (!s || !a.skillCostPayable(s) || !a.skillTypeUsable(s) || a.skillSealed?.(s.id) || this.sys.cooling(a, s)) continue;
+      if (!s || nativeBlock(a, s, this.sys.cooling(a, s))) continue;
       if (toEnemy(s)) {
         const enemy = it.enemy?.alive && !it.enemy.hidden ? it.enemy : this.target;
         if (!enemy?.alive || enemy.hidden) continue;
@@ -550,7 +554,7 @@ class Ally {
   }
   perform(it, ctx) {
     const a = it.by, s = it.skill;
-    if (!a || a.hp <= 0 || !a.skillCostPayable(s) || this.sys.cooling(a, s)) return;
+    if (!a || a.hp <= 0 || nativeBlock(a, s, this.sys.cooling(a, s))) return;
     a.paySkillCost(s);
     this.sys.cool(a, s);
     const from = this.chest(new THREE.Vector3());
@@ -890,8 +894,10 @@ export class AllySystem {
   pickTarget(e) {
     // (a co-op boss fight: its enemies go only for those in it - a guest that did not join or watches it fallen is no
     // one to them, nor are this player's companions while this player is out of it - coop.js)
+    const lured = G.combat.cheat?.lure?.(e);           // (it takes another for the player - power-magic.js)
+    if (lured) { e.tgt = lured; e.tgtUntil = 0; return lured; }
     const hostOut = G.combat.outOfFight(e);           // (then this player is not one to choose either)
-    const live = this.struckable().filter(a => (a.remote ? (!e.private || !!G.coop?.peerSees?.(a.peer.id, e.hallKey)) && a.inFight(e) : !hostOut));     // (a hallucination: only those who see it)
+    const live = this.struckable().filter(a => !a.decoy && (a.remote ? (!e.private || !!G.coop?.peerSees?.(a.peer.id, e.hallKey)) && a.inFight(e) : !hostOut));     // (a hallucination: only those who see it)
     if (!live.length) { e.tgt = null; return null; }
     if (e.tgtUntil > G.time && ((e.tgt === null && !hostOut) || live.includes(e.tgt))) return e.tgt;
     const pc = G.map.playerChar, leader = G.state.party.leader();
@@ -905,7 +911,7 @@ export class AllySystem {
   }
   // those an enemy's blows can land on
   // (and a co-op host's guests, where they stand - coop.js RemoteBody)
-  struckable() { return this.list.filter(a => a.stands && a.alive && a.fighter).concat(G.coop?.remoteBodies?.() || []); }
+  struckable() { return this.list.filter(a => a.stands && a.alive && a.fighter).concat(G.coop?.remoteBodies?.() || [], G.combat?.cheat?.stand?.() || []); }
   // one who stands in for the others (身代わり): takes a blow meant for the player when the player is near death
   substitute() { return this.struckable().find(a => a.living().some(b => b.featuresSet(62).includes(2))) || null; }
   // the meat shield stands in the enemies' way

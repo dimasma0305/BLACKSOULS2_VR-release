@@ -98,7 +98,8 @@ export function landBeyond(grid, mesh) {
     e.n++; e.levels.set(lv, (e.levels.get(lv) || 0) + 1);
   };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const on = [whole, ...[y < 2, y >= h - 2, x < 2, x >= w - 2].flatMap((rim, i) => (rim ? [sides[i]] : []))], id = grid.tile(x, y, 0);
+    const on = [whole, ...[y < 2, y >= h - 2, x < 2, x >= w - 2].flatMap((rim, i) => (rim ? [sides[i]] : []))];
+    const id = mesh.backing?.has(x, y) ? mesh.backing.tile : grid.tile(x, y, 0);
     for (const t of on) t.all++;
     // (the sea, a lake: not a waterfall or what else moves there)
     const water = isWater(id) && !isWaterfall(id);

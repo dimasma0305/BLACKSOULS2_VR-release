@@ -113,6 +113,23 @@ test('a great upright cut splits a building and its weaker half goes over; a les
   now = sides(works.field); assert.ok(now[0] < left * 0.1 && now[1] > right * 0.7, `${now}`); assert.equal(works.slabs.moving, false);
 });
 
+test('the same Cleave scores the front with starter stats and splits the tower with high ATK', t => {
+  const { works } = yard(t);
+  const actor = { level: 1, atk: 10, mat: 10 };
+  G.state = { party: { leader: () => actor } };
+  works.build('tower', 0, 0);
+  const plane = { x: 2.1, y: 0, z: 9, d: [0, 0, -1], u: [0, 1, 0], n: [1, 0, 0], roll: Math.PI / 2, half: 40, from: 0, to: 14, gap: 0.27 };
+  const standing = () => [...works.field.all.values()].filter(s => s.gone === null).length;
+  const full = standing();
+  assert.ok(works.cleave(plane, true));
+  assert.ok(standing() > full * 0.9);
+  works.restore(-Infinity);
+  actor.atk = 200;
+  assert.ok(works.cleave(plane, true));
+  assert.ok(standing() < full * 0.75);
+  works.dispose();
+});
+
 test('flat tiles lie close on one another, and what lay on one that is gone comes down', () => {
   const d = new Debris(new THREE.Group(), 40), run = s => { for (let i = 0; i < s * 60; i++) d.update(1 / 60, () => 0, () => -Infinity); }, v = new THREE.Vector3();
   for (let i = 0; i < 8; i++) d.throwBlock({ x: (i % 2) * 0.05, y: 0.3 + i * 0.3, z: 0 }, v, 0.4, new THREE.Color(), 0, 'tile');

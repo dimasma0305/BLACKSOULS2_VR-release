@@ -8,6 +8,8 @@ import { GameMap } from '../src/world/gamemap.js';
 import { GameEvent } from '../src/entities/character.js';
 
 globalThis.addEventListener ||= () => {};
+const { Breakables } = await import('../src/combat/breakables.js');
+const { deathShape } = await import('../src/combat/enemy-death.js');
 const { ActionEnemy, CombatSystem } = await import('../src/combat/combat.js');
 const cmd = (code, parameters = [], indent = 0) => ({ code, parameters, indent });
 const page = (list, extra = {}) => ({ condition: {}, graphic: { tile_id: 0, character_name: 'Synthetic monster',
@@ -98,6 +100,41 @@ for (const delay of [0, 90]) test(`a distant lethal arrow preserves collapse thr
   assert.equal(e.symbol.interp, null); assert.equal(e.ev.locked, false);
   assert.equal(e.combat.engage(e.ev, true), false, 'the completed page cannot start another fight or pay a second reward');
   e.combat.updateLogic(); assert.equal(e.state.party.gold, 7); assert.equal(e.state.system.winCount, 1);
+});
+
+test('a lethal field hit replaces the drawing once with textured volume and clears on rewind', async t => {
+  const { enemy, combat, arrow, ev } = await environment(t);
+  G.settings.solidArt = G.settings.fieldSprites = true;
+  const b = combat.breakables = new Breakables(combat);
+  Object.defineProperty(b, 'chaos', { value: { on: true } });
+  t.after(() => b.clear());
+  const pixels = new Uint8ClampedArray(32 * 48 * 4);
+  for (let y = 1; y < 48; y++) for (let x = 5; x < 27; x++) pixels[(y * 32 + x) * 4 + 3] = 255;
+  enemy.deathShape = deathShape(pixels, 32, 48);
+  assert.ok(combat.fieldLook(ev));
+  assert.equal(enemy.mesh.geometry.type, 'PlaneGeometry');
+  assert.equal(enemy.mat.side, THREE.DoubleSide);
+  assert.ok(!b.blood);
+  arrow();
+  assert.equal(enemy.mat.opacity, 0);
+  assert.equal(combat.fieldLook(ev), null);
+  assert.ok(b.chunks.all.length > 1);
+  const count = b.chunks.all.length;
+  assert.ok(b.chunks.all.some(c => c.half[2] > 0.08));
+  assert.ok(b.chunks.all.every(c => c.mesh.material.map !== enemy.mat.map));
+  combat.killEnemy(enemy);
+  assert.equal(b.chunks.all.length, count);
+  assert.equal(b.blood.mesh.count, 24);
+  const spray = b.blood.mesh;
+  b.update(0.5, true);
+  assert.equal(b.blood.drops[0].left, 2.2);
+  b.restore(0);
+  assert.equal(spray.count, 0);
+  combat.reviveEnemy(enemy);
+  assert.equal(enemy.mat.opacity, 1);
+  assert.equal(enemy.shattered, false);
+  b.clear();
+  assert.equal(spray.parent, null);
 });
 
 test('a nonlethal distant arrow carries its actual HP into a living chasing battle member', async t => {

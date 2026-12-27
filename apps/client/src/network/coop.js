@@ -700,9 +700,20 @@ export class Coop {
   startLocal(role, room, rtc = false) {
     this.start(role, rtc ? () => new RtcLink(new LocalSignal(room, role), { initiator: role === 'guest', relay: false }) : () => new LocalLink(room), null);
   }
+  setRole(role) {
+    // A visiting player also has a parked copy at home. Resize both before changing stat rules.
+    if (!!role !== this.active) {
+      for (const state of new Set([G.state, this.home?.state])) {
+        for (const actor of state?.actorMap?.values() || []) {
+          if (actor.statOffsets) Object.assign(actor, actor.statPools(role ? null : actor.statOffsets));
+        }
+      }
+    }
+    this.role = role;
+  }
   start(role, makeLink, server) {
     this.end('restart', { stay: true });
-    this.role = role;
+    this.setRole(role);
     this.server = server;
     this.lastServer = server;
     this.lastError = '';
@@ -755,7 +766,7 @@ export class Coop {
     const link = this.link;
     this.link = null;
     link?.close();
-    this.role = null;
+    this.setRole(null);
     if (back) this.goHome(); else { this.summoned = false; this.home = null; }
     console.info('[coop] ended:', why);
   }

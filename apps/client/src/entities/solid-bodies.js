@@ -1,6 +1,9 @@
 // The bodies of solidify.js as three.js geometry, made once a drawing and kept: a character sheet's people and things, battle
 // pictures, a companion's portrait. Setting solidArt (on unless turned off): off, all of it is flat pictures as before.
 import * as THREE from 'three';
+import { figureProfile, sculptFigure, sculptPainting } from '../world/painted-profiles.js';
+import { sheetDesigns } from '../world/sculpt-cards.js';
+import { paintedRelief } from '../world/painted-relief.js';
 import { G } from '../core/globals.js';
 import { HALF, shapeOfSheet } from '../world/shape-list.js';
 import { drawnOnce, eyeOf, fourSides, frontOnly, hasFront } from '../world/face-list.js';
@@ -88,10 +91,13 @@ const sized = (g, w, h, fw, fh) => {
 };
 // a frame of a sheet as a body w x h metres, standing on its frame's foot; its uv are the whole sheet's.
 // how: 'person' (all four rows at once), 'thing', 'plate' (set in a wall: evenly thin), 'lying' (on the floor, its back flat)
-const keyOf = (name, index, { how, row = 0, pattern = 1, w }) => `${name}#${index}/${how}/${how === 'person' ? '' : row}/${pattern}/${w.toFixed(3)}`;
+const keyOf = (name, index, { how, row = 0, pattern = 1, w, h }) => {
+  const still = how === 'thing' && frontOnly(name) === 'still';
+  return `${name}#${index}/${how}/${how === 'person' || still ? '' : row}/${still ? 1 : pattern}/${w.toFixed(3)}/${h.toFixed(3)}`;
+};
 export function sheetBody(name, canvas, info, index, { how, row = 0, pattern = 1, w, h }) {
-  return keep(keyOf(name, index, { how, row, pattern, w }), () => {
-    if (isSmooth(name, { how })) { const job = personJob(name, canvas, info, index, pattern, how, row); return sized(job && dressed(figureOf(job.views, job.options)), w, h, info.fw, info.fh); }
+  return keep(keyOf(name, index, { how, row, pattern, w, h }), () => {
+    if (isSmooth(name, { how }, index)) { const job = personJob(name, canvas, info, index, pattern, how, row); return sized(job && dressed(makeFigure(job.views, job.options)), w, h, info.fw, info.fh); }
     const step = stepFor(info), views = [frameOf(canvas, info, index, row, pattern)];
     if (views.some(v => !v)) return sized(null, w, h, info.fw, info.fh);
     const as = shapeOfSheet(name, index);
@@ -106,18 +112,33 @@ export function sheetBody(name, canvas, info, index, { how, row = 0, pattern = 1
   });
 }
 // a person, smooth, with a skin of its own (figure.js): not the sheet's picture but userData.skin goes on it
-export const isSmooth = (name, { how }) => how === 'person' || how === 'thing' && !!frontOnly(name);
+export const isSmooth = (name, { how }, index) => how === 'person' || how === 'thing' && !!(frontOnly(name) || sheetDesigns[name + '#' + index]);
 const fineness = size => ({ step: Math.max(1, size / 56), fine: size <= 48 ? 4 : size <= 100 ? 2 : 1 });
 function personJob(name, canvas, info, index, pattern, how, row) {
   if (how === 'thing') {
-    const front = frameOf(canvas, info, index, row, pattern), as = frontOnly(name);
+    const as = frontOnly(name);
+    const ref = sheetDesigns[name + '#' + index]?.[2] ?? 1;
+    const still = frameOf(canvas, info, index, Math.floor(ref / 3), ref % 3);
+    const profile = still && figureProfile(still, name, index);
+    const front = as === 'still' ? still : frameOf(canvas, info, index, row, pattern);
+    if (profile && front) return { views: { front, back: plainOf(front) }, options: { profile } };
     return front && { views: sidesFrom(front, as === 'row 3' ? frameOf(canvas, info, index, 3, pattern) : as === 'hair' ? hairOf(front) : plainOf(front, 0.2, as !== 'fur')), options: { ...fineness(Math.max(front.w, front.h)), eye: { none: true } } };
   }
   const at = n => [0, 1, 2, 3].map(r => frameOf(canvas, info, index, r, n)), views = at(pattern);
   if (views.some(v => !v)) return null;
-  const [front, left, right, back] = views, eye = eyeOf(name, index), size = Math.max(front.w, front.h);
-  const [, wasLeft, wasRight] = pattern === 1 || !eye ? views : at(1);
-  return { views: { front, left, right, back }, options: { ...fineness(size), lead: [-1, 0, 1][pattern] ?? 0, eye, like: { left: wasLeft, right: wasRight } } };
+  const eye = eyeOf(name, index);
+  // A walk may omit one direction (Mabel on map 375). Borrow just that
+  // direction from rest. Deliberately empty poses must stay empty.
+  const partial = pattern !== 1 && views.filter(v => filled(v) > 0).length === 3;
+  const rest = pattern !== 1 && (partial || eye || sheetDesigns[name + '#' + index] || info.fw === 32 && info.fh === 32) ? at(1) : views;
+  if (partial) for (let r = 0; r < views.length; r++) if (!filled(views[r]) && rest[r]) views[r] = rest[r];
+  const [front, left, right, back] = views, size = Math.max(front.w, front.h);
+  const [still, wasLeft, wasRight] = rest;
+  const profile = still && figureProfile(still, name, index);
+  return { views: { front, left, right, back }, options: { ...fineness(size), profile, lead: [-1, 0, 1][pattern] ?? 0, eye, like: { left: wasLeft, right: wasRight } } };
+}
+function makeFigure(views, options) {
+  return options.profile ? sculptFigure(views.front, options.profile, options.lead, views.back) : figureOf(views, options);
 }
 function skinTexture(px, w, h, filter) {
   const t = new THREE.DataTexture(px, w, h);
@@ -132,7 +153,12 @@ function dressed(m) {
   const list = (v, n) => (v instanceof Float32Array ? new THREE.BufferAttribute(v, n) : new THREE.Float32BufferAttribute(v, n));
   g.setAttribute('position', list(m.position, 3)); g.setAttribute('normal', list(m.normal, 3)); g.setAttribute('uv', list(m.uv, 2));
   g.setIndex(m.index instanceof Uint32Array ? new THREE.BufferAttribute(m.index, 1) : m.index);
-  g.userData.skin = skinTexture(m.skin.px, m.skin.w, m.skin.h, THREE.LinearFilter);
+  g.userData.skin = skinTexture(m.skin.px, m.skin.w, m.skin.h, m.skin.palette || m.skin.crisp ? THREE.NearestFilter : THREE.LinearFilter);
+  if (m.skin.palette) {
+    g.userData.skin.generateMipmaps = false;
+    g.userData.skin.minFilter = THREE.NearestFilter;
+    g.userData.plate = m.skin.plate;
+  }
   return g;
 }
 // a person's body is made by a worker (figure-worker.js), so that the game never waits for one. askBody: the body, or null while it
@@ -157,13 +183,13 @@ function next() {
     if (at < 0) at = 0;
     const job = waiting.splice(at, 1)[0], work = personJob(job.name, job.canvas, job.info, job.index, job.pattern, job.how, job.row);
     if (!work) finish(job, null);
-    else if (!free) finish(job, figureOf(work.views, work.options));
+    else if (!free) finish(job, makeFigure(work.views, work.options));
     else { free.job = job; free.worker.postMessage({ id: job.key, ...work }); }
   }
 }
 export function bodyReady(name, canvas, info, index, as) {
   const { how, row = 0, pattern = 1, w, h } = as, key = keyOf(name, index, as);
-  if (!isSmooth(name, as) || made.has(key)) return Promise.resolve(sheetBody(name, canvas, info, index, as));
+  if (!isSmooth(name, as, index) || made.has(key)) return Promise.resolve(sheetBody(name, canvas, info, index, as));
   let job = jobs.get(key);
   if (!job) {
     job = { key, name, canvas, info, index, how, row, pattern, w, h };
@@ -174,7 +200,7 @@ export function bodyReady(name, canvas, info, index, as) {
   return job.promise;
 }
 export function askBody(name, canvas, info, index, as) {
-  if (!isSmooth(name, as) || broken || made.has(keyOf(name, index, as))) return sheetBody(name, canvas, info, index, as);
+  if (!isSmooth(name, as, index) || broken || made.has(keyOf(name, index, as))) return sheetBody(name, canvas, info, index, as);
   bodyReady(name, canvas, info, index, as);
   return null;
 }
@@ -226,7 +252,15 @@ export function paintingBody(canvas, w, h) {
   if (mesh === undefined) {
     const p = pixels(canvas, 0, 0, canvas.width, canvas.height);
     mesh = null;
-    if (p && filled(p) < 0.93) { const s = swell(p, { round: 1.45, most: 0.6 }); mesh = s && skinMesh(p, s, Math.max(3, Math.round(Math.max(p.w, p.h) / 72)), Math.max(1, Math.round(Math.max(p.w, p.h) / 160))); }
+    if (p && filled(p) < 0.93) {
+      mesh = sculptPainting(p);
+      if (!mesh) {
+        const size = Math.max(p.w, p.h), cell = Math.max(2, Math.ceil(size / 88));
+        const s = swell(p, { round: 1.45, most: 0.6 });
+        mesh = s && skinMesh(p, s, cell, Math.max(1, Math.round(size / 160)));
+        if (mesh) paintedRelief(p, mesh, cell);
+      }
+    }
     else if (p) mesh = 'panel';
     paintings.set(canvas, mesh);
   }
@@ -238,6 +272,8 @@ export function paintingBody(canvas, w, h) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(mesh.position, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(mesh.normal, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(mesh.uv.map((v, i) => (i % 2 ? 1 - v / canvas.height : v / canvas.width)), 2));
+    if (mesh.carved) g.userData.carved = true;
+    if (mesh.coat) g.setAttribute('coat', new THREE.Float32BufferAttribute(mesh.coat, 4));
     g.setIndex(mesh.index);
     g.scale(w / canvas.width, h / canvas.height, w / canvas.width);
   }

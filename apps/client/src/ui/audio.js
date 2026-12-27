@@ -71,7 +71,7 @@ class LoopTrack {
     el.loop = true;
     el.preservesPitch = false;
     el.playbackRate = this._rate;
-    el.volume = this._volume;
+    el.volume = this._volume * (this.duck ?? 1);
     if (this._at > 0) el.currentTime = this._at;
     if (!this._paused) el.play().catch(() => {});
   }
@@ -84,7 +84,7 @@ class LoopTrack {
   startNode() {
     const ctx = this.mgr.ensure(), p = this.points;
     if (!this.gain) { this.gain = ctx.createGain(); this.gain.connect(ctx.destination); }
-    this.gain.gain.value = this._volume;
+    this.gain.gain.value = this._volume * (this.duck ?? 1);
     const n = this.node = ctx.createBufferSource();
     n.buffer = p.buffer;
     n.loop = true; n.loopStart = p.start; n.loopEnd = Math.min(p.end, p.buffer.duration);
@@ -100,7 +100,13 @@ class LoopTrack {
     this.node.disconnect(); this.node = null;
   }
   get volume() { return this._volume; }
-  set volume(v) { this._volume = v; if (this.el) this.el.volume = v; if (this.gain) this.gain.gain.value = v; }
+  set volume(v) {
+    this._volume = v;
+    const level = v * (this.duck ?? 1);
+    if (this.el) this.el.volume = level;
+    if (this.gain) this.gain.gain.value = level;
+  }
+  duckTo(level) { this.duck = level; this.volume = this._volume; }
   get playbackRate() { return this._rate; }
   set playbackRate(r) {
     if (this.node) { this._at = this.currentTime; this.t0 = this.mgr.ctx.currentTime; this.node.playbackRate.value = r; }
@@ -153,6 +159,10 @@ export class AudioManager {
       this.out = this.ctx.createGain();
       this.out.gain.value = this.master;
       this.out.connect(this.ctx.destination);
+      this.ambient = this.ctx.createBiquadFilter();
+      this.ambient.type = 'lowpass';
+      this.ambient.frequency.value = this.stoppedTime ? 650 : 22000;
+      this.ambient.connect(this.out);
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
     return this.ctx;
@@ -164,11 +174,19 @@ export class AudioManager {
     for (const l of [this.bgm, this.bgs]) if (l && l.el.paused) l.el.play().catch(() => {});
   }
 
+  fracture(on) {
+    this.stoppedTime = on;
+    this.bgs?.el.duckTo(on ? 0.18 : 1);
+    this.bgm?.el.duckTo(on ? 0.45 : 1);
+    this.ambient?.frequency.setTargetAtTime(on ? 650 : 22000, this.ctx.currentTime, 0.025);
+  }
+
   // ---- streamed loops ----
   makeLoop(folder, audio) {
     const path = resolveAudio(folder, audio.name);
     if (!path || /\.mid$/i.test(path)) return null;
     const el = new LoopTrack(this, gameUrl(path), /\.ogg$/i.test(path), Math.min(1, (audio.volume ?? 100) / 100 * this.master), (audio.pitch || 100) / 100);
+    if (this.stoppedTime) el.duckTo(folder === 'Audio/BGS' ? 0.18 : 0.45);
     return { name: audio.name, volume: audio.volume, pitch: audio.pitch, el };
   }
   // the same file asked for again (RGSS3's bgm_play / bgs_play; mkxp's audiostream.cpp the reference): at another
@@ -282,7 +300,7 @@ export class AudioManager {
       node = p;
     }
     src.connect(gain);
-    node.connect(this.out);
+    node.connect(position ? this.ambient : this.out);
     src.start(0, Math.max(0, audio.from || 0));         // (from: where in the file it starts, s - a silent lead-in left out)
     if (audio.len > 0) {
       const t = ctx.currentTime + audio.len;

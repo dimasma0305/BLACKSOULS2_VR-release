@@ -17,6 +17,15 @@ VERSION = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['versi
 
 
 class PackagingTests(unittest.TestCase):
+    def test_contributor_guide_ships_with_its_references_only(self):
+        payload = package.collect()
+        guides = {'docs/game-mechanics.md', 'docs/balance.md', 'docs/developer-notes.md'}
+        self.assertEqual({name.removeprefix(package.PREFIX) for name in payload
+                          if name.startswith(package.PREFIX + 'docs/')}, guides)
+        for guide in guides:
+            self.assertIn(f'({guide})', payload[package.PREFIX + 'AGENTS.md'].decode('utf-8'))
+            self.assertEqual(payload[package.PREFIX + guide], (ROOT / guide).read_bytes())
+
     def test_steam_worker_is_x86_and_private_runtime_files_are_excluded(self):
         payload = package.collect()
         worker = payload[package.PREFIX + 'SteamAchievements.exe']

@@ -489,7 +489,7 @@ export class Player {
     if (G.vr || G.coop?.phantom) {
       // Keep the original underfoot/front/counter order, using the same aim as
       // the cone. Dispatch through the shared locks and co-op authority checks.
-      const groups = [G.map.eventsXy(pc.x, pc.y).filter(ev => ev.triggerIn([0]) && !ev.normalPriority()),
+      const groups = [G.map.eventsXy(pc.x, pc.y).filter(ev => ev.triggerIn([0]) && (!ev.normalPriority() || G.breach?.chaos?.passes(ev))),
         G.map.eventsXy(pc.x + dx, pc.y + dy).filter(ev => ev.triggerIn([0, 1, 2]) && ev.normalPriority())];
       if (G.map.grid.isCounter(pc.x + dx, pc.y + dy))
         groups.push(G.map.eventsXy(pc.x + dx * 2, pc.y + dy * 2).filter(ev => ev.triggerIn([0, 1, 2]) && ev.normalPriority()));
@@ -625,7 +625,7 @@ export class Player {
       // blocking events
       for (const ev of m.eventList) {
         if (ev.through || !ev.normalPriority() || ev.erased || !ev.page) continue;
-        if (G.combat?.hidesEvent(ev)) continue;
+        if (G.combat?.hidesEvent(ev) || G.breach?.chaos?.passes(ev)) continue;
         if (ev.net?.hidden && G.coop?.phantom && !G.coop.leadsNow) continue;      // (gone in the host's world - coop.js)
         const ex = m.nearX(ev.realX, px - 0.5) + 0.5, ey = m.nearY(ev.realY, py - 0.5) + 0.5;
         const dx = px - ex, dy = py - ey;
@@ -664,13 +664,21 @@ export class Player {
       if (phantom && !G.coop.leadsNow && ev.net?.hidden) continue;
       const dx = G.map.nearX(ev.realX, fx) - fx, dy = G.map.nearY(ev.realY, fy) - fy;
       const d = Math.hypot(dx, dy);
-      if (d < R + EVENT_R + 0.08 && (dx * ux + dy * uy) / d > 0.6) {
-        this.bumpCooldown = 0.6;
-        // (a co-op phantom: a boss fight there may be begun, a trap hurts it, a way out may take it - coop.js phantomTouch)
-        if (phantom) G.coop.phantomTouch([ev], 'bump');
-        else G.map.touchAt(ev.x, ev.y);
-        return;
+      const broken = G.breach?.chaos?.passes(ev);
+      // A crossed trigger fires once on entry. At a blocked edge the centre
+      // stops a half-tile plus one body radius away, so bump from there.
+      if (d >= R + (broken ? 0.5 : EVENT_R) + 0.08 || !d || (dx * ux + dy * uy) / d <= 0.6) continue;
+      if (broken) {
+        const x = G.map.wrapX(Math.round(fx)), y = G.map.wrapY(Math.round(fy));
+        if (x === ev.x && y === ev.y) continue;
+        const way = Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 6 : 4 : dy > 0 ? 2 : 8;
+        if (G.map.playerEdgePassable(x, y, way)) continue;
       }
+      this.bumpCooldown = 0.6;
+      // (a co-op phantom: a boss fight there may be begun, a trap hurts it, a way out may take it - coop.js phantomTouch)
+      if (phantom) G.coop.phantomTouch([ev], 'bump');
+      else G.map.touchAt(ev.x, ev.y);
+      return;
     }
   }
 }
