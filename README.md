@@ -44,7 +44,7 @@ Turn off **Free magic** to test the MP costs.
 - **Spend a Bonus Action.** In solo combat, press **Y** to turn stored charges into [Time Fracture](docs/game-mechanics.md#bonus-actions-and-time-fracture). Each charge buys two seconds and one action, up to eight seconds. In VR, hold the left grip and click the right stick.
 - **Choose what to undo.** The separate **Time** spell costs 25 MP plus 6 MP per second at base rates. It can rewind debris, water and recent movement. HP, loot, completed kills and quest progress stay as they are.
 
-> **On the main branch, after v0.2.59**
+> **Gear-based recovery in [v0.2.60](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.60)**
 >
 > In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even while standing still outside battle. HP and MP each need their own regeneration source. Neither has free base recovery.
 

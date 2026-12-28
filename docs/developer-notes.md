@@ -3,7 +3,7 @@
 
 # Developer notes: BLACK SOULS II VR
 
-## Passive recovery after v0.2.59
+## Passive recovery in v0.2.60
 
 `CombatSystem.regenerate` advances a leader-specific six-second clock during active solo play. Neither pool has a baseline or fractional accumulator. A positive equipment feature (code 22, data ID 7 for HP or 8 for MP) moves only that resource's net positive regeneration onto this clock. The clock clears on reset and leaves save data and spell prices unchanged.
 

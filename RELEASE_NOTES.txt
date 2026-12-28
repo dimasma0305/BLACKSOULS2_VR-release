@@ -1,23 +1,25 @@
-BLACK SOULS II VR 0.2.59
+BLACK SOULS II VR 0.2.60
 
-- Map NPCs and companions now use their original 2D artwork. Buildings
-  and scenery stay three-dimensional and breakable.
-- Cheat magic hits harder as your stats grow. Bosses no longer receive
-  an extra damage reduction against cheat magic. Normal defenses,
-  resistances and scripted battle conditions still apply.
-- Serious Punch costs a fixed 60 MP. You can save the rest of your MP
-  for another spell.
-- Large blasts and rewinds use faster terrain, water and debris updates.
-  On supported PCs, WebGPU skips hidden objects and adjusts world
-  resolution under load while keeping menus sharp.
-- Heavy destruction can still cause brief pauses, especially on the
-  first explosion or when resuming after a rewind.
+## Regeneration gear works between fights
 
-Windows: download the setup EXE or the portable ZIP. Close the game and
+- In solo play and Sandbox, regeneration gear restores HP or MP every
+  six seconds of active play, even when you stand still. Entering or
+  leaving combat keeps the timer running.
+- Base regeneration stays at zero. HP gear restores only HP. To recover
+  MP on the same timer, equip gear with MP regeneration too.
+- Walking no longer gives a second tick from the same gear. Menus,
+  dialogue, headset removal, Time Fracture, Time Stop and rewind pause
+  the timer.
+- Enemy regeneration, co-op and scripted stages keep their existing
+  rules. Without matching gear, spells and oaths keep their usual timing.
+
+## Updating
+
+**Windows** users can download the setup EXE or portable ZIP. Close the game and
 launcher before updating. Install over your existing mod to keep your
 saves and settings. Keep the launcher open during play.
 
-Linux x64 preview: extract the tar.gz archive and follow its README.
+For the **Linux x64 preview**, extract the tar.gz archive and follow its README.
 The bundled Chromium window needs Wine with .NET Framework support for
 the data service. Steam Deck gameplay and controllers remain unverified.
 
