@@ -79,6 +79,32 @@ function environment(t) {
     press: value => { press = value; }, held: value => { held = value; }, targets: value => { targets = value; }, get rolls() { return rolls; } };
 }
 
+for (const input of ['desktop', 'VR', 'burst']) test(input + ' captures the current dodge opening once when the weapon action starts', t => {
+  const e = environment(t), c = e.combat;
+  const token = {};
+  c.dodgeReward = { actor: e.actor, battle: e.enemy.battle, token, left: 1.2 };
+  if (input === 'burst') {
+    c.shotKind = 'gun'; c.attackHits = () => 3;
+    assert.equal(c.fireRanged(), true);
+    c.dodgeReward.token = {};
+    for (const { run } of e.scheduled) run();
+    assert.equal(e.shots.length, 3);
+    for (const shot of e.shots) assert.equal(shot[3].dodgeToken, token);
+    return;
+  }
+  if (input === 'VR') {
+    G.vr = true; e.press(false);
+    let tip = 0;
+    c.weaponSegment = (base, out) => { base.set(0, 0, 0); out.set(tip, 0, -1); return true; };
+    c.segmentHitsEnemy = () => true;
+    e.advance(0.01, { attack: true }); tip = 1; e.advance(0.01, { attack: true });
+  } else {
+    c.updatePlayerAttack(0); e.press(false); c.dodgeReward.token = {};
+    e.advance(0.13, { attack: true });
+  }
+  assert.equal(e.hits.length, 1); assert.equal(e.hits[0][4].dodgeToken, token);
+});
+
 test('PC melee awards once after its active window and the final follow-up retains its own normal recovery', t => {
   const e = environment(t);
   e.combat.updatePlayerAttack(0); e.press(false);

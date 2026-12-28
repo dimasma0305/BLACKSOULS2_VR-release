@@ -20,6 +20,7 @@
 //    map's cells whichever way, so its ground is its picture's exactly - a cell of the one for a cell of the other.
 import * as THREE from 'three';
 import { G } from '../core/globals.js';
+import { fieldEnemies } from '../combat/field-enemies.js';
 import { $data, loadMap } from '../data/data.js';
 import { MapGrid, render2D, T } from './mapmesh.js';
 import { buildMapView } from './mapbuild.js';
@@ -349,7 +350,7 @@ export const terrain = {
   // who walks the ground beside the player: the companions - and (all) the fights' enemies, the map's monsters
   bodies(all) {
     const C = G.combat, out = [];
-    if (all) for (const e of [...(C?.enemies || []), ...[...(C?.symbols?.values() || [])].map(s => s.enemy).filter(Boolean)]) if (!e.puppet && e.state !== 'dead' && Number.isFinite(e.fx)) out.push(e);
+    if (all) for (const e of [...(C?.enemies || []), ...fieldEnemies(C)]) if (!e.puppet && e.state !== 'dead' && Number.isFinite(e.fx)) out.push(e);
     for (const a of C?.allies?.list || []) if (Number.isFinite(a.fx) && Number.isFinite(a.fy)) out.push(a);
     return out;
   },
@@ -474,7 +475,7 @@ export const terrain = {
       this.moved = (this.moved || 0) + 1;
     }
     const C = G.combat;
-    const bodies = [...(C?.enemies || []), ...[...(C?.symbols?.values() || [])].map(s => s.enemy).filter(Boolean)];
+    const bodies = [...(C?.enemies || []), ...fieldEnemies(C)];
     for (const e of bodies) {
       if (e.puppet || e.state === 'dead') continue;
       const t = off(e.fx, e.fy);

@@ -12,6 +12,7 @@
 // one-off boss (combat.oneOffSymbol).
 import * as THREE from 'three';
 import { G } from '../core/globals.js';
+import { fieldBodies } from './field-enemies.js';
 import { T } from '../world/mapmesh.js';
 import { clearEdgeCache } from '../world/collision.js';
 import { fightWays } from '../world/maphints.js';
@@ -162,9 +163,12 @@ export class BossArena {
     this.entry = at ? { fx: at.fx, fy: at.fy } : { fx: pc.fx, fy: pc.fy };
     // the bodies of roaming enemies standing on the map
     for (const [ev, s] of G.combat.symbols) {
-      if (ev === battle.event || !s.enemy || s.enemy.battle || !s.enemy.group) continue;
-      s.enemy.group.visible = false;
-      this.sleeping.push(s.enemy);
+      if (ev === battle.event) continue;
+      for (const e of fieldBodies(s)) {
+        if (e.battle || !e.group) continue;
+        e.group.visible = false;
+        this.sleeping.push(e);
+      }
     }
     const g = m.grid, w = g.w, h = g.h;
     for (const ex of G.view?.analysis?.exits || []) this.blocked.add(ex.x + ex.y * w);

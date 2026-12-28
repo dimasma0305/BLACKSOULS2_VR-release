@@ -170,6 +170,50 @@ internal static class UpdateTests
         }
     }
 
+    private static void DesktopDefaults(string directory)
+    {
+        // The test runner supplies a fresh installation. Only the presence
+        // check needs desktop files, never start a window or connect to Steam.
+        foreach (string part in new[] { "bin/launcher.exe", "bin/bun.exe", "bin/ElectrobunCore.dll", "Resources/app/bun/index.js" })
+        {
+            string path = Path.Combine(directory, "SoulsDesktop", part);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path, new byte[0]);
+        }
+        string settings = Path.Combine(directory, "launcher.json");
+        File.WriteAllText(settings, "{\"browser\":\"chrome\",\"autoVr\":false,\"port\":18210,\"mapRules\":false}");
+        using (Form form = EngineHost.Create(directory, new string[0], false))
+        {
+            var browser = (ComboBox)EngineHost.Field(form, "browserBox");
+            Check(browser.SelectedIndex == 0 && (string)browser.SelectedItem == "Electrobun",
+                "Legacy Chrome users default to Electrobun on PC (installed=" + DesktopWindow.Installed + ", index=" + browser.SelectedIndex + ", selected=" + browser.SelectedItem + ")");
+            Click(Named<Button>(form, "playVrMode"));
+            Check(browser.SelectedIndex == 1, "VR retains the legacy Chrome choice");
+            browser.SelectedIndex = 2;
+            Click(Named<Button>(form, "playPcMode"));
+            Check(browser.SelectedIndex == 0, "VR Edge selection does not switch PC out of Electrobun");
+            browser.SelectedIndex = 1;
+            form.GetType().GetMethod("SaveConfig", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, null);
+        }
+        var saved = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(settings));
+        Check((int)saved["port"] == 18210 && !(bool)saved["mapRules"], "Migration retains port and map rules");
+        using (Form form = EngineHost.Create(directory, new string[0], false))
+        {
+            var browser = (ComboBox)EngineHost.Field(form, "browserBox");
+            Check(browser.SelectedIndex == 1, "Explicit PC browser survives restart");
+            Click(Named<Button>(form, "playVrMode"));
+            Check(browser.SelectedIndex == 2, "Independent VR choice survives restart");
+        }
+        File.WriteAllText(settings, "{\"browser\":\"edge\",\"autoVr\":true}");
+        using (Form form = EngineHost.Create(directory, new string[0], false))
+        {
+            var browser = (ComboBox)EngineHost.Field(form, "browserBox");
+            Check(((CheckBox)EngineHost.Field(form, "autoVrBox")).Checked && browser.SelectedIndex == 2, "An existing headset setup stays in VR");
+            Click(Named<Button>(form, "playPcMode"));
+            Check(browser.SelectedIndex == 0 && (string)browser.SelectedItem == "Electrobun", "Switching from legacy VR to PC selects the embedded window");
+        }
+    }
+
     private static void PresentationChecks(Form form)
     {
         var pc = Named<Button>(form, "playPcMode");
@@ -388,6 +432,8 @@ internal static class UpdateTests
                 Check(form.GetType().GetField("UpdateCheck").GetValue(form) == null, "Legacy network update check is disabled before construction");
                 Check(!((Button)EngineHost.Field(form, "updateBtn")).Visible, "Legacy upstream update button is hidden");
                 Check(form.Text.Contains(identity.Version), "Launcher displays fork version");
+                Check(!((CheckBox)EngineHost.Field(form, "autoVrBox")).Checked &&
+                    ((ComboBox)EngineHost.Field(form, "browserBox")).SelectedIndex == 0, "Fresh installs start in automatic PC mode");
                 var languages = (ComboBox)EngineHost.Field(form, "langBox");
                 languages.SelectedIndex = 2;
                 Check(form.Text.Contains(identity.Version), "Language changes retain fork version");
@@ -399,6 +445,7 @@ internal static class UpdateTests
                 Check(options.GetType().GetField("Screenshot").GetValue(options) == null, "Normal launch is restored after suppressing legacy checker");
                 PresentationChecks(form);
             }
+            DesktopDefaults(directory);
             Console.WriteLine("Passed " + checks + " update and engine hosting checks.");
             return 0;
         }

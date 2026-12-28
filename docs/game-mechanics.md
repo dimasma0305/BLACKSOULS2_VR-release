@@ -70,6 +70,18 @@ Save the game to keep changes for that character in that VR save. Co-op suspends
 
 Start in `combat/combat.js`, `combat/menu-weapon-skills.js` and `game/state.js`. Check `entities/player.js` for movement, dodge and interaction.
 
+### Perfect Dodge and Dodge Counter
+
+Press **Space** on desktop or **right A** in VR while moving to dodge. With no direction you backstep. A step costs 15% of maximum stamina, needs more than 5% to start, protects you for 0.35 seconds against dodgeable hits and has a 0.75 second cooldown.
+
+**Perfect Dodge** rewards starting the step in the last **0.15 seconds** before impact. A late sidestep out of a marked swing counts if the swing would have hit where you started. A projectile must actually reach you or pass through that spot. An early step can still save you. Purple and crimson sure hits ignore dodge invulnerability. Leave their area or use an appropriate guard.
+
+One step restores up to **20% of maximum stamina** once, even in a crowd. A chime and cyan weapon glow signal the opening. The world slows to 35% speed for 0.45 seconds and eases back to normal. Your movement and attack inputs stay at full speed. HP and MP stay unchanged.
+
+**Dodge Counter** rewards landing a new basic swing, VR stroke or normal weapon shot within **1.2 seconds** of a Perfect Dodge. The first qualifying hit deals **1.5× damage** and **2× normal stagger buildup** where the weapon builds stagger. The usual per-blow cap and immunities apply. A miss leaves the opportunity open. Repeated hits, other targets of a sweep, shots already in flight, automatic attacks, weapon arts and spells get no extra damage. Attack costs and recovery still apply.
+
+Time Stop and Time Fracture pause an earned opening. Start the counter after time resumes. Dodging while time is stopped cannot earn one. Rewinding clears the opening and cannot refund stamina again for the same projectile. The reward also ends when its fight ends, you die, transfer or change leaders. Co-op, stage sets, theater fights and scripted duels keep their existing dodge rules.
+
 ### Passive HP and MP recovery
 
 **Base HP and MP regeneration are both zero.** In solo play and the sandbox, equipping a weapon or armor with HP regeneration lets the living party leader recover HP every six seconds, even standing still outside battle. MP regeneration gear does the same for MP. Each resource needs its own bonus. Entering or leaving battle keeps the same timer.
@@ -362,6 +374,30 @@ On exposed dry ground, a travelling blast throws up to 32 chips at impact from t
 Waves with a radius of at least 28 meters can splinter dense groups of props directly once a hit breaks them. A large shock can also pulverize the center of a collapsing sandbox building. Outer sections can still fall as slabs. Craters at least 14 meters in radius throw fewer loose pieces of turf from their radial cracks. Every crack still cuts the ground. Cleave keeps its detailed cuts. Damage, MP cost, reach, protected terrain and rewind follow the same rules as before.
 
 ## Enemy difficulty and solo Chaos
+
+### Opening a fight from a distance
+
+In ordinary solo encounters, the group you see is the group you fight. Fixed groups and recognized random groups such as Carroll River's one to three Fungi from Yuggoth appear before they notice you. Aim at any visible member. A ranged hit can start the encounter from outside its detection range. A blast can hurt several members before they move. Approaching them keeps their positions, HP and deaths. The original event still handles victory and rewards.
+
+Desktop and VR aiming can pick up a visible enemy up to 40 m away for ordinary ranged attacks and aimed projectile skills. The empty-ground marker still defaults to 15 m. Walls, terrain, projectile travel, accuracy, resistances and each spell's own range still matter. Looking at a target costs nothing and does not start a fight.
+
+Hidden members and scripted reinforcements still enter when their event calls for them. Boss introductions, quest-dependent groups, stage battles and co-op keep their original encounter rules.
+
+### Pursuit and attack timing
+
+In solo combat, mobile enemies run faster over open ground and ease off when they reach you. Walk backward to buy time, sprint to make space, or sidestep once a melee warning locks in. The lead enemy takes a direct path. Other group members approach from the sides when there is room. New attacks from the same group start at least 0.35 seconds apart. Forced actions and ongoing combos keep their own timing. The existing limit of two concurrent attackers still applies.
+
+An enemy with a usable single-target projectile can start aiming from 12 m away, or 14 m for a mobile boss. Cover blocks these longer openings. The enemy still needs the skill, resources and a clear shot. Its melee attacks keep their own range.
+
+At a distance, mobile bosses favor an available special move that can reach you. At half HP or below they close faster and wait less between moves. A boss still has to finish its attack and recovery. The warning stays on the same clock as the hit, so a well-timed dodge, guard or Break still earns an opening. Stationary enemies, paired mounts, scripted duels, stage plays and co-op keep their previous pacing.
+
+### Boss feints
+
+Watch the fill inside a mobile boss's melee warning. On its second eligible swing and every third eligible swing after that, the fill turns pale and holds at **65% for 0.45 seconds**. The edge still shows the guard rule. The boss keeps its aim. Move out during the hold, or wait for the color to return and dodge just before the mark finishes filling. There is at least 0.26 seconds of visible motion after the hold. The attack lands once.
+
+Only ordinary single-hit melee fans can feint. Sure hits, scripted forced actions, combos, counters, special moves and ranged attacks retain their timing. Stopping or rewinding time holds the current warning. It continues from the same point when time resumes.
+
+### Enemy stats
 
 The original map events and troop lists determine which enemies appear. Each form uses its database stats and the original difficulty table read by `data/scriptdata.js`. In the installed game, variable 60 selects the column, including the increases as you descend the Chaos dungeon. `EnemyBattler.paramBase` in `combat/combat.js` applies those rates once. A repeated enemy has the same base stats on any map at the same difficulty. Hidden members, reinforcements and boss transformations use the same rule.
 

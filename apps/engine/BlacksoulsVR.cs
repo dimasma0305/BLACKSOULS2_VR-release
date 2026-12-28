@@ -466,9 +466,9 @@ namespace BlacksoulsVR
 
     class LauncherConfig
     {
-        public string GameDir = "", RtpDir = "", Browser = "auto", Lang = "";
+        public string GameDir = "", RtpDir = "", Browser = "auto", VrBrowser = "auto", Lang = "";
         public int Port = 8150;
-        public bool AutoVr = true;
+        public bool AutoVr;
         public bool SteamVrRuntime;          // the game's browser uses SteamVR's OpenXR runtime
         public bool MapRules = true;         // BLACK SOULS II's own fixes - its map rules (src/maphints.js), its companions' looks (src/allies.js) - off for another game
 
@@ -481,11 +481,15 @@ namespace BlacksoulsVR
                 Dictionary<string, object> d = Util.Dict(Util.Json.DeserializeObject(File.ReadAllText(AppPaths.ConfigPath, Encoding.UTF8)));
                 c.GameDir = Util.Str(d, "gameDir", "");
                 c.RtpDir = Util.Str(d, "rtpDir", "");
-                c.Browser = Util.Str(d, "browser", "auto");
+                // Older launchers shared one selection. Retain it for WebXR,
+                // and start PC on the integrated window once on upgrade.
+                string saved = Util.Str(d, "browser", "auto");
+                c.VrBrowser = Util.Str(d, "vrBrowser", saved);
+                c.Browser = d.ContainsKey("vrBrowser") ? saved : "auto";
                 c.Lang = Util.Str(d, "lang", "");
                 int p;
                 if (int.TryParse(Util.Str(d, "port", "8150"), out p) && p > 0 && p < 65536) c.Port = p;
-                c.AutoVr = Util.Str(d, "autoVr", "True").ToLowerInvariant() != "false";
+                c.AutoVr = Util.Str(d, "autoVr", "False").ToLowerInvariant() == "true";
                 c.SteamVrRuntime = Util.Str(d, "steamVrRuntime", "False").ToLowerInvariant() == "true";
                 c.MapRules = Util.Str(d, "mapRules", "True").ToLowerInvariant() != "false";
             }
@@ -497,6 +501,7 @@ namespace BlacksoulsVR
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["gameDir"] = GameDir; d["rtpDir"] = RtpDir; d["browser"] = Browser; d["port"] = Port; d["autoVr"] = AutoVr; d["lang"] = Lang;
+            d["vrBrowser"] = VrBrowser;
             d["steamVrRuntime"] = SteamVrRuntime;
             d["mapRules"] = MapRules;
             File.WriteAllText(AppPaths.ConfigPath, Util.Json.Serialize(d), new UTF8Encoding(false));
@@ -1848,7 +1853,14 @@ namespace BlacksoulsVR
             t.Controls.Add(logBox, 0, 11); t.SetColumnSpan(logBox, 2);
 
             browserBox.Items.AddRange(new object[] { "", "Chrome", "Edge" });
-            browserBox.SelectedIndex = cfg.Browser == "chrome" ? 1 : cfg.Browser == "edge" ? 2 : 0;
+            SelectBrowser();
+            autoVrBox.CheckedChanged += (s, e) => SelectBrowser();
+            browserBox.SelectedIndexChanged += (s, e) => {
+                if (browserBox.SelectedIndex < 0) return;
+                string choice = browserBox.SelectedIndex == 1 ? "chrome" : browserBox.SelectedIndex == 2 ? "edge" : "auto";
+                if (autoVrBox.Checked) cfg.VrBrowser = choice;
+                else cfg.Browser = choice;
+            };
             ApplyTexts();
             // (not for the build's own picture of the window, unless a test gives its version.json)
             if (opt.Screenshot == null || opt.UpdateUrl != null) UpdateCheck = CheckUpdateAsync(opt.UpdateUrl ?? NewVersion.Source);
@@ -2008,11 +2020,17 @@ namespace BlacksoulsVR
             UpdateSteamButton();
         }
 
+        string ActiveBrowser { get { return autoVrBox.Checked ? cfg.VrBrowser : cfg.Browser; } }
+
+        void SelectBrowser()
+        {
+            browserBox.SelectedIndex = ActiveBrowser == "chrome" ? 1 : ActiveBrowser == "edge" ? 2 : 0;
+        }
+
         void SaveConfig()
         {
             cfg.GameDir = gameBox.Text.Trim().Trim('"');
             cfg.RtpDir = rtpBox.Text.Trim().Trim('"');
-            cfg.Browser = browserBox.SelectedIndex == 1 ? "chrome" : browserBox.SelectedIndex == 2 ? "edge" : "auto";
             cfg.Port = (int)portBox.Value;
             cfg.AutoVr = autoVrBox.Checked;
             cfg.SteamVrRuntime = steamRtBox.Checked;
@@ -2039,7 +2057,7 @@ namespace BlacksoulsVR
                 return;
             }
             string bname;
-            string exe = Browser.Find(cfg.Browser, out bname);
+            string exe = Browser.Find(ActiveBrowser, out bname);
             if (exe == null)
             {
                 WindowState = FormWindowState.Normal;
@@ -2128,7 +2146,7 @@ namespace BlacksoulsVR
             string url = EnsureServer(game);
             if (url == null) return;
             string bname;
-            string exe = Browser.Find(cfg.Browser, out bname);
+            string exe = Browser.Find(ActiveBrowser, out bname);
             if (exe == null)
             {
                 MessageBox.Show(this, Lang.S("Chrome 또는 Edge를 찾지 못했습니다. 둘 중 하나를 설치해 주세요."), Lang.S("브라우저"));

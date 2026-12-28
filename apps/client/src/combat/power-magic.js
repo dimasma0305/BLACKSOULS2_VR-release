@@ -391,7 +391,7 @@ export const POWERS = {
     begin(me, s, a) {
       Object.assign(s, { go: 0, r: 0.5, hold: null, hot: new Map(), to: V(), speed: 0, from: me.hand(), ask: null });
       const e = a.e; me.great.sound('Saint2', 70, 60, s); me.great.sound('Wind1', 60, 70, s);
-      if (e && fights(e) && me.seize(s, e)) { s.hold = { e, r: Math.min(1.4, (e.h || 1.8) * 0.5) }; return; }
+      if (e && (fights(e) || e.fieldSymbol?.ordinary) && me.seize(s, e)) { s.hold = { e, r: Math.min(1.4, (e.h || 1.8) * 0.5) }; return; }
       s.hold = lookedAt(me, a.o, a.d, Math.min(s.c.range, a.far + 3));
       if (s.hold || me.combat.fracture?.active) return;
       const m = me.combat, w = me.works, b = m.breakables, f = m.breach; let at = a.what === 'out' || a.far >= s.c.range ? me.head().add(V(a.fx * 7, 0, a.fz * 7)) : a.p.clone();

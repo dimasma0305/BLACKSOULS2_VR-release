@@ -37,6 +37,7 @@ export class Interpreter {
     this.killMode = false;
     this.mapId = 0; this.eventId = 0; this.list = null; this.index = 0; this.battleBack = '';
     this.waitCount = 0; this.waitMode = ''; this.child = null; this.branch = {};
+    this.encounterRoll = null;
     this.saveRequest = null;
     this.indent = 0; this.params = null; this.choiceGroup = null; this.choiceGroups = new Map(); this.battle = null;
     this.battleBgmBefore = undefined;
@@ -325,7 +326,9 @@ export class Interpreter {
     switch (p[0]) {
       case 0: result = st.sw(p[1]) === (p[2] === 0); break;
       case 1: {
-        const v1 = st.v(p[1]);
+        // Simultaneous encounters can share the original game's roll variable.
+        // Only the recognized troop checks read this event's own choice.
+        const v1 = this.encounterRoll?.checks.has(this.list[this.index]) ? this.encounterRoll.value : st.v(p[1]);
         const v2 = p[2] === 0 ? p[3] : st.v(p[3]);
         result = [v1 === v2, v1 >= v2, v1 <= v2, v1 > v2, v1 < v2, v1 !== v2][p[4]];
         break;
@@ -451,7 +454,8 @@ export class Interpreter {
     switch (p[3]) {
       case 0: value = p[4]; break;
       case 1: value = G.state.v(p[4]); break;
-      case 2: value = p[4] + Math.floor(Math.random() * (p[5] - p[4] + 1)); break;
+      case 2: value = this.encounterRoll && this.encounterRoll.roll === this.list[this.index]
+        ? this.encounterRoll.value : p[4] + Math.floor(Math.random() * (p[5] - p[4] + 1)); break;
       case 3: value = this.gameDataOperand(p[4], p[5], p[6]); break;
       case 4: value = evalRuby(p[4], { self: this.event() }); break;
       default: break;

@@ -6,6 +6,24 @@
 
 The following are design goals and evaluation methods. The [mechanics guide](game-mechanics.md) records the rules currently in the game.
 
+## Dodge timing and feints
+
+An early dodge offers safety. A late dodge pays for the step and leaves up to five extra stamina points on a full scale of 100. Try dodging sideways to stay in weapon range. A backstep buys distance but can put a melee counter out of reach. A guard still makes sense when a second hit will catch the end of the step.
+
+In the synthetic timing test a basic hit deals 100 damage and removes 80 stagger points. The counter deals 150 and removes 160, then the repeat returns to 100 and 80. Compare a 150 ms dodge with a 151 ms dodge. Both evade a normal hit, only the former earns the opening. An overlapping group should pay only once. Retry after missing, after an early shot and with a weapon art armed.
+
+Compare the first two eligible boss swings. Dodge on the pale hold and the 0.35 second protection should expire before contact. Step out of the fan instead, or wait for the final advance. Check that pausing during the hold never changes the aim or adds a strike. Test in a headset as well as on desktop, especially with the warning below eye level.
+
+## Enemy pursuit
+
+Walking backward should buy aiming time. Sprinting costs stamina and should let you outrun an ordinary pursuer. Against a group, decide whether to keep an escape route open or finish a flanking enemy. Drop a boss below half health, bait its next committed move and use the full recovery window to counter. Check that reducing the wait after recovery leaves the attack warning and Break duration intact.
+
+In the 60 Hz combat simulation, a 50 AGI melee enemy starting 15 m away began its first warning in 2.55 seconds, down from 6.37. Against a target walking away at 3.2 m/s, the same enemy now starts a warning in 7.62 seconds. Previously it never caught up in the 12-second test. These are times to the start of the warning. They exclude the windup and do not predict damage or time to kill.
+
+## Ranged openings
+
+Compare a single arrow with an area spell against a distant group at Carroll River. The arrow should hurt only the target in its path. The spell can hit every exposed member in its footprint for its usual MP cost. Approach after each attack and compare the count and remaining HP. Repeat behind cover, while stealthed and with two nearby groups. Seeing the group early should reward careful aim without increasing its detection radius, adding enemies or awarding extra loot.
+
 ## Passive recovery
 
 The [passive recovery rules](game-mechanics.md#passive-hp-and-mp-recovery) make equipment choice matter. Waiting alone restores nothing. With 1,000 max HP and 100 max MP, 3% HP regeneration gear restores 30 HP every six seconds. A 5% MP regeneration ring restores 5 MP per tick. Replacing the 32 MP spent on Explosion takes seven such ticks without other spending.

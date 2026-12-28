@@ -6,6 +6,7 @@
 // around, breaks only where those settings are on. Not in co-op, nor on a stage play's stage.
 //   cast: goes instead of the shot (DEEDS) - lands: where a blow of the game's own has landed - gives: on whoever is helped
 import * as THREE from 'three';
+import { spellContact } from './field-enemies.js';
 import { destructionOf } from '../game/destruction-library.js';
 import { G, magicOn } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
@@ -589,7 +590,7 @@ export const DEEDS = {
     step(me, s, dt) {
       const H = CAST.hole, k = s.k, mid = at3(s, H.high);
       for (const { e, d } of me.foes(s, H.reach * k)) {
-        if (!e.battle || !e.alive || me.heavy(e)) continue;
+        if (!e.alive || me.heavy(e) || !spellContact(me.combat, e)) continue;
         const v = Math.min(holePull(d / k, s.t) * k * dt, d);
         if (v > 0) me.shift(e, e.fx + (s.x - (e.fx + 0.5) * T) / d * v / T, e.fy + (s.z - (e.fy + 0.5) * T) / d * v / T);
         if (d < H.core * k && !e.swept) e.swept = s;
@@ -639,7 +640,7 @@ export const DEEDS = {
       const kind = me.under(s);
       if (WHIRL[kind] && kind !== s.whirl && s.whirl !== 'thunder') { me.whirl(s, kind); me.sound({ fire: 'Fire2', ice: 'Ice1' }[kind] || 'Water3', 80, 80, s); }
       for (const { e } of me.foes(s, W.reach * k)) {
-        if (!e.battle || me.heavy(e) || s.held.has(e) || e.swept || s.let.get(e) > s.t) continue;
+        if (me.heavy(e) || s.held.has(e) || e.swept || s.let.get(e) > s.t || !spellContact(me.combat, e)) continue;
         const p = me.feet(e);
         s.held.set(e, { t: 0, a: Math.atan2(p.z - s.z, p.x - s.x), d: Math.hypot(p.x - s.x, p.z - s.z) }); e.swept = s;
       }

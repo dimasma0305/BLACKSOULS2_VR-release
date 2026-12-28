@@ -6,6 +6,8 @@ import { $data } from '../src/data/data.js';
 import { GameState } from '../src/game/state.js';
 import { GameMap } from '../src/world/gamemap.js';
 import { GameEvent } from '../src/entities/character.js';
+import { RewindScene } from '../src/world/rewind-scene.js';
+import { rollEncounter, spellContact } from '../src/combat/field-enemies.js';
 
 globalThis.addEventListener ||= () => {};
 const { Breakables } = await import('../src/combat/breakables.js');
@@ -16,7 +18,7 @@ const page = (list, extra = {}) => ({ condition: {}, graphic: { tile_id: 0, char
   character_index: 0, direction: 2, pattern: 1 }, move_type: 0, move_speed: 4, move_frequency: 3,
   move_route: { list: [cmd(45, ['enable_symbol_encount(1)'])] }, priority_type: 1, trigger: 2, list, ...extra });
 
-async function environment(t, { damage = 100, delay = 0 } = {}) {
+async function environment(t, { damage = 100, delay = 0, members, encounters, y = 9 } = {}) {
   const old = { ...G }, data = { ...$data }, doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const texture = new THREE.Texture(), glow = new THREE.Texture();
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({
@@ -39,6 +41,8 @@ async function environment(t, { damage = 100, delay = 0 } = {}) {
     system: { sounds: [] }, commonEvents: [],
   });
   const state = new GameState(), map = new GameMap(); map.mapId = 1;
+  if (members) $data.troops[1].members = members;
+  if (encounters) $data.troops[2] = { id: 2, members: encounters, pages: [] };
   map.grid = { w: 20, h: 20, valid: (x, y) => x >= 0 && y >= 0 && x < 20 && y < 20,
     anyPassable: () => true, region: () => 0, passable: () => true };
   Object.assign(G, { state, map, time: 1, vr: false, scripts: {}, coop: null, arena: null, theater: null,
@@ -60,23 +64,28 @@ async function environment(t, { damage = 100, delay = 0 } = {}) {
   for (const method of ['refreshEquipment', 'alignHeldToRay', 'updateGuard', 'updateDeskShield', 'updateDesktopEquipment',
     'updateQuick', 'updateReady', 'updateHeld', 'updateFx', 'updateAreaMarks', 'updatePlayerAttack', 'updateWeaponGlow',
     'updateBreakReady', 'updateActorStates', 'updateGhost', 'updateWeaponFx', 'updateWaves', 'updateHazards', 'updatePopups']) combat[method] = () => {};
-  const list = [...(delay ? [cmd(230, [delay])] : []), cmd(301, [0, 1, true, false]),
+  const list = encounters ? [cmd(122, [4, 4, 0, 2, 1, 2]), ...[1, 2].flatMap(i => [
+    cmd(111, [1, 4, 0, i, 0]), cmd(301, [0, i, true, true], 1), cmd(601, [], 1),
+    cmd(123, ['D', 0], 2), cmd(0, [], 2), cmd(604, [], 1), cmd(0, [], 1), cmd(412),
+  ]), cmd(0)] : [...(delay ? [cmd(230, [delay])] : []), cmd(301, [0, 1, true, false]),
     cmd(601), cmd(123, ['D', 0], 1), cmd(604), cmd(0)];
-  const ev = new GameEvent(1, { id: 2, name: 'Synthetic field encounter', x: 0, y: 9, pages: [page(list),
-    page([cmd(0)], { condition: { self_switch_valid: true, self_switch_ch: 'D' }, trigger: 0, move_route: { list: [] } })] });
+  const ev = new GameEvent(1, { id: 2, name: 'Synthetic field encounter', x: 0, y, pages: [page(list),
+    page(encounters ? [cmd(123, ['D', 1]), cmd(0)] : [cmd(0)], { condition: { self_switch_valid: true, self_switch_ch: 'D' }, trigger: 0, move_route: { list: [] } })] });
   map.events[2] = ev; map.eventList = [ev];
-  const symbol = combat.symbols.get(ev), enemy = symbol.enemy; await enemy.ready;
+  const symbol = combat.symbols.get(ev), enemy = symbol.enemy;
+  await Promise.all(symbol.bodies.map(e => e.ready));
   const tick = dt => { G.time += dt; combat.update(dt); combat.updateLogic(); };
-  const arrow = () => {
+  const arrow = (target = enemy) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.3), new THREE.MeshBasicMaterial());
     mesh.userData.look = 'arrow';
-    combat.spawnProjectile(new THREE.Vector3(0.75, 1, 0.75), new THREE.Vector3(0, 0, 1),
+    const from = new THREE.Vector3(0.75, 1, 0.75), to = target.worldPos(new THREE.Vector3()); to.y += 1;
+    combat.spawnProjectile(from, to.sub(from).normalize(),
       { owner: 'player', mesh, speed: 18, homing: 0, power: 1, one: true, align: true });
     for (let i = 0; i < 30 && !symbol.engaged; i++) { G.time += 0.05; combat.updateProjectiles(0.05, false); }
     assert.equal(symbol.engaged, true, 'a real distant arrow impact starts the original symbol event');
   };
   t.after(() => {
-    for (const body of new Set([enemy, ...combat.enemies])) body.remove();
+    for (const body of new Set([enemy, ...(symbol.bodies || []), ...combat.enemies])) body.remove();
     texture.dispose(); glow.dispose(); Object.assign(G, old); Object.assign($data, data);
     if (doc) Object.defineProperty(globalThis, 'document', doc); else delete globalThis.document;
   });
@@ -100,6 +109,126 @@ for (const delay of [0, 90]) test(`a distant lethal arrow preserves collapse thr
   assert.equal(e.symbol.interp, null); assert.equal(e.ev.locked, false);
   assert.equal(e.combat.engage(e.ev, true), false, 'the completed page cannot start another fight or pay a second reward');
   e.combat.updateLogic(); assert.equal(e.state.party.gold, 7); assert.equal(e.state.system.winCount, 1);
+});
+
+const pack = () => [2, 0, 1].map(x => ({ enemy_id: 1, x, y: 0, hidden: false }));
+
+test('a ranged hit on the second identical enemy carries its position and HP into one fight', async t => {
+  const { combat, map, symbol, ev, arrow } = await environment(t, { damage: 10, members: pack(), y: 14 });
+  const before = combat.allTargets(), target = before[1];
+  assert.equal(before.length, 3);
+  assert.equal(new Set(before.map(e => [e.fx, e.fy].join())).size, 3);
+  const camera = new THREE.PerspectiveCamera();
+  G.three = { camera };
+  camera.position.set(0.75, 1, 0.75);
+  camera.lookAt(target.worldPos(new THREE.Vector3()).setY(1));
+  assert.equal(combat.readyAim().enemy, target, 'aim beyond 15 m');
+  G.vr = true; G.input.controllers = { right: { ray: camera } };
+  assert.equal(combat.readyAim().enemy, target, 'the controller ray reaches the same enemy');
+  G.vr = false;
+  G.floorAt = (x, y) => y > 6 && y < 8 ? 3 : 0;
+  assert.equal(combat.readyAim().enemy, null, 'a raised bank blocks the distant target');
+  G.floorAt = () => 0;
+  assert.equal(symbol.engaged, false);
+  arrow(target);
+  const hp = target.b.hp;
+  assert.ok(hp > 0 && hp < 100);
+  const pos = [target.fx, target.fy];
+  combat.updateLogic();
+  assert.deepEqual([target.fx, target.fy], pos);
+  assert.equal(target.memberIndex, 1);
+  assert.equal(target.b.hp, hp);
+  assert.equal(before[0].b.hp, 100);
+  map.playerChar.fx = target.fx; map.playerChar.fy = target.fy;
+  combat.updateSymbols(0.1); combat.engage(ev); combat.updateLogic();
+  assert.equal(combat.battles.length, 1);
+  assert.equal(combat.allTargets().length, 3);
+  assert.deepEqual(new Set(combat.allTargets()), new Set(before));
+});
+
+test('an opening area kill uses the rolled troop, pays once and never runs a second branch', async t => {
+  const { combat, state, symbol, ev, tick } = await environment(t, { encounters: pack() });
+  const before = combat.allTargets();
+  assert.equal(before.length, 3);
+  assert.equal(state.v(4), 0, 'showing the group must not run the event');
+  assert.equal(symbol.troopId, 2);
+  for (const e of before) combat.applyUsableToEnemy(e, $data.skills[1], new THREE.Vector3());
+  assert.ok(before.every(e => e.b.hp === 0));
+  combat.updateLogic();
+  assert.equal(state.v(4), 2);
+  assert.equal(combat.battles[0].troopId, 2);
+  assert.deepEqual(new Set(combat.battles[0].enemies), new Set(before));
+  state.setV(4, 1);
+  for (let i = 0; i < 180; i++) tick(1 / 60);
+  assert.equal(state.system.battleCount, 1);
+  assert.equal(state.system.winCount, 1);
+  assert.equal(state.party.gold, 21);
+  assert.equal(state.selfSw(1, ev.id, 'D'), true);
+  assert.equal(combat.allTargets().length, 0);
+});
+
+test('hidden troop slots stay hidden while visible slots survive contact by proximity', async t => {
+  const members = pack(); members[0].hidden = true;
+  const { combat, map, symbol } = await environment(t, { members });
+  const before = combat.allTargets();
+  assert.deepEqual(before.map(e => e.memberIndex), [1, 2]);
+  map.playerChar.fx = before[1].fx + 3; map.playerChar.fy = before[1].fy;
+  combat.updateSymbols(0.1);
+  assert.equal(symbol.engaged, true);
+  combat.updateLogic();
+  assert.equal(combat.battles[0].enemies.length, 3);
+  assert.equal(combat.battles[0].enemies.find(e => e.memberIndex === 0).hidden, true);
+  assert.deepEqual(new Set(combat.allTargets()), new Set(before));
+});
+
+test('a different event writing the roll variable cannot start a second troop after victory', async t => {
+  const { combat, state, ev, tick } = await environment(t, { encounters: pack() });
+  // Prepare a new page visit with the first branch chosen.
+  const old = combat.allTargets();
+  ev.page = null; combat.onEventPageChanged(ev);
+  assert.ok(old.every(e => !e.group.parent));
+  const random = Math.random;
+  try {
+    Math.random = () => 0;
+    ev.page = ev.event.pages[0]; combat.onEventPageChanged(ev);
+  } finally { Math.random = random; }
+  const s = combat.symbols.get(ev);
+  await s.enemy.ready;
+  assert.equal(s.troopId, 1);
+  combat.applyUsableToEnemy(s.enemy, $data.skills[1], new THREE.Vector3());
+  combat.updateLogic();
+  assert.equal(state.v(4), 1);
+  state.setV(4, 2);
+  for (let i = 0; i < 180; i++) tick(1 / 60);
+  assert.equal(state.system.battleCount, 1);
+  assert.equal(state.party.gold, 7);
+  assert.equal(state.v(4), 2);
+});
+
+test('quest conditions and incomplete encounter tables are never pre-rolled', async t => {
+  const { ev } = await environment(t, { encounters: pack() });
+  const list = ev.list;
+  assert.equal(rollEncounter([cmd(111, [0, 1, 0]), ...list], $data.troops), null);
+  assert.equal(rollEncounter([cmd(122, [4, 4, 0, 2, 1, 3]), ...list.slice(1)], $data.troops), null);
+  assert.equal(rollEncounter(list.map(c => c.code === 111 ? cmd(111, [1, 4, 0, 1, 0]) : c), $data.troops), null);
+});
+
+test('rewind tracks the whole roaming group and spell contact starts just one interpreter', async t => {
+  const { combat, symbol } = await environment(t, { members: pack() });
+  const before = combat.allTargets(), history = new RewindScene();
+  const positions = before.map(e => e.fx);
+  history.capture(combat);
+  history.time = 1;
+  for (const e of before) e.fx += 3;
+  history.capture(combat); history.play(combat, 1);
+  assert.deepEqual(before.map(e => e.fx), positions);
+  assert.equal(symbol.engaged, false);
+  assert.equal(spellContact(combat, before[2]), true);
+  const interp = symbol.interp;
+  assert.equal(spellContact(combat, before[0]), true);
+  assert.equal(symbol.interp, interp);
+  combat.updateLogic();
+  assert.deepEqual(new Set(combat.battles[0].enemies), new Set(before));
 });
 
 test('a lethal field hit replaces the drawing once with textured volume and clears on rewind', async t => {

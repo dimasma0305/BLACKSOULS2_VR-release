@@ -1,17 +1,27 @@
-BLACK SOULS II VR 0.2.60
+BLACK SOULS II VR 0.2.61
 
-## Regeneration gear works between fights
+## Open from range, dodge at the last moment
 
-- In solo play and Sandbox, regeneration gear restores HP or MP every
-  six seconds of active play, even when you stand still. Entering or
-  leaving combat keeps the timer running.
-- Base regeneration stays at zero. HP gear restores only HP. To recover
-  MP on the same timer, equip gear with MP regeneration too.
-- Walking no longer gives a second tick from the same gear. Menus,
-  dialogue, headset removal, Time Fracture, Time Stop and rewind pause
-  the timer.
-- Enemy regeneration, co-op and scripted stages keep their existing
-  rules. Without matching gear, spells and oaths keep their usual timing.
+- In solo play, hit visible roaming enemies before entering their encounter.
+  Eligible groups keep the same members and damage when you approach.
+  Hidden reinforcements and scripted introductions still wait for their events.
+- Enemies close the distance faster, flank in groups and can fire from range.
+  Mobile bosses press harder below half health.
+- **Perfect Dodge** with Space or right A in the last 150 ms before impact.
+  Restore up to 20% stamina and slow the world to 35% speed for 0.45 seconds.
+- **Dodge Counter** with a new basic weapon hit within 1.2 seconds. The first
+  qualifying hit deals 1.5× damage and builds 2× stagger, subject to the usual cap.
+- Watch for **boss feints**. When a melee warning turns pale and pauses,
+  wait for the fill to advance again or step out of the marked area.
+- Time Stop and Time Fracture pause an earned counter. Rewinding clears it.
+  Queued enemy hits now wait with the attack that launched them.
+
+## Electrobun by default
+
+Fresh Windows installs start in PC mode with the built-in WebView2 window.
+On upgrade, PC starts with Electrobun and VR keeps your previous browser.
+Your last play mode stays selected. To use Chrome or Edge on PC, select it
+in **Advanced options** and launch. PC and VR remember separate choices.
 
 ## Updating
 

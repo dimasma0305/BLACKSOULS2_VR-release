@@ -8,6 +8,7 @@
 // the companions at least 1 HP, as the game's own slip damage does. It is gone with the map. Not in co-op: what each
 // player's world would do to the same monster has to be agreed first.
 import * as THREE from 'three';
+import { spellContact } from './field-enemies.js';
 import { G, magicOn } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
 import { isWater } from '../world/tiles.js';
@@ -135,7 +136,7 @@ export class GroundMagic {
       const b = !al.remote && al.living?.()[0];
       if (b) out.push({ who: al, ally: al, b, fx: al.fx, fy: al.fy });
     }
-    for (const e of this.combat.allTargets()) if (e.battle && !e.puppet && (e.hover || 0) < OFF_GROUND) out.push({ who: e, e, b: e.b, fx: e.fx, fy: e.fy });
+    for (const e of this.combat.allTargets()) if ((e.battle || e.fieldSymbol?.ordinary) && !e.puppet && (e.hover || 0) < OFF_GROUND) out.push({ who: e, e, b: e.b, fx: e.fx, fy: e.fy });
     return out;
   }
   hurt(body, source, share, cap, color) {
@@ -149,6 +150,7 @@ export class GroundMagic {
     if (!(v > 0)) return 0;
     if (!body.e) v = Math.min(v, Math.max(1, Math.floor(b.mhp * cap)), b.hp - 1);
     if (!(v > 0)) return 0;
+    if (body.e && !spellContact(c, body.e)) return 0;
     const dealt = c.applyResourceDamage(null, b, blow, v).hpDamage;
     if (body.player) { c.slipHurt(dealt); return dealt; }
     const p = body.who.worldPos(new THREE.Vector3()); p.y += (body.who.h || 1.6) * 0.8;

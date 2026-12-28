@@ -23,6 +23,7 @@ export class TimeFracture {
     this.epoch = bank.epoch;
     this.duration = this.seconds = 2 * this.left;
     this.startedAt = G.time;
+    c.dodgeStep = null;
     this.active = true;
     this.view.start();
     this.view.draw(this);

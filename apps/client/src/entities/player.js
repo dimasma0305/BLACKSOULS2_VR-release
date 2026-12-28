@@ -304,6 +304,7 @@ export class Player {
         if (l < 0.2) { dx = -f.x; dy = -f.z; } else { dx /= l; dy /= l; }   // default: backstep
         this.dodge = { t: 0.22, dx, dy, cooldown: 0.75 };
         this.invuln = 0.35;
+        G.combat?.beginDodge?.();
         G.audio?.playSystemSe?.(17);
       }
     }

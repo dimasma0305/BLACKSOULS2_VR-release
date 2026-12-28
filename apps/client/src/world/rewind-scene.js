@@ -1,6 +1,7 @@
 // The held Time spell only owns motion. Combat, map events and rewards
 // remain authoritative. Never retain a defeated enemy or a discarded log.
 import { G } from '../core/globals.js';
+import { fieldBodies } from '../combat/field-enemies.js';
 import { WaterHistory } from './water-history.js';
 
 const LOG = ['x', 'y', 'z', 'a', 'w', 'fall', 'cut'];
@@ -12,7 +13,7 @@ function eachFoe(combat, visit) {
   const eligible = e => e?.alive && !e.hidden && !e.offStage && !e.swept &&
     !e.puppet && !e.boss && !e.stationary && !combat.great?.heavy?.(e);
   for (const e of combat.enemies || []) if (eligible(e)) visit(e);
-  for (const s of combat.symbols?.values() || []) if (!s.enemy?.battle && eligible(s.enemy)) visit(s.enemy);
+  for (const s of combat.symbols?.values() || []) for (const e of fieldBodies(s)) if (!e.battle && eligible(e)) visit(e);
 }
 
 export class RewindScene {

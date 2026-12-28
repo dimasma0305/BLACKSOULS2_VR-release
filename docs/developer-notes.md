@@ -3,6 +3,38 @@
 
 # Developer notes: BLACK SOULS II VR
 
+## Desktop defaults in v0.2.61
+
+Fresh Windows installs start in PC mode. The launcher maps automatic PC selection to Electrobun with WebView2 when the desktop component is installed. VR and SteamVR still use the external WebXR path. The Linux preview uses Electrobun with bundled Chromium.
+
+`LauncherConfig` stores PC selection in `browser` and headset selection in `vrBrowser`. On the first load of a legacy config without `vrBrowser`, the shared choice becomes the VR preference and PC starts on automatic. The next settings save writes both keys. Switching modes swaps the active selection before launching the game or editor. Existing mode, save locations, map rules and ports are preserved.
+
+## Dodge and boss timing
+
+`entities/player.js` reports an accepted step before moving the rig. `CombatSystem.playerAtImpact` checks the original position against the locked shape at release. Target previews use the side-effect-free `playerInPlan`. The first queued strike preserves a step that already evaded it. Subsequent hits check separately. Enemy hits, companion targets and enemy shot launches use the world delta in `GameplayDelay`. Player action tails use the active player clock.
+
+`dodgeReward` belongs to the leader and battle. An attack captures its token once at the beginning of a desktop swing, VR stroke or burst. Only a successful primary weapon hit consumes it after avoidance checks. Scaling runs through the existing damage formula and groggy cap. The focus period uses the same world speed as spells and scene motion, with Time Stop and stronger slowdowns taking priority.
+
+Pause an earned counter during Time Fracture or Time Stop. Clear it on the first rewind step. Rewind restores motion, leaving stamina, spent projectile rewards, boss decisions and battle results authoritative. The feint in `combat/pursuit.js` uses the enemy's remaining windup time for both the marker and the enemy flash. The swing lasts at least 0.75 seconds plus the hold. No independent timer can release it while stopped.
+
+Run `node --test apps/client/tests/timing-economy.test.mjs apps/client/tests/bonus-action-combat.test.mjs` for boundary timing, input ownership, overlap, stale projectiles, cancellation and marker progression.
+
+## Solo pursuit and boss tempo
+
+`combat/pursuit.js` sets movement speed from enemy AGI, distance and the boss's own HP. Movement eases from 6 m to 2 m and retains the ground movement modifier. Ordinary pursuit caps at 5.25 m/s, just below the default desktop sprint of 5.44 m/s. Mobile bosses cap at 5.7 m/s, rising to 6.1 m/s at half HP. Group spacing uses elapsed battle time. Fallback pathfinding still takes priority over flanking.
+
+After normal recovery, the previous randomized wait is multiplied by 0.50 for ordinary enemies, 0.38 for bosses and 0.26 for bosses at or below half HP. Boss special moves first become eligible after 0.8–1.4 seconds. Subsequent special waits use the original 2.5–5 second interval multiplied by 0.78 or 0.58 before the usual action pace adjustment. Skill cooldowns, costs, attack warnings, guard and stagger times are separate. The original action rating cutoff still applies.
+
+The pursuit cases in `apps/client/tests/timing-economy.test.mjs` use synthetic 50 AGI fighters, a 0.3 tile body radius, a 1 second initial cooldown, fixed midpoint random rolls and 60 Hz updates. They stop on the first windup. Basic boss timing cases disable special moves to isolate pursuit. A separate test gives the boss a leap and checks its skill seal.
+
+## Roaming groups and ranged openings
+
+In v0.2.60 one field body represented the first troop in a symbol event. Carroll River map 31 event 37 then randomly selected troop 133, 134 or 135 during battle startup. An opening attack could only hit the first body. Other members appeared at full health.
+
+`combat/field-enemies.js` recognizes complete random tables on respawning solo events. It chooses once per spawn without writing game state. The symbol interpreter applies that value at the original variable command and uses it only for the matching branch checks. This prevents a concurrent encounter sharing the variable from selecting a second troop. Unrecognized scripts keep their own timing. Preserve one interpreter per event and match the bodies by original troop index, including when several entries use identical art. Rewind tracks movement separately from the choice and battle results.
+
+The isolated Windows WebGPU check used an Explosion damage pulse on a three-member Carroll River group from ten tiles away. All three went from 4,200 to 4,166 HP and entered one fight with the same identities. The synthetic tests in `apps/client/tests/enemy-death-lifecycle.test.mjs` also exercise a 21 m arrow at 50 ms per frame, hidden slots, simultaneous variable changes, controller aiming and rewards.
+
 ## Passive recovery in v0.2.60
 
 `CombatSystem.regenerate` advances a leader-specific six-second clock during active solo play. Neither pool has a baseline or fractional accumulator. A positive equipment feature (code 22, data ID 7 for HP or 8 for MP) moves only that resource's net positive regeneration onto this clock. The clock clears on reset and leaves save data and spell prices unchanged.

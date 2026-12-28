@@ -4,6 +4,7 @@
 // Damage uses the caster's stats and the game's own combat rules. Bosses resist forced movement. Walls go by the
 // rules of breach.js, what stands by those of breakables.js, and one only comes down where one could have walked to.
 import * as THREE from 'three';
+import { alongRay, spellContact } from './field-enemies.js';
 import { G } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
 import { tr } from '../ui/i18n.js';
@@ -185,8 +186,8 @@ export class CheatMagic {
     if (!w?.has(cx, cy) && p.y < (G.solidTopAt?.(cx, cy) ?? -Infinity) * T) return 'wall';
     return w?.stops(p) ? 'stone' : null;
   }
-  body(p, r = 0.25) {
-    for (const e of this.combat.allTargets()) {
+  body(p, r = 0.25, targets = this.combat.allTargets()) {
+    for (const e of targets) {
       const w = e.worldPos(V()), up = e.hover || 0;
       if (e.alive && !e.hidden && Math.hypot(p.x - w.x, p.z - w.z) < (e.hr || 0) * T + r && p.y > w.y + up - r && p.y < w.y + up + e.h + r) return e;
     }
@@ -202,9 +203,10 @@ export class CheatMagic {
   aim(range = 40) {
     const { o, d } = this.ray(), p = o.clone(), l = Math.hypot(d.x, d.z) || 1e-3, at = V();
     let e = null, what = null, t = 0.3;
+    const targets = alongRay(this.combat.allTargets(), o, d, range, T, 0.3);
     for (; t <= range; t += 0.25) {
       p.copy(o).addScaledVector(d, t);
-      if ((e = this.body(p, 0.3)) || (what = this.solid(p))) break;
+      if ((e = this.body(p, 0.3, targets)) || (what = this.solid(p))) break;
     }
     if (what === 'wall' || what === 'out' || what === 'stone') p.addScaledVector(d, -0.35);
     at.copy(e ? e.worldPos(at) : p);
@@ -236,7 +238,7 @@ export class CheatMagic {
   // held where it is, so that it does nothing of its own (great-spells.js clears it when the spell is over)
   // Damage can build up on a boss without ever assigning it to e.swept.
   catchForDamage(s, e) { return e.boss ? !!e.battle && e.alive : this.seize(s, e); }
-  seize(s, e) { if (!e.battle || !e.alive || this.great.heavy(e) || e.swept && e.swept !== s) return false; e.swept = s; return true; }
+  seize(s, e) { if (!e.alive || this.great.heavy(e) || e.swept && e.swept !== s || !spellContact(this.combat, e)) return false; e.swept = s; return true; }
   loose(s) { for (const e of this.combat.enemies || []) if (e.swept === s) e.swept = null; }
   // the ground dug, as wide as it is asked and the place allows (craters.js). deep: at least so deep, m; quiet: nothing flies about
   pit(at, r, kind = null, more = {}) {
@@ -485,11 +487,13 @@ export class CheatMagic {
   }
   halt() {
     const m = this.combat;
+    m.dodgeStep = null;
     this.capture(true);
     this.still = { back: 0, next: 0, b: m.breakables?.time || 0, q: m.breach?.time || 0, w: this.works?.time || 0 };
   }
   rewindFrame(s, dt) {
     const o = this.still, speed = winding(s.down - 0.3);
+    if (!o.back) this.combat.clearDodge?.();
     s.speed = -Math.min(14, speed);
     o.back += speed * dt;
     const m = this.combat;
@@ -625,7 +629,7 @@ export class CheatMagic {
       this.sustain(dt);
       this.shade = { r: 0, g: 0, b: 0, gray: 0 };
       this.cool = Math.max(0, this.cool - dt); this.slow = Math.max(0, this.slow - dt);
-      const want = this.still ? 0 : this.brush || this.slow > 0 ? SLOW : 1;
+      const want = this.still ? 0 : this.brush || this.slow > 0 ? SLOW : m.dodgeReward?.focus > 0 ? 0.35 : 1;
       this.flow = want < this.flow ? want : Math.min(want, this.flow + dt * 2.2);
       if (this.still) {
         this.tint(-34, -26, 0, 150);
@@ -1179,7 +1183,7 @@ export const DEEDS = registerEffects({
         open.out = s.t; const a = me.aim(40), v = a.p.clone().sub(at3(open)).normalize().multiplyScalar(c.speed * 0.6).add(V(R(), 0.35 + R(), R()).multiplyScalar(13));
         s.darts.push({ p: at3(open), v, tone: open.tone, t: 0, to: a.p.clone() }); me.great.sound('Bow1', 45, 140 + 10 * Math.random(), open);
       }
-      const foes = s.darts.length ? me.great.foes(h, 34).map(o => o.e).filter(e => e.alive && !e.hidden && (e.battle || G.sandbox?.active)) : [], m = me.combat, w = V(), p0 = V();
+      const foes = s.darts.length ? me.great.foes(h, 34).map(o => o.e).filter(e => e.alive && !e.hidden && (e.battle || e.fieldSymbol?.ordinary || G.sandbox?.active)) : [], m = me.combat, w = V(), p0 = V();
       s.darts = s.darts.filter((q, i) => {
         q.t += dt;
         if (!q.e?.alive) q.e = foes.length ? foes[(i * 7) % Math.min(foes.length, 6)] : null;

@@ -5,6 +5,8 @@
 //  - original mechanics: Break (hit during wind-up -> defenceless), Guard (halves damage), Evade (dodge i-frames)
 import * as THREE from 'three';
 import { deathShape } from './enemy-death.js';
+import { alongRay, fieldBodies, fieldEnemies, clearFieldBodies, fixedEncounter, groupSpots, rollEncounter } from './field-enemies.js';
+import { flankOffset, pursuitProfile, pursuitSpeed, bossFeint, windupProgress } from './pursuit.js';
 import { BalloonIcon, BALLOON_TIME, BALLOON_SIZE } from '../ui/balloons.js';
 import { AllySystem } from '../entities/allies.js';
 import { G } from '../core/globals.js';
@@ -931,7 +933,7 @@ export class CombatSystem {
     this.allies?.pauseSkillClocks?.(previous, elapsed);
     for (const p of this.projectiles || []) if (p.landAt > previous) p.landAt += elapsed;
     for (const mark of this.areaMarks || []) if (mark.until > previous) mark.until += elapsed;
-    const enemies = new Set([...(this.enemies || []), ...[...(this.symbols?.values() || [])].map(symbol => symbol.enemy).filter(Boolean)]);
+    const enemies = new Set([...(this.enemies || []), ...fieldEnemies(this)]);
     for (const enemy of enemies) {
       for (const id of Object.keys(enemy.cool || {})) if (enemy.cool[id] > previous) enemy.cool[id] += elapsed;
       for (const key of ['healReady', 'nextMove', 'counterReady', 'hideUntil', 'grabMoteAt', 'actUntil', 'dustAt']) if (enemy[key] > previous) enemy[key] += elapsed;
@@ -1117,14 +1119,17 @@ export class CombatSystem {
   // that stays open (one boss at a time there: 소녀의 악몽's 시부치 waits while a girl's fight is on)
   eventFightOn() { return this.battles.some(b => !b.done && (!b.symbol || b.openBoss)) || this.openFightTroops(null).length > 0; }
   // a moment later - unless the fights are gone by then (the map changed, a rest at a bonfire)
-  later(ms, fn, { battle, valid, cancel } = {}) {
+  later(ms, fn, { battle, valid, cancel, world = false } = {}) {
     const gen = this.gen, map = G.map, mapId = map?.mapId, state = G.state, actor = state?.party?.leader();
-    return (this.delayedActions ||= new GameplayDelay()).schedule(ms, fn, { cancel, valid: () =>
+    return (this.delayedActions ||= new GameplayDelay()).schedule(ms, fn, { cancel, world, valid: () =>
       gen === this.gen && map === G.map && mapId === G.map?.mapId && state === G.state
       && actor === G.state?.party?.leader() && !this.playerDead && !G.map?.transferring
       && (!battle || !battle.done && (this.battles?.includes(battle) || this.puppetBattle === battle)) && (!valid || valid()) });
   }
-  updateDelayedActions(dt, paused = false) { this.delayedActions?.update(dt, paused || this.bonusPaused() || !!G.xrAway); }
+  updateDelayedActions(dt, paused = false) {
+    const flow = this.cheat?.still || this.fracture?.active ? 0 : this.cheat?.flow ?? 1;
+    this.delayedActions?.update(dt, paused || this.bonusPaused() || !!G.xrAway, dt * flow);
+  }
 
   // ---- lifecycle -------------------------------------------------------------
   // (keepState: a save is being loaded - the fights going away belong to the game left behind, not to it)
@@ -1140,6 +1145,7 @@ export class CombatSystem {
     for (const battle of this.battles || []) this.clearTroopBreaks(battle);
     this.clearBonusActions();
     this.playerActiveUntil = this.playerRecoveryUntil = 0; this.vrStrokeAction = null;
+    this.clearDodge();
     this.playerRecoveryPaused = true;
     this.playerActivePaused = true;
     if (this.breakGlow) this.breakGlow.visible = false;
@@ -1159,7 +1165,7 @@ export class CombatSystem {
     G.player?.endAir?.();                      // (blown up into the sky by a wind: back on the ground)
     this.gen = (this.gen || 0) + 1;            // blows and shots still on their way belong to the old fights
     for (const e of this.enemies) e.remove();
-    for (const s of this.symbols.values()) s.enemy?.remove();
+    for (const s of this.symbols.values()) clearFieldBodies(s);
     for (const e of this.puppets.values()) e.remove();
     this.puppets.clear();
     for (const p of this.projectiles) this.root.remove(p.mesh);
@@ -1167,7 +1173,6 @@ export class CombatSystem {
     for (const f of this.fx) if (!f.obj.batch) this.root.remove(f.obj);
     this.glows?.clear();
     for (const e of this.enemies) e.marker?.dispose();
-    for (const s of this.symbols.values()) s.enemy?.marker?.dispose();
     for (const m of this.fadingMarkers) m.dispose();
     for (const m of this.areaMarks || []) m.mk.dispose();
     this.areaMarks = [];
@@ -1328,7 +1333,7 @@ export class CombatSystem {
       if (!s.private || s.hallKey !== key) continue;
       s.interp?.terminate?.();
       ev.unlock?.();
-      s.enemy?.marker?.dispose(); s.enemy?.remove();
+      clearFieldBodies(s);
       this.symbols.delete(ev);
     }
     for (const b of this.battles) {
@@ -1464,7 +1469,7 @@ export class CombatSystem {
   // such a boss struck before its fight began: the host is asked (engage) - nothing lands meanwhile
   heldBoss(e) {
     if (e.battle || !G.coop?.leadsNow) return false;
-    const sym = [...this.symbols.values()].find(s => s.enemy === e);
+    const sym = this.fieldSymbolOf(e);
     if (!sym || !this.leadBoss(sym)) return false;
     this.engage(sym.ev, true);
     return true;
@@ -1511,6 +1516,36 @@ export class CombatSystem {
     this.detached.push({ interp, battle, ev });
     G.map.interpreter = new Interpreter(0, true);
   }
+  fieldSymbolOf(e) {
+    if (e.fieldSymbol) return e.fieldSymbol;
+    for (const s of this.symbols.values()) if (s.enemy === e) return s;
+    return null;
+  }
+  spawnFieldBodies(s) {
+    const { ev } = s;
+    const solo = !s.private && !G.coop?.active && !G.coop?.shared && !G.coop?.phantom &&
+      !G.sandbox?.active && !G.terrain?.set && !G.theater?.active && !openFights(G.map.mapId);
+    s.roll = solo && this.comesBack(ev) ? rollEncounter(ev.list, $data.troops) : null;
+    s.troopId = s.roll?.troopId ?? ev.battleTroopId();
+    const troop = $data.troops[s.troopId];
+    const visible = (troop?.members || []).map((m, i) => ({ m, i })).filter(({ m }) => !m.hidden);
+    s.awaitingReveal = !!troop?.members?.length && !visible.length;
+    if (!visible.length) return;
+    const ordinary = solo && (!!s.roll || fixedEncounter(ev, s.troopId) &&
+      (this.comesBack(ev) || !this.isBossFight({ list: ev.list, index: ev.list.findIndex(c => c.code === 301) }, troop)));
+    s.ordinary = ordinary;
+    const slots = ordinary ? visible : visible.slice(0, 1);
+    const spots = groupSpots(G.map, s.homeX, s.homeY, slots.length);
+    s.bodies = slots.map(({ m, i }, k) => {
+      const [x, y] = spots[k % spots.length];
+      const e = new ActionEnemy(this, null, m.enemy_id, x, y, { dormant: true, memberIndex: i });
+      e.fieldSymbol = s;
+      if (s.private) this.makePrivate(e, s.hallKey);
+      return e;
+    });
+    s.enemy = s.bodies[0];
+    s.enemy.balloonOf = ev;
+  }
   onEventPageChanged(ev) {
     const s = this.symbols.get(ev), mine = this.privateSymbol(ev);
     if (G.coop?.shared && !G.coop.leadsNow && !mine && !s?.private) return;      // (phantomHides: but its own hallucinations)
@@ -1518,25 +1553,19 @@ export class CombatSystem {
       const key = mine ? this.hallKey(ev) : null, followed = !!key && !!G.coop?.hallFollowing?.(key);
       // (one that turned from a hallucination into a monster of the map's, or back, or into another: made anew as what it
       // is now - and not at all while another player runs it for this one too)
-      if (s && !s.engaged && (!!s.private !== mine || (s.hallKey || null) !== key || followed)) {
-        s.enemy?.remove(); this.symbols.delete(ev);
+      if (s && !s.engaged && (!!s.private !== mine || (s.hallKey || null) !== key || followed || s.page !== ev.page)) {
+        clearFieldBodies(s); this.symbols.delete(ev);
         if (!followed) this.onEventPageChanged(ev);
         return;
       }
       if (!s && followed) return;
       if (!s) {
-        const troopId = ev.battleTroopId();
-        const member = $data.troops[troopId]?.members?.find(m => !m.hidden) || $data.troops[troopId]?.members?.[0];
-        const sym = { ev, fx: ev.x, fy: ev.y, homeX: ev.x, homeY: ev.y, engaged: false, interp: null, troopId, wander: null, private: mine, hallKey: key, claimT: G.time };
-        if (member) {
-          sym.enemy = new ActionEnemy(this, null, member.enemy_id, ev.x, ev.y, { dormant: true });
-          sym.enemy.balloonOf = ev;              // (it shows the event's balloon icons)
-          if (mine) this.makePrivate(sym.enemy, key);
-        }
+        const sym = { ev, page: ev.page, fx: ev.x, fy: ev.y, homeX: ev.x, homeY: ev.y, engaged: false, interp: null, wander: null, private: mine, hallKey: key, claimT: G.time };
+        this.spawnFieldBodies(sym);
         this.symbols.set(ev, sym);
       }
     } else if (s && !s.engaged) {
-      s.enemy?.remove();
+      clearFieldBodies(s);
       this.symbols.delete(ev);
     }
   }
@@ -1557,7 +1586,7 @@ export class CombatSystem {
     for (const [ev, s] of [...this.symbols]) {
       if (s.private) continue;
       if (s.engaged) s.ev.unlock?.();
-      s.enemy?.marker?.dispose(); s.enemy?.remove();
+      clearFieldBodies(s);
       this.symbols.delete(ev);
     }
     for (const e of this.enemies) { if (e.private) continue; e.marker?.dispose(); this.hideBlade(e); e.remove(); }
@@ -1591,6 +1620,7 @@ export class CombatSystem {
     s.engaged = true;
     s.interp = new Interpreter(1, false, 'symbol');
     s.interp.setup(ev.list, ev.id);
+    s.interp.encounterRoll = s.roll;
     ev.lock?.();
     return true;
   }
@@ -1622,15 +1652,19 @@ export class CombatSystem {
     }
     const sorted = members.map((m, i) => ({ m, i })).sort((a, b) => a.m.x - b.m.x);
     const toP = Math.atan2(who.fy - ay, who.fx - ax);
-    // the body standing on the field becomes the first visible member of its kind (a troop's leftmost member
-    // can be a hidden one that comes out later); with none of its kind it leaves - never a second body
-    // standing by, to be left behind when the fight ends
-    const own = sym?.enemy ? sorted.find(({ m }) => !m.hidden && m.enemy_id === sym.enemy.b.enemyId) : null;
-    if (sym?.enemy && !own) { sym.enemy.remove(); sym.enemy = null; }
-    sorted.forEach(({ m }, k) => {
+    // Match by the original troop index, not the drawing order or enemy ID.
+    // Two identical monsters can have different HP before combat starts.
+    const waiting = sym ? [...fieldBodies(sym)] : [];
+    if (sym) { sym.enemy = null; sym.bodies = null; }
+    sorted.forEach(({ m, i }, k) => {
+      const match = !m.hidden && waiting.find(body => body.memberIndex === i && body.b.enemyId === m.enemy_id);
+      const body = match || (!m.hidden && waiting.find(body => body.b.enemyId === m.enemy_id));
       let e;
-      if (own?.m === m && sym?.enemy) {
-        e = sym.enemy; sym.enemy = null;
+      if (body) {
+        e = body;
+        waiting.splice(waiting.indexOf(e), 1);
+        e.fieldSymbol = null;
+        e.fieldLook = false;
         e.battle = battle;
         // A distant hit may already have killed this field body before its event reaches
         // Battle Processing. Keep its collapse (including an already finished fade).
@@ -1643,15 +1677,16 @@ export class CombatSystem {
         [fx, fy] = resolveCircle(fx, fy, 0.35);
         // (its spot beside the anchor is past a wall: the anchor)
         if (!lineOfSight(ax, ay, fx, fy)) [fx, fy] = [ax, ay];
-        e = new ActionEnemy(this, battle, m.enemy_id, fx, fy, { hidden: m.hidden, memberIndex: members.indexOf(m) });
+        e = new ActionEnemy(this, battle, m.enemy_id, fx, fy, { hidden: m.hidden, memberIndex: i });
         e.alertTime = 0.8 + k * 0.3;
       }
-      e.memberIndex = members.indexOf(m);
-      if (own?.m === m && !e.data.battler_name && e.battlebacks.some(Boolean)) this.rebuildEnemyArt(e);
+      e.memberIndex = i;
+      if (body && !e.data.battler_name && e.battlebacks.some(Boolean)) this.rebuildEnemyArt(e);
       if (battle.private) this.makePrivate(e, battle.hallKey);
       battle.enemies.push(e);
       this.enemies.push(e);
     });
+    for (const e of waiting) { e.fieldSymbol = null; e.remove(); }
     // (a hallucination beaten with another, who ran it - winHallucination: this player's own falls at once)
     if (sym?.autoWin) { sym.autoWin = false; for (const e of battle.enemies) if (!e.hidden) { e.b.hp = 0; this.killEnemy(e); } }
     // what their notes do as a fight starts (script 190: 섬뜩한 힌들리, 펜릴... all stats up; the player's 거룩한 총검,
@@ -1979,7 +2014,8 @@ export class CombatSystem {
     const list = G.theater?.bossesOf?.(b, on) ?? (strong.length <= 3 ? strong : []);
     for (const e of list) {
       if (e.boss) continue;
-      e.boss = true; e.nextMove = G.time + 2 + Math.random() * 2;
+      e.boss = true;
+      e.nextMove = G.time + (this.mobileSolo(e) ? 0.8 + Math.random() * 0.6 : 2 + Math.random() * 2);
       this.bossFallback(e);
     }
     if (!b.private) G.coop?.scaleBosses?.(b);      // (one that came out in a co-op fight: as strong as the rest at once)
@@ -2163,6 +2199,53 @@ export class CombatSystem {
     if (this.stamina <= 0.05) return false;
     this.useStamina(DODGE_STAMINA, 0.6);
     return true;
+  }
+  // Only an accepted step creates a window. Spells, automatic evasion and
+  // queued button presses can also prevent damage but never start a counter.
+  dodgeSupported() {
+    return !this.playerDead && !G.map?.transferring && !G.coop?.active && !G.coop?.shared &&
+      !G.coop?.phantom && !G.terrain?.set && !G.theater?.active;
+  }
+  dodgeLive() {
+    return this.dodgeSupported() && !this.cheat?.still && !this.fracture?.active && !this.bonusPaused();
+  }
+  beginDodge() {
+    this.dodgeStep = this.dodgeLive() ? { at: G.time, actor: G.state.party.leader(), from: G.player.headWorld(new THREE.Vector3()) } : null;
+  }
+  clearDodge() {
+    this.dodgeStep = this.dodgeReward = null;
+  }
+  updateDodge(dt, paused) {
+    if (!this.dodgeStep && !this.dodgeReward) return;
+    const actor = G.state?.party?.leader();
+    if (!actor || !this.dodgeSupported() || this.cheat?.still?.back > 0) return this.clearDodge();
+    const held = paused || !this.dodgeLive();
+    if (this.dodgeStep && (this.dodgeStep.actor !== actor || G.time - this.dodgeStep.at > 0.15 + 1e-9 || held)) this.dodgeStep = null;
+    const reward = this.dodgeReward;
+    if (!reward) return;
+    if (reward.actor !== actor || reward.battle.done) { this.dodgeReward = null; return; }
+    if (held) return;
+    reward.left -= dt;
+    reward.focus -= dt;
+    if (reward.left <= 1e-9 || (!reward.token && reward.focus <= 0)) this.dodgeReward = null;
+  }
+  perfectDodge(e, shot = null) {
+    const step = this.dodgeStep;
+    if (!step || shot?.dodgePaid || G.time - step.at > 0.15 + 1e-9 || !(G.player.invuln > 0) || G.player.aloft?.() || !this.dodgeLive() ||
+        step.actor !== G.state.party.leader() || !e?.battle || e.battle.done || e.puppet || this.outOfFight(e) || this.inDuel(e)) return;
+    // Rewind restores the trajectory of a near miss, never its payout.
+    if (shot) shot.dodgePaid = true;
+    this.dodgeStep = null;
+    this.dodgeReward = { actor: step.actor, battle: e.battle, left: 1.2, focus: 0.45, token: {} };
+    this.stamina = Math.min(1, this.stamina + 0.2);
+    G.audio?.playSe?.(G.seAt('Sword4', 75, 145));
+    G.input.haptic('right', 0.65, 100);
+  }
+  // Capture identity when the attack starts. A bolt already in flight or
+  // a swing queued during stopped time cannot claim a later opening.
+  dodgeToken() {
+    const r = this.dodgeReward;
+    return r?.token && !r.battle.done && r.actor === G.state.party.leader() && this.dodgeLive() ? r.token : null;
   }
   // stamina spent - a blow, a guard, a dodge, running, a Break -, coming back again after wait s; a spend that runs it
   // out (more than EMPTY_STAMINA left before it, no more after) after EMPTY_WAIT s - once, as it runs out: one while it
@@ -2376,7 +2459,7 @@ export class CombatSystem {
     const cam = G.three.camera;
     cam.updateWorldMatrix(true, false);
     const o = _aimO.setFromMatrixPosition(cam.matrixWorld), d = _aimD.set(0, 0, -1).transformDirection(cam.matrixWorld);
-    const g = G.map.grid, targets = this.allTargets();
+    const g = G.map.grid, targets = alongRay(this.allTargets(), o, d, AIM_RANGE, T, 0.1);
     const start = Math.round(o.x / T - 0.5) + Math.round(o.z / T - 0.5) * g.w;
     for (let t = 0.6; t <= AIM_RANGE; t += 0.15) {
       out.copy(o).addScaledVector(d, t);
@@ -3537,18 +3620,22 @@ export class CombatSystem {
       G.three.camera.getWorldPosition(origin);
       dir.set(0, 0, -1).applyQuaternion(G.three.camera.getWorldQuaternion(new THREE.Quaternion()));
     }
-    const range = 15, step = 0.2;
+    // Keep the original floor marker when nothing is under the crosshair.
+    // Ranged attacks can acquire a body farther down the same unobstructed ray.
+    const range = 15, step = 0.2, targets = alongRay(this.allTargets(), origin, dir, AIM_RANGE, T, 0.3);
+    const far = !targets.length || this.ready?.kind === 'item' || this.ready?.bladed || this.ready?.physicalArea ||
+      G.coop?.active || G.terrain?.set ? range : AIM_RANGE;
     const p = new THREE.Vector3();
     const sx = origin.x / T - 0.5, sy = origin.z / T - 0.5;
     let enemy = null, point = origin.clone().addScaledVector(dir, range);
-    march: for (let t = 0.3; t <= range; t += step) {
+    march: for (let t = 0.3; t <= far; t += step) {
       p.copy(origin).addScaledVector(dir, t);
       const tx = p.x / T - 0.5, ty = p.z / T - 0.5;
-      if (!G.map.validW(Math.round(tx), Math.round(ty)) || (t > 0.6 && !sightOver(sx, sy, tx, ty))) { point = p.clone().addScaledVector(dir, -step); break; }
+      if (!G.map.validW(Math.round(tx), Math.round(ty)) || (t > 0.6 && !sightOver(sx, sy, tx, ty))) { if (t <= range) point = p.clone().addScaledVector(dir, -step); break; }
       const fl = G.floorAt(tx, ty);
-      if (p.y <= fl) { point = p.clone(); point.y = fl; break; }
-      for (const e of this.allTargets()) {
-        const wp = e.worldPos(tmpA);
+      if (p.y <= fl) { if (t <= range) point = p.clone(); break; }
+      for (const e of targets) {
+        const wp = e.worldPos(tmpA); wp.y += e.hover || 0;
         if (Math.hypot(p.x - wp.x, p.z - wp.z) < e.hr * T + 0.3 && p.y > wp.y - 0.2 && p.y < wp.y + e.h + 0.3) { enemy = this.partAt(e, p); point = new THREE.Vector3(wp.x, wp.y, wp.z); break march; }
       }
     }
@@ -3977,7 +4064,7 @@ export class CombatSystem {
       if (counter) this.answerEnemyCounter(e, counter, options.by || null);
     }
   }
-  applyEnemyHit(e, obj, sourcePos, { mult = 1, crit = false, critBonus = 0, knock = 0.1, weak = false, color = null, by = null, blow = null, cuts = null } = {}) {
+  applyEnemyHit(e, obj, sourcePos, { mult = 1, crit = false, critBonus = 0, knock = 0.1, weak = false, color = null, by = null, blow = null, cuts = null, dodgeToken = null } = {}) {
     if (!e.alive) return 0;
     if (this.heldBoss(e)) return -1;
     const actor = by || G.state.party.leader();          // (by: a companion using its skill)
@@ -3990,14 +4077,20 @@ export class CombatSystem {
     if (slip) { this.enemySlips(e, slip, obj, sourcePos, by); return -1; }
     const p = e.worldPos(new THREE.Vector3());
     if (!e.battle) {
-      const sym = [...this.symbols.values()].find(s => s.enemy === e);
+      const sym = this.fieldSymbolOf(e);
       if (sym) this.engage(sym.ev, true);
     }
     const type = obj.damage?.type || 0, hpBefore = e.b.hp;
+    const counter = dodgeToken && !by && !e.puppet && [1, 5].includes(type) && dodgeToken === this.dodgeToken();
+    if (counter) {
+      this.dodgeReward.token = null;
+      color = '#67faff';
+      G.input.haptic('right', 0.8, 90);
+    }
     let dmg = 0;
     if ([1, 2, 5, 6].includes(type)) {
       crit = this.rollCritical(actor, e.b, obj, { bonus: critBonus, forced: crit === true });
-      const value = this.computeDamage(actor, e.b, obj, mult * (crit ? this.criticalMultiplier() : 1) * (e.state === 'stagger' ? 1.5 : 1));
+      const value = this.computeDamage(actor, e.b, obj, mult * (counter ? 1.5 : 1) * (crit ? this.criticalMultiplier() : 1) * (e.state === 'stagger' ? 1.5 : 1));
       const result = this.applyResourceDamage(actor, e.b, obj, value);
       dmg = result.hpDamage || result.mpDamage;
       e.flash = 0.18; if (e.bar) e.bar.visible = true; e.drawBar();
@@ -4029,7 +4122,7 @@ export class CombatSystem {
             else this.addEnemyState(e, id);
           }
         }
-        this.groggyHit(e, actor, obj, mult, blow);
+        this.groggyHit(e, actor, obj, mult * (counter ? 2 : 1), blow);
       } else if (ef.code === 21 && ef.data_id === 1) {   // instant death (ouija board etc.)
         if (Math.random() < this.stateEffectChance(actor, e.b, obj, 1, ef.value1)) e.b.hp = 0;
       } else if (ef.code === 21 && ef.data_id > 1) {
@@ -4088,7 +4181,7 @@ export class CombatSystem {
     G.audio?.playSystemSe(obj?.hit_type === 2 ? 19 : 18);
     this.spawnGlow(new THREE.Vector3(p.x, p.y + e.h * 0.6, p.z), { color: 0xe8f0ff, size: e.h * 0.6, life: 0.25, grow: 1.6 });
     if (!e.battle) {
-      const sym = [...this.symbols.values()].find(s => s.enemy === e);
+      const sym = this.fieldSymbolOf(e);
       if (sym) this.engage(sym.ev, true);
     }
   }
@@ -4140,7 +4233,7 @@ export class CombatSystem {
   reflectLands(caster, e, skill) {
     if (!e?.alive || this.heldBoss(e)) return;
     if (!e.battle) {
-      const sym = [...this.symbols.values()].find(s => s.enemy === e);
+      const sym = this.fieldSymbolOf(e);
       if (sym) this.engage(sym.ev, true);
     }
     const p = e.worldPos(new THREE.Vector3()); p.y += e.hover || 0;
@@ -4535,7 +4628,7 @@ export class CombatSystem {
   // drain and states (Raiden's axes hit by the wielder's HP, the youtou drains, daggers hit twice...)
   // opts.melee: a swing (counts toward flailing); opts.strong: swung very hard; opts.charge: how charged (0-1); opts.one:
   // one hit of the blow's (a bullet of a burst - fireRanged)
-  playerHitEnemy(e, power, crit, sourcePos, { melee = false, strong = false, charge = 0, one = false, critBonus = 0, normalAttackOnly = false, forcedAttack = null } = {}) {
+  playerHitEnemy(e, power, crit, sourcePos, { melee = false, strong = false, charge = 0, one = false, critBonus = 0, normalAttackOnly = false, forcedAttack = null, dodgeToken = null } = {}) {
     const actor = G.state.party.leader();
     // a weapon art on the weapon (red): this blow is that skill - its formula, hits, element and animation -
     // at least at full strength, and not weakened by flailing
@@ -4557,7 +4650,8 @@ export class CombatSystem {
     const blow = {};                                     // (its hits are one attack for the groggy gauge)
     if (this.great) this.great.art = !!art;
     if (art && melee) this.showSwing(art);
-    const landed = this.applyUsableToEnemy(e, skill, sourcePos, { mult, crit, critBonus, knock: 0.12 * power * (heavy ? 2 : 1) * (big ? 1.6 : 1), color: big ? '#ffb030' : null, blow }) >= 0;
+    if (art || normalAttackOnly || forcedAttack) dodgeToken = null;
+    const landed = this.applyUsableToEnemy(e, skill, sourcePos, { mult, crit, critBonus, dodgeToken, knock: 0.12 * power * (heavy ? 2 : 1) * (big ? 1.6 : 1), color: big ? '#ffb030' : null, blow }) >= 0;
     if (this.great) this.great.art = false;
     for (let i = 1; i < hits; i++) this.later(i * 120, () => this.applyUsableToEnemy(e, skill, sourcePos, { mult, crit, critBonus, knock: 0.04, blow }), { battle: e.battle, valid: () => e.alive && !e.hidden && this.forcedAttackValid(forcedAttack) });
     if (skill.scope === 2) {
@@ -4866,7 +4960,7 @@ export class CombatSystem {
     G.audio?.playSystemSe(big ? 12 : 11);
     if (!e.battle) {
       // killed while dormant (one-shot) -> start its event so the win branch runs
-      const sym = [...this.symbols.values()].find(s => s.enemy === e);
+      const sym = this.fieldSymbolOf(e);
       if (sym) this.engage(sym.ev, true);
     }
   }
@@ -4881,6 +4975,7 @@ export class CombatSystem {
     const ep = e ? e.worldPos(new THREE.Vector3()) : head.clone();
     // slipped past it in the dodge (dodged: while a wave went over - passOver): the game's own evasion sound, no words
     if ((G.player.invuln > 0 || dodged) && !certain) {
+      if (!dodged) this.perfectDodge(e, shot);
       G.audio?.playSystemSe(18);
       G.input.haptic('left', 0.2, 30); G.input.haptic('right', 0.2, 30);
       return;
@@ -5150,6 +5245,7 @@ export class CombatSystem {
     this.menuWeaponVisual = null; this.breakArm = null;
     G.player.endAir?.();
     if (this.playerDead) return;
+    this.clearDodge();
     this.playerDead = true;
     const active = this.battles.filter(b => !b.done);
     const main = active.find(b => b.interpreter === G.map.interpreter);
@@ -5168,6 +5264,7 @@ export class CombatSystem {
     if (G.sandbox?.active) { G.sandbox.fall(); return; }
     this.menuWeaponVisual = null; this.breakArm = null;
     if (this.deathHandled || G.coop?.phantom) return;          // (a co-op guest's fall: by the server's rules - coop.js)
+    this.clearDodge();
     this.playerDead = true;
     this.deathHandled = true;
     G.map.reserveCommonEvent(11);
@@ -5196,7 +5293,7 @@ export class CombatSystem {
   // over that look - an enemy's sure-hit shot purple. An enemy's are bigger, to be seen coming. Neither: a ball of its colour)
   spawnProjectile(from, dir, { speed = 7, color = 0x8844ff, owner = 'enemy', enemy = null, skill = null, power = 1, homing = 0.6, target = null, usable = null, mesh = null, certain = false, aoe = 0, dest = null, life = 4, breakSkill = null, breakArm = null, cap = null,
     gravity = 0, track = null, landAt = 0, align = false, tumble = false, fine = false, aimAt = null, steer = 0, accel = 0, maxSpeed = speed, pierce = false, ghost = false, one = false, volley = null, anim = 0,
-    staff = 0, menuWeaponContext = null, normalAttackOnly = false, forcedAttack = null, style = null, tint = null }) {
+    staff = 0, menuWeaponContext = null, normalAttackOnly = false, forcedAttack = null, dodgeToken = null, style = null, tint = null }) {
     // (an enemy's spell turned back - owner 'mirror' - is as big as it came)
     const big = owner === 'enemy' || owner === 'mirror';
     if (!mesh && style) {
@@ -5215,7 +5312,7 @@ export class CombatSystem {
     mesh.position.copy(from);
     this.root.add(mesh);
     const p = { mesh, vel: dir.clone().normalize().multiplyScalar(speed), owner, enemy, skill, power, life, homing, speed, target, usable, certain, aoe, dest, breakSkill, breakArm, cap,
-      gravity, track, landAt, align, tumble, fine, aimAt, steer, accel, maxSpeed, pierce, ghost, one, volley, anim, color, staff, menuWeaponContext, normalAttackOnly, forcedAttack, style: mesh.userData?.style || null, tint };
+      gravity, track, landAt, align, tumble, fine, aimAt, steer, accel, maxSpeed, pierce, ghost, one, volley, anim, color, staff, menuWeaponContext, normalAttackOnly, forcedAttack, dodgeToken, style: mesh.userData?.style || null, tint };
     this.projectiles.push(p);
     if (this.cheat?.on) this.cheat.sceneMotion?.launch(p);
     if (owner === 'player') this.shareShot(p, from);
@@ -5339,11 +5436,8 @@ export class CombatSystem {
           // frame still on her fighting page - near enough, she came straight on for a second fight
           if (G.map.needRefresh) G.map.refresh();
           if (this.symbols.get(ev) !== s) continue;
-          if (!this.isSymbolPage(ev)) { s.enemy?.remove(); this.symbols.delete(ev); }
-          else if (!s.enemy) {
-            const member = $data.troops[s.troopId]?.members?.[0];
-            if (member) { s.enemy = new ActionEnemy(this, null, member.enemy_id, s.homeX, s.homeY, { dormant: true }); s.enemy.balloonOf = ev; }
-          }
+          if (!this.isSymbolPage(ev)) { clearFieldBodies(s); this.symbols.delete(ev); }
+          else if (!s.enemy) this.spawnFieldBodies(s);
         }
       }
     }
@@ -5403,6 +5497,7 @@ export class CombatSystem {
 
   update(dt) {
     // Expiry must precede both queued action tails and new forced dispatch.
+    this.updateDodge(dt, this.paused());
     if (G.map?.grid && !this.fracture?.active) this.updateActorStates(dt, this.paused());
     this.updateBonusActions(dt, this.paused());
     if (!G.map?.grid) return;
@@ -5503,31 +5598,38 @@ export class CombatSystem {
     const pc = G.map.playerChar;
     for (const [ev, s] of this.symbols) {
       const e = s.enemy;
-      if (e) e.offStage = !e.battle && this.sharesOpenFight(ev);
+      const offStage = this.sharesOpenFight(ev) || !!G.arena?.hides(ev);
+      const bodies = fieldBodies(s);
+      for (const body of bodies) body.offStage = !body.battle && offStage;
       // (drawn as its field picture - fieldLook: which way it walks and its step, from how its body moved)
       if (e) { e.fieldLook = !!this.fieldLook(ev); this.fieldStep(e); }
-      if (!e || e.battle || !e.mesh || G.arena?.hides(ev) || e.offStage) continue;
+      if (s.engaged || e?.battle || offStage) continue;
       const set = this.symbolSetting(ev);
       // (as the original's symbol script - reaction?: the steps between them on the grid, across plus down, within its
       // reaction distance - its dash distance while the player dashes and moves; GitHub issue 9)
-      const steps = Math.abs(Math.round(G.map.nearX(e.fx, pc.fx)) - Math.round(pc.fx)) + Math.abs(Math.round(G.map.nearY(e.fy, pc.fy)) - Math.round(pc.fy));
       const reach = G.input.running() && this.canRun() && (G.player?.velocity?.length() || 0) > 0.01 ? set.dashRange : set.range;
       // (stealthed - 안 보이는 후추, 보이지 않는 몸 - the map's monsters do not notice the player; a boss still does)
       const hidden = G.state.system.stealthSteps > 0 && !this.symbolIsBoss(s);
       const down = this.spectating || !!G.coop?.respawning;      // (co-op: watching a fight fallen, or on its way back)
-      if (!s.engaged && !hidden && !down && steps <= reach && lineOfSight(e.fx, e.fy, pc.fx, pc.fy) && !G.map.interpreter.running() && !this.waitsForOpenFight(ev)) {
+      const notices = body => {
+        const steps = Math.abs(Math.round(G.map.nearX(body.fx, pc.fx)) - Math.round(pc.fx)) + Math.abs(Math.round(G.map.nearY(body.fy, pc.fy)) - Math.round(pc.fy));
+        return steps <= reach && lineOfSight(body.fx, body.fy, pc.fx, pc.fy);
+      };
+      // An entirely hidden troop can still start its reveal script by proximity.
+      const spotter = e ? bodies.find(body => body.mesh && body.alive && notices(body)) : null;
+      if (!hidden && !down && (spotter || (s.awaitingReveal && notices(s))) && !G.map.interpreter.running() && !this.waitsForOpenFight(ev)) {
         if (this.leadBoss(s)) { G.coop.askBossStart([ev], 'touch'); continue; }
         this.engage(ev);
-        e.alertTime = 0.5;
+        if (spotter) spotter.alertTime = 0.5;
         // as the original's symbol script: its balloon over it (! for most) with a little chime
-        if (set.balloon > 0) {
+        if (set.balloon > 0 && e) {
           ev.balloonId = set.balloon; ev.balloonTime = BALLOON_TIME;
           G.audio?.playSe({ name: 'Decision1', volume: 50, pitch: 150 }, e.worldPos(new THREE.Vector3()));
         }
         continue;
       }
       // idle wander around home (as the original moves it: only near the screen, unless the game's script lets it anywhere)
-      if (set.idleMode === 0 && (ev.uninhibited || ev.nearTheScreen?.() !== false)) {
+      if (e?.mesh && set.idleMode === 0 && (ev.uninhibited || ev.nearTheScreen?.() !== false)) {
         if (!s.wander || s.wander.t <= 0) {
           const a = Math.random() * Math.PI * 2, r = Math.random() * 2.2;
           s.wander = { x: s.homeX + Math.cos(a) * r, y: s.homeY + Math.sin(a) * r, t: 2 + Math.random() * 3 };
@@ -5588,7 +5690,7 @@ export class CombatSystem {
   updateEnemies(dt, paused) {
     const pc = G.map.playerChar;
     const head = G.player.headWorld(new THREE.Vector3());
-    const all = this.enemies.concat([...this.symbols.values()].map(s => s.enemy).filter(Boolean), [...this.puppets.values()]);
+    const all = this.enemies.concat(fieldEnemies(this), [...this.puppets.values()]);
     let attacking = this.enemies.filter(e => e.state === 'windup' || e.state === 'act').length;
     for (const e of all) {
       if (!e.mesh) continue;
@@ -5674,7 +5776,7 @@ export class CombatSystem {
       const dashing = e.state === 'act' && e.act?.kind === 'dash';
       const bob = (e.state === 'chase') ? Math.abs(Math.sin(G.time * 7 + e.fx)) * 0.04 : dashing ? Math.abs(Math.sin(G.time * 18)) * 0.07 : 0;
       if (e.state !== 'dying') e.mesh.position.y = bob;
-      const wind = e.state === 'windup' ? Math.min(1, e.timer0 ? 1 - e.timer / e.timer0 : 0) : 0;
+      const wind = e.state === 'windup' && e.timer0 ? Math.min(1, windupProgress(e)) : 0;
       if (e.state !== 'dying') {
         const fl = e.flash > 0 ? 0.9 * fxk() : 0;
         e.mat.emissive.setRGB(fl + wind * 0.6, fl, fl);
@@ -5753,11 +5855,12 @@ export class CombatSystem {
   }
 
   // (what it is going to do; a state it has may turn that skill into another - skillByState)
-  chooseAction(e) {
-    const forced = !!e.forcedSkill, skill = this.skillByState(e.b, this.pickAction(e));
+  chooseAction(e, options) {
+    const forced = !!e.forcedSkill, skill = this.skillByState(e.b, this.pickAction(e, options));
+    e.chosenForced = forced;
     return forced || this.enemyCanUse(e, skill) ? skill : null;
   }
-  pickAction(e) {
+  pickAction(e, { prefer, requireMatch = false } = {}) {
     if (e.forcedSkill) { const s = e.forcedSkill; e.forcedSkill = null; return s; }   // Force Action (339)
     if (e.b.states.some(id => $data.states[id]?.restriction === 1)) return this.playerAttackSkill(e.b);
     // (one with no actions at all does nothing, as in VX Ace - the dark stage machine's middle forms)
@@ -5768,7 +5871,14 @@ export class CombatSystem {
     if (!acts.length) return null;
     const max = Math.max(...acts.map(a => a.rating));
     const zero = max - 3;
-    const pool = acts.filter(a => a.rating > zero);
+    let pool = acts.filter(a => a.rating > zero);
+    // Range can only prioritize actions already allowed by the troop,
+    // skill costs, conditions, cooldowns and the original rating cutoff.
+    if (prefer) {
+      const matching = pool.filter(a => prefer($data.skills[a.skill_id]));
+      if (matching.length) pool = matching;
+      else if (requireMatch) return null;
+    }
     const total = pool.reduce((s, a) => s + a.rating - zero, 0);
     let r = Math.random() * total;
     for (const a of pool) { r -= a.rating - zero; if (r <= 0) return $data.skills[a.skill_id] || null; }
@@ -5828,6 +5938,24 @@ export class CombatSystem {
   skillFlavor(s) { return J.skillFlavor(s); }
   skillStyle(skill) { return J.skillStyle(skill); }
 
+  mobileSolo(e) {
+    return !!e.battle && !e.stationary && !e.puppet && !e.pair && !e.sky && !e.diving && !e.inPlay &&
+      !G.coop?.active && !G.coop?.shared && !G.coop?.phantom && !G.terrain?.set && !G.theater?.active && !this.inDuel(e);
+  }
+  // A mixed attacker cannot swing its sword from bow range. Do not reserve
+  // a melee action or spend MP when there is no legal shot.
+  rangedOpening(e, pc, profile, distM, strike) {
+    if (distM <= strike + 0.3 || distM > profile.shot || e.forcedSkill || e.quick ||
+        (e.battle.time ?? G.time) < e.checkShotAt) return false;
+    e.checkShotAt = (e.battle.time ?? G.time) + 0.25;
+    if (!this.preferredRange(e) || !lineOfSight(e.fx, e.fy, pc.fx, pc.fy)) return false;
+    const shot = skill => !!skill && skill.scope === 1 && skill.hit_type !== 0 &&
+      this.skillStyle(skill) === 'projectile' && !this.bossFamilyFor(e, skill);
+    const skill = e.pending || this.chooseAction(e, { prefer: shot, requireMatch: true });
+    if (!shot(skill) || !this.enemyCanUse(e, skill)) return false;
+    e.pending = skill;
+    return true;
+  }
   enemyAI(e, dt, pc, attacking) {
     e.alertTime = Math.max(0, e.alertTime - dt);
     // a stage play between its acts (the curtain is up: everyone waits, as the original's battle waits for its
@@ -5842,8 +5970,6 @@ export class CombatSystem {
     const dx = pc.fx - e.fx, dy = pc.fy - e.fy;
     const distT = Math.hypot(dx, dy);
     const distM = distT * T;
-    const agi = e.b.agi;
-    const speed = THREE.MathUtils.clamp(1.25 + agi / 70, 1.3, 3.4) * this.duelPace(e);
     e.timer -= dt;
     switch (e.state) {
       case 'idle':
@@ -5854,20 +5980,32 @@ export class CombatSystem {
         if (e.pair && this.mountWaits(e)) break;
         // (back from the sky high up: down on the player with its next blow - bossmoves.js skyDive)
         if (e.diving && attacking < 2 && this.skyDive(e, dx, dy)) { attacking++; break; }
-        const reach = (e.r * T) + 1.8 + (this.preferredRange(e) || 0);
+        const profile = this.mobileSolo(e) ? pursuitProfile(e) : null;
+        const keep = profile ? 0 : this.preferredRange(e);
+        const reach = (e.r * T) + 1.8 + keep;
         // (a boss's blows reach further: it starts one from further off - and still comes up close)
         const strike = e.boss ? Math.max(reach, e.r * T + BOSS_AREA.start) : reach;
         // a boss: a skill with a move of its own starts from wherever that move reaches (a charge from afar, a
         // leap, a shockwave, a rain of blows ...); its other skills wait until it is close
         // (in 흑기사 린다메아's duel every blow is one of her moves, one after another - no rest between moves, none of them made a
         // plain blow while the next move waits: inDuel)
-        const duel = e.boss && this.inDuel(e);
-        if (e.boss && e.alertTime <= 0 && e.cooldown <= 0 && attacking < 2 && (G.time >= (e.nextMove || 0) || duel)) {
-          if (!e.pending) e.pending = this.chooseAction(e);
+        const duel = e.boss && !profile && this.inDuel(e);
+        const group = profile && e.battle.enemies.length > 1;
+        const spaced = !group || e.quick || e.forcedSkill || (e.battle.time ?? G.time) >= (e.battle.nextOpening ?? 0);
+        const ready = spaced && e.alertTime <= 0 && e.cooldown <= 0 && attacking < 2;
+        if (e.boss && ready && (G.time >= (e.nextMove || 0) || duel)) {
+          if (!e.pending) {
+            const prefer = profile && distM > strike + 0.3 ? skill => {
+              const family = this.bossFamilyFor(e, skill);
+              return family && this.bossMoveFits(e, family, distM, dx, dy, strike);
+            } : null;
+            e.pending = this.chooseAction(e, { prefer });
+          }
           const fam = this.bossFamilyFor(e, e.pending);
           if (fam && this.bossMoveFits(e, fam, distM, dx, dy, strike)) {
             e.skill = e.pending; e.pending = null;
             this.startBossMove(e, fam, dx, dy);
+            if (group) e.battle.nextOpening = (e.battle.time ?? G.time) + 0.35;
             attacking++;
             break;
           }
@@ -5876,7 +6014,7 @@ export class CombatSystem {
         if (e.stationary && !e.pending && e.alertTime <= 0 && e.cooldown <= 0) e.pending = this.chooseAction(e);
         const own = e.stationary && !['melee', 'area', 'projectile', 'debuff'].includes(this.skillStyle(e.pending));
         const holdForMove = duel && !!this.bossFamilyFor(e, e.pending || (e.pending = this.chooseAction(e)));
-        if (!holdForMove && e.alertTime <= 0 && e.cooldown <= 0 && (distM < strike + 0.3 || own) && attacking < 2) {
+        if (!holdForMove && ready && (distM < strike + 0.3 || own || (profile && this.rangedOpening(e, pc, profile, distM, strike)))) {
           e.move = null; e.comboStep = 0;
           e.skill = e.pending || this.chooseAction(e); e.pending = null;
           this.commitSkill(e, e.skill);
@@ -5890,19 +6028,28 @@ export class CombatSystem {
           // 비스트 melting away on its fifth - go on. Running away is a skill of its own on itself: wound up, then gone)
           if (e.style === 'wait') { e.state = 'recover'; e.timer = 0.8; attacking--; if (this.actionDone(e)) e.timer = FOLLOW_REST; }
           if (e.style === 'guard') { e.state = 'guard'; e.timer = 1.6; attacking--; e.b.addState(9); this.actionDone(e); }
-          if (e.state === 'windup') this.beginTelegraph(e);
+          if (e.state === 'windup') {
+            this.beginTelegraph(e);
+            if (group) e.battle.nextOpening = (e.battle.time ?? G.time) + 0.35;
+          }
           break;
         }
         // move: keep some distance for ranged attackers (one that holds its place - a stage machine hanging over
         // the stage, a prison floating in it - stays where the play put it)
-        const keep = this.preferredRange(e);
         if (!e.stationary && (distM > reach - 0.2 || (keep && distM > keep))) {
+          const speed = profile ? pursuitSpeed(profile, e.b.agi, distM) :
+            THREE.MathUtils.clamp(1.25 + e.b.agi / 70, 1.3, 3.4) * this.duelPace(e);
           e.pathTimer -= dt;
           let tx = pc.fx, ty = pc.fy;
           if (!this.throughWalls() && !lineOfSight(e.fx, e.fy, pc.fx, pc.fy)) {
             if (e.pathTimer <= 0 || !e.path) { e.path = nextStep(e.fx, e.fy, pc.fx, pc.fy, 30); e.pathTimer = 0.4; }
             if (e.path) { tx = e.path.x; ty = e.path.y; }
           } else e.path = null;
+          const side = profile && !e.path ? flankOffset(e, distM) : 0;
+          if (side) {
+            const x = tx - dy * side / distM, y = ty + dx * side / distM;
+            if (lineOfSight(e.fx, e.fy, x, y)) { tx = x; ty = y; }
+          }
           this.moveEnemyToward(e, tx, ty, speed * dt / T);
         }
         break;
@@ -5935,8 +6082,9 @@ export class CombatSystem {
         if (e.timer <= 0) {
           if (e.state === 'stagger') { e.b.removeState(8); e.b.removeState(7); this.groggyRefill(e); }
           if (e.state === 'guard') e.b.removeState(9);
+          const pause = e.state === 'recover' && this.mobileSolo(e) ? pursuitProfile(e).pause : 1;
           e.state = 'chase';
-          e.cooldown = e.quick ? 0.1 : (0.5 + Math.random() * 1.0) / this.actionPace(e);      // (right after a quick step: at once)
+          e.cooldown = e.quick ? 0.1 : pause * (0.5 + Math.random()) / this.actionPace(e);
           e.quick = false;
           e.drawBar();
         }
@@ -6573,7 +6721,7 @@ export class CombatSystem {
         for (const p of spots) this.spawnGlow(p, { color: 0xff6a3a, size: 2.2, life: 0.35, grow: 1.3 });
         this.landArea(e, s, this.areaSpan(plan, ep));
         G.audio?.playSe(G.seAt('Earth4', 100, 80), ep);
-        if (this.playerInPlan(e, plan)) this.strikeHits(e, s, plan.hits, false, false, this.parryable(plan));
+        if (this.playerAtImpact(e, plan)) this.strikeHits(e, s, plan.hits, false, false, this.parryable(plan));
         this.strikeAlliesInPlan(e, s, plan, plan.hits);
         this.endMove(e, 0.8);
         return;
@@ -6605,7 +6753,7 @@ export class CombatSystem {
           const head = G.player.headWorld(new THREE.Vector3());
           if (Math.hypot(head.x - ep.x, head.z - ep.z) < plan.r + 3) G.screen.hitShake(new THREE.Vector3(head.x - ep.x, 0, head.z - ep.z), 0.45);
         }
-        if (this.playerInPlan(e, plan)) this.strikeHits(e, s, plan.hits, plan.blockable, plan.certain, this.parryable(plan));
+        if (this.playerAtImpact(e, plan)) this.strikeHits(e, s, plan.hits, plan.blockable, plan.certain, this.parryable(plan));
         this.strikeAlliesInPlan(e, s, plan, plan.hits);
         this.endMove(e, fam === 'execute' ? 1.2 : 0.7);
         return;
@@ -6617,7 +6765,7 @@ export class CombatSystem {
         this.landArea(e, s, this.areaSpan(plan, ep));
         this.spawnRing(new THREE.Vector3(plan.ox, plan.oy, plan.oz), plan.r, this.skillColor(s));
         G.audio?.playSe(G.seAt('Explosion3', 90, 80), ep);
-        if (this.playerInPlan(e, plan)) this.strikeHits(e, s, plan.hits, false, false, this.parryable(plan));
+        if (this.playerAtImpact(e, plan)) this.strikeHits(e, s, plan.hits, false, false, this.parryable(plan));
         this.strikeAlliesInPlan(e, s, plan, plan.hits);
         this.endMove(e, 0.9);
         return;
@@ -6632,7 +6780,7 @@ export class CombatSystem {
           for (const p of plan.parts) this.spawnGlow(arm(p, 0.5, p0.y + 0.3), { color: this.skillColor(s), size: 2.2, life: 0.3, grow: 1.3 });
           G.audio?.playSe(G.seAt('Saint5', 90, 90), c);
         }
-        if (this.playerInPlan(e, plan)) this.strikeHits(e, s, plan.hits, false, plan.certain, this.parryable(plan));
+        if (this.playerAtImpact(e, plan)) this.strikeHits(e, s, plan.hits, false, plan.certain, this.parryable(plan));
         this.strikeAlliesInPlan(e, s, plan, plan.hits);
         this.endMove(e, 0.8);
         return;
@@ -6664,7 +6812,7 @@ export class CombatSystem {
         G.audio?.playSe(G.seAt('Darkness5', 100, 70), ep);
         G.audio?.playSe(G.seAt('Earth4', 90, 60), ep);
         G.screen.hitShake(new THREE.Vector3(head.x - ep.x, 0, head.z - ep.z), 0.4);
-        if (this.playerInPlan(e, plan)) this.strikeHits(e, s, 1, false, plan.certain, this.parryable(plan));
+        if (this.playerAtImpact(e, plan)) this.strikeHits(e, s, 1, false, plan.certain, this.parryable(plan));
         this.strikeAlliesInPlan(e, s, plan, 1);
         this.endMove(e, 1.2);
         return;
@@ -6990,7 +7138,7 @@ export class CombatSystem {
         G.input.haptic('left', 0.45 + 0.4 * k, 170); G.input.haptic('right', 0.45 + 0.4 * k, 170);
       }
     }
-    if (this.playerInPlan(e, plan)) {
+    if (this.playerAtImpact(e, plan)) {
       const parried = this.parryable(plan) && this.parryNow(e.worldPos(new THREE.Vector3()));
       this.strikeHits(e, s, plan.hits, false, false, this.parryable(plan));
       // under it: thrown up into the air (not when it was slipped in a dodge); off a perfect guard it only jolts -
@@ -7051,15 +7199,19 @@ export class CombatSystem {
   // and a dodge any time while it is on them lets it by. (It struck a body's width before it got there, at the first
   // touch, so a dodge as it came over came too late - 그랑・기뇰's waves could be neither dodged nor guarded)
   passOver(w, over) {
-    if (G.player.invuln > 0) w.dodged = true;
+    if (G.player.invuln > 0 && !w.dodged) { this.perfectDodge(w.e); w.dodged = true; }
     if (!over) return;
     w.hit = true;
     const dodged = !!w.dodged;
-    for (let i = 0; i < w.hits; i++) this.later(i * 140, () => this.enemyStrikePlayer(w.e, w.skill, { blockable: false, parry: !!w.parry, dodged }), { battle: w.e.battle });
+    for (let i = 0; i < w.hits; i++) this.later(i * 140, () => this.enemyStrikePlayer(w.e, w.skill, { blockable: false, parry: !!w.parry, dodged }), { battle: w.e.battle, world: true });
   }
   // a move's blow lands: as many hits as the skill has, a moment apart
-  strikeHits(e, s, n, blockable, certain = false, parry = false) {
-    for (let i = 0; i < (n || 1); i++) this.later(i * 140, () => this.enemyStrikePlayer(e, s, { blockable, certain, parry }), { battle: e.battle });
+  strikeHits(e, s, n, blockable, certain = false, parry = false, gap = 140) {
+    // Contact precedes the queue flush by one frame. A time stop between
+    // them must not undo a successful step. Later hits check independently.
+    const slipped = !certain && !!this.dodgeStep && G.player.invuln > 0;
+    if (slipped) this.perfectDodge(e);
+    for (let i = 0; i < (n || 1); i++) this.later(i * gap, () => this.enemyStrikePlayer(e, s, { blockable, certain, parry, dodged: i === 0 && slipped }), { battle: e.battle, world: true });
   }
   // the blade of a sweep, at waist height, where it is now
   showBlade(e, plan, ang) {
@@ -7219,7 +7371,7 @@ export class CombatSystem {
     e.state = 'recover';
     if (more) { e.timer = FOLLOW_REST; return; }
     e.timer = Math.max(0.25, (rest + Math.random() * 0.3) / pace);
-    if (e.boss) e.nextMove = G.time + (BOSS_MOVE_REST[0] + Math.random() * (BOSS_MOVE_REST[1] - BOSS_MOVE_REST[0])) / pace;
+    if (e.boss) this.scheduleBossMove(e, pace);
   }
   // An enemy's action is over: the one its skill goes on with comes next, in the same turn (script 189
   // 使用後追加行動: <使用後追加行動:id,target,p> - skill id, p % of the time; 0 or less = one of its own actions) -
@@ -7280,7 +7432,11 @@ export class CombatSystem {
   }
   endFlurry(e) {
     e.comboStep = 0; e.move = null;
-    if (e.boss) e.nextMove = G.time + (BOSS_MOVE_REST[0] + Math.random() * (BOSS_MOVE_REST[1] - BOSS_MOVE_REST[0])) / this.actionPace(e);
+    if (e.boss) this.scheduleBossMove(e, this.actionPace(e));
+  }
+  scheduleBossMove(e, pace) {
+    const rest = BOSS_MOVE_REST[0] + Math.random() * (BOSS_MOVE_REST[1] - BOSS_MOVE_REST[0]);
+    e.nextMove = G.time + rest * (this.mobileSolo(e) ? pursuitProfile(e).special : 1) / pace;
   }
   // Native base and state extra-action traits both shorten the enemy's rest in
   // the existing real-time pace adapter; each feature source contributes once.
@@ -7366,7 +7522,7 @@ export class CombatSystem {
     // only a perfect one (or a perfect Gun Break), as with a heavy blow - pink, its border blinking, the same low warning
     if (plan && (plan.blockable || plan.shot) && this.ignoresGuard(e.b, e.skill)) { plan.blockable = false; plan.pierce = true; }
     // the beat: every attack fills its mark at a speed of its own - quick, even or slow (a late blow) - and the
-    // fill ends as the blow lands, never pausing, so there is no fixed rhythm to swing to: watch the fill (in a
+    // fill ends as the blow lands. A feint holds both the fill and the blow. Watch the fill (in a
     // string of blows most come quick, now and then one is held back)
     const r = Math.random();
     const beat = !plan || plan.certain ? 0.88 + r * 0.24 : e.comboStep ? (r < 0.3 ? 1.75 : 1) : (r < 0.3 ? 0.7 : r < 0.72 ? 1 : 1.5) * (0.92 + Math.random() * 0.16);
@@ -7389,6 +7545,7 @@ export class CombatSystem {
       if (plan.gap) plan.gap /= dp;
       for (const p of plan.parts || []) if (p.at) p.at /= dp;
     }
+    if (e.boss && this.mobileSolo(e)) bossFeint(e, plan);
     // laid down where the enemy stands, facing where it aims, and it stays there (it follows no one)
     const ep = e.worldPos(new THREE.Vector3());
     // (on the floor under it, also when it is up in the air: a mark up there is out of sight)
@@ -7444,7 +7601,14 @@ export class CombatSystem {
     } else mk.setPose(plan.ox, plan.oy, plan.oz, plan.aim);
     // (a leap's mark fills from the moment it was laid down, in the air, to the landing)
     const from = plan.move === 'leap' ? plan.jumpAt || 0 : 0;
-    mk.setProgress(e.state === 'act' ? 1 : e.timer0 ? (e.timer0 - e.timer - from) / Math.max(0.1, e.timer0 - from) : 1);
+    mk.setProgress(e.state === 'act' ? 1 : windupProgress(e, from));
+    if (plan.feint) {
+      const f = plan.feint, elapsed = e.timer0 - e.timer;
+      const held = elapsed >= f.hold && elapsed < f.hold + f.delay;
+      // Keep the edge (guard rules) visible through the white hesitation.
+      mk.fillMat.color.setHex(held ? 0xfff4cb : mk.spec.color ?? MARK.enemy);
+      if (held) mk.fillMat.opacity = 0.55;
+    }
     if (this.unguardable(plan)) mk.edgeMat.opacity = 0.55 + 0.45 * Math.abs(Math.sin(G.time * 9));
     if (plan.move === 'grab' && e.state === 'windup') this.grabMotes(e, plan);
     // what it carries, rising from where it will land; the thing thrown leaves the hand to land as it strikes
@@ -7491,6 +7655,13 @@ export class CombatSystem {
     this.fadingMarkers.push(e.marker);
     e.marker = null;
   }
+  // Only check the step origin when a blow actually lands. Targeting and
+  // Gun Break preview the footprint too, and must never award a dodge.
+  playerAtImpact(e, plan) {
+    const inside = this.playerInPlan(e, plan);
+    if (!inside && this.dodgeStep && !plan.certain && this.pointInPlan(e, plan, this.dodgeStep.from, 0.38)) this.perfectDodge(e);
+    return inside;
+  }
   // is the player inside an attack area right now (world x/z) - never in one of a boss fight it did not join (co-op)
   playerInPlan(e, plan) {
     if (this.outOfFight(e)) return false;
@@ -7516,7 +7687,7 @@ export class CombatSystem {
   // a companion struck n times by one blow (thrown back by the first only - takeHit)
   hitAlly(al, e, s, n = 1, opts = {}) {
     if (al.remote || al.spares?.(e)) return;               // (a co-op guest judges the blows on itself, on its own side - coop.js)
-    for (let i = 0; i < (n || 1); i++) this.later(i * 140, () => al.takeHit(e, s, i ? { push: 0 } : opts), { battle: e.battle, valid: () => !al.gone && al.alive });
+    for (let i = 0; i < (n || 1); i++) this.later(i * 140, () => al.takeHit(e, s, i ? { push: 0 } : opts), { battle: e.battle, world: true, valid: () => !al.gone && al.alive });
   }
   // is a point (world x/z, a body that wide) inside an attack area
   pointInPlan(e, plan, head, body) {
@@ -7572,8 +7743,8 @@ export class CombatSystem {
       case 'melee': case 'area': case 'projectile': case 'debuff': {
         if (plan && !plan.shot) {
           if (plan.ground) this.spawnGlow(new THREE.Vector3(plan.cx, G.floorAt(plan.cx / T - 0.5, plan.cz / T - 0.5) + 0.3, plan.cz), { color: plan.death ? 0x6a20c0 : (plan.lob && this.skillFlavor(skill)) || (certain ? 0xb050ff : 0xff7030), size: plan.r * 2.2, life: 0.35, grow: 1.1 });
-          if (this.playerInPlan(e, plan)) {
-            for (let i = 0; i < hits; i++) this.later(i * 160, () => this.enemyStrikePlayer(e, skill, { blockable: plan.blockable, certain, parry: this.parryable(plan) }), { battle: e.battle });
+          if (this.playerAtImpact(e, plan)) {
+            this.strikeHits(e, skill, hits, plan.blockable, certain, this.parryable(plan), 160);
           } else G.audio?.playSe(G.seAt(plan.ground ? 'Explosion1' : 'Wind7', 60, 120), plan.ground ? new THREE.Vector3(plan.cx, head.y, plan.cz) : ep);
           this.strikeAlliesInPlan(e, skill, plan, hits);
           if (e.style === 'area' && !plan.ground) G.audio?.playSe(G.seAt('Earth4', 80, 100), ep);
@@ -7594,7 +7765,7 @@ export class CombatSystem {
             // (a gun: the flash at the muzzle; a gun or a thrown knife: the streak along its line)
             if (gun) this.spawnGlow(from.clone().addScaledVector(dir, 0.3), { color: 0xffd890, size: 0.45, life: 0.09, grow: 1.8 });
             if (fast) this.spawnTracer(from, from.clone().addScaledVector(dir.clone().normalize(), Math.min(plan?.len || 12, 12)), 0xfff0c0);
-          }, { battle: e.battle });
+          }, { battle: e.battle, world: true });
         }
         if (!fast) G.audio?.playSe(G.seAt('Magic1', 70, 110), ep);
         break;
@@ -7727,7 +7898,9 @@ export class CombatSystem {
       }
       if (p.dest && p.mesh.position.distanceTo(p.dest) < 0.45) p.life = 0;   // an area spell reached its spot
       if (p.mesh.userData.spin) p.mesh.material.rotation += dt * 12;
-      const steps = p.fine ? Math.max(1, Math.ceil(p.vel.length() * dt / 0.15)) : 1;
+      // A bow travels 90 cm in a 50 ms frame, enough to skip a small target.
+      const stride = p.fine ? 0.15 : p.owner === 'player' ? 0.3 : Infinity;
+      const steps = Math.max(1, Math.ceil(p.vel.length() * dt / stride));
       for (let k = 0; k < steps; k++) {
         p.mesh.position.addScaledVector(p.vel, dt / steps);
         this.breakables?.shot(p);
@@ -7793,6 +7966,9 @@ export class CombatSystem {
             this.spawnGlow(pos, { color: p.certain ? 0xb050ff : this.skillColor(p.skill), size: 0.5, life: 0.18, grow: 1.8 });
           }
         } else {
+          const from = this.dodgeStep?.from;
+          if (from && !spent && !p.certain && (pos.distanceTo(from) < 0.5 ||
+              (Math.hypot(pos.x - from.x, pos.z - from.z) < 0.42 && pos.y < from.y && pos.y > G.floorAt(tx, ty) + 0.2))) this.perfectDodge(p.enemy, p);
           // a companion it meets (a co-op guest: it flies on - the guest judges it on its own side)
           for (const al of this.allies.struckable()) {
             if (al.remote || al.spares?.(p.enemy)) continue;
@@ -7855,7 +8031,7 @@ export class CombatSystem {
               if (p.volley) p.volley.shown = true;
             } else if (p.breakSkill && (this.breakCooldown || 0) <= G.time) this.breakOnHit(e, p.breakSkill, pos, p.breakArm);
             else {
-              this.playerHitEnemy(e, p.power, false, pos, { one: p.one, normalAttackOnly: p.normalAttackOnly, forcedAttack: p.forcedAttack });
+              this.playerHitEnemy(e, p.power, false, pos, { one: p.one, normalAttackOnly: p.normalAttackOnly, forcedAttack: p.forcedAttack, dodgeToken: p.dodgeToken });
               if (p.staff) p.burstAt = e.worldPos(new THREE.Vector3());       // (its blow and its reach landed there: staffBurst shows it)
             }
             break;
@@ -7892,8 +8068,8 @@ export class CombatSystem {
     else p.mesh.userData.dispose?.();
   }
   allTargets() {
-    return this.enemies.concat([...this.symbols.values()].map(s => s.enemy).filter(Boolean), [...this.puppets.values()])
-      .filter(e => e.mesh && e.alive && !e.hidden && !e.untargetable && !this.outOfFight(e));
+    return this.enemies.concat(fieldEnemies(this), [...this.puppets.values()])
+      .filter(e => e.mesh && e.alive && !e.hidden && !e.offStage && !e.untargetable && !this.outOfFight(e));
   }
   // (co-op) fallen and watching a boss fight: what this player holds, and its hands, as a shade
   setGhostly(on) {
@@ -7919,7 +8095,7 @@ export class CombatSystem {
   // ---- co-op (coop.js): the host's enemies for its guests, and what the guests' blows do to them ------------------
   // the enemies a host's guests see: the bodies standing or falling on this map
   netEnemies() {
-    return this.enemies.concat([...this.symbols.values()].map(s => s.enemy).filter(Boolean)).filter(e => e.mesh && e.state !== 'dead' && !e.private);
+    return this.enemies.concat(fieldEnemies(this)).filter(e => e.mesh && e.state !== 'dead' && !e.private);
   }
   // (guest) the host's enemies as just sent: a body for each (made, changed or put away to match), where the host's
   // is, as hurt and as broken as it is - except what a blow of this guest's changed a moment ago and the host has not
@@ -8033,7 +8209,7 @@ export class CombatSystem {
     // (a boss fight that guest did not join, or watches fallen)
     if (e.battle?.coopIn && (!e.battle.coopIn.has(from) || e.battle.coopDead?.has(from))) return false;
     if (!e.battle) {
-      const sym = [...this.symbols.values()].find(s => s.enemy === e);
+      const sym = this.fieldSymbolOf(e);
       // (a roaming boss: a guest's blow begins its fight only by the server's rules - else the host goes in first)
       if (sym && !G.coop?.rules?.guestStartsBoss && this.symbolIsBoss(sym)) return false;
       if (sym && this.leadBoss(sym)) { this.engage(sym.ev, true); return false; }      // (the host is asked first)
@@ -8072,7 +8248,7 @@ export class CombatSystem {
   // (the developer's world) a hallucination this player runs that the one who struck it sees too
   hallEnemyFor(id, from) {
     if (!G.coop?.world || !from) return null;
-    return this.enemies.concat([...this.symbols.values()].map(s => s.enemy).filter(Boolean))
+    return this.enemies.concat(fieldEnemies(this))
       .find(e => e.private && e.netId === id && e.mesh && e.state !== 'dead' && G.coop.peerSees(from, e.hallKey)) || null;
   }
   // (guest) a copy of the host's enemy moving here on its own, as the host's does there: through the air in a leap, in
@@ -8185,7 +8361,7 @@ export class CombatSystem {
             const actor = G.state.party.leader(), skill = this.skillArm?.skill || this.skillByState(actor, this.playerAttackSkill(actor));
             const eligible = this.bonusSkillEligible(skill) && (!this.skillArm || !this.preparedReason(actor, skill, this.skillArm.prepared));
             const action = this.beginPlayerAction(eligible, { recovery: 0.45, targeted: true });
-            if (action) stroke = this.vrStrokeAction = { action, hits: new Set(), completed: false };
+            if (action) stroke = this.vrStrokeAction = { action, hits: new Set(), completed: false, dodgeToken: this.skillArm ? null : this.dodgeToken() };
           }
           if (!stroke && this.armedWide()) {
             const action = this.beginPlayerAction(this.bonusSkillEligible(this.skillArm.skill), { recovery: 0.45, targeted: true });
@@ -8201,7 +8377,7 @@ export class CombatSystem {
               const brk = this.breakArmed();
               if (brk) this.breakOnHit(e, brk, this.prevTip);
               else {
-                this.playerHitEnemy(e, power, false, this.prevTip, { melee: true, strong, charge, critBonus: speed > needSpeed + 4.5 ? 0.35 : 0 });
+                this.playerHitEnemy(e, power, false, this.prevTip, { melee: true, strong, charge, dodgeToken: stroke.dodgeToken, critBonus: speed > needSpeed + 4.5 ? 0.35 : 0 });
               }
               G.input.haptic('right', 0.9, 70);
               this.useStamina((charge >= 0.35 ? CHARGED_STAMINA : BLOW_STAMINA_VR) / this.weaponPace, 0.8);
@@ -8246,7 +8422,7 @@ export class CombatSystem {
           const duration = DESK_SWING / ((this.weaponPace || 1) * this.blowRate());
           const action = this.beginPlayerAction(eligible, { active: duration * 0.7, recovery: duration, targeted: true });
           if (!action) return;
-          this.swing = { t: 0, hit: new Set(), charge, duration, action };
+          this.swing = { t: 0, hit: new Set(), charge, duration, action, dodgeToken: this.skillArm ? null : this.dodgeToken() };
           if (!this.weapon.userData.fist) this.deskSwing.begin(this.swing, G.time);
           this.useStamina((charge >= 0.35 ? CHARGED_STAMINA : BLOW_STAMINA) / (this.weaponPace || 1), 0.7);
           G.audio?.playSe(G.seAt('Wind7', 60, charge >= 0.35 ? 100 : 140));
@@ -8275,7 +8451,7 @@ export class CombatSystem {
               s.hit.add(e);
               const brk = this.breakArmed();
               if (brk) this.breakOnHit(e, brk, head);
-              else this.playerHitEnemy(e, this.stamina > 0.1 ? 1 : 0.5, false, head, { melee: true, charge: s.charge || 0, critBonus: 0.08 });
+              else this.playerHitEnemy(e, this.stamina > 0.1 ? 1 : 0.5, false, head, { melee: true, charge: s.charge || 0, dodgeToken: s.dodgeToken, critBonus: 0.08 });
             }
           }
         }
@@ -8349,6 +8525,7 @@ export class CombatSystem {
     const k = 0.5 + 0.5 * Math.sin(G.time * 10);
     let r = Math.max(ch * 0.55, buff ? 0.4 + 0.2 * k : 0), g = Math.max(ch * 0.55, buff ? 0.15 + 0.08 * k : 0), b = Math.max(ch * 0.6, buff ? 0.03 : 0);
     if (this.skillArm) r = Math.max(r, 0.32 + 0.28 * (0.5 + 0.5 * Math.sin(G.time * 8)));     // a weapon art waits: red
+    else if (this.dodgeToken()) { g = Math.max(g, 0.52 + 0.22 * k); b = Math.max(b, 0.78); }
     // (리포스트 of my own - blows slipped and answered: a pale flicker)
     if (this.slipStance(G.state.party.leader())) { const p = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(G.time * 13)); r = Math.max(r, p); g = Math.max(g, p); b = Math.max(b, p * 1.15); }
     const key = `${r.toFixed(2)},${g.toFixed(2)},${b.toFixed(2)},${this.weapon.uuid}`;
@@ -8702,7 +8879,7 @@ export class CombatSystem {
   resolveBreak(e, skill, src) {
     if (!e.alive || this.heldBoss(e)) return;
     if (!e.battle) {
-      const sym = [...this.symbols.values()].find(x => x.enemy === e);
+      const sym = this.fieldSymbolOf(e);
       if (sym) this.engage(sym.ev, true);
     }
     const at = this.hitPoint(e, src);
@@ -8856,7 +9033,7 @@ export class CombatSystem {
     if (this.heldBoss(e)) return;
     const actor = G.state.party.leader();
     if (!e.battle) {
-      const sym = [...this.symbols.values()].find(s => s.enemy === e);
+      const sym = this.fieldSymbolOf(e);
       if (sym) this.engage(sym.ev, true);
     }
     const bef = skill.effects.find(f => f.code === 21 && (f.data_id === 7 || f.data_id === 8));
@@ -9156,8 +9333,9 @@ export class CombatSystem {
     this.rangedCooldown = recovery;
     this.confusionAction = forcedAttack;
     const brk = forcedTarget ? null : this.breakArmed(); // (fired with Break held: the first shot carries the Break)
-    this.fireShot(kind, n > 1, brk, { forcedTarget, forcedAttack });
-    for (let i = 1; i < n; i++) this.later(i * BURST_GAP * 1000, () => this.fireShot(kind, true, null, { forcedTarget, forcedAttack }),
+    const dodgeToken = forcedTarget || forcedAttack || brk || this.skillArm ? null : this.dodgeToken();
+    this.fireShot(kind, n > 1, brk, { forcedTarget, forcedAttack, dodgeToken });
+    for (let i = 1; i < n; i++) this.later(i * BURST_GAP * 1000, () => this.fireShot(kind, true, null, { forcedTarget, forcedAttack, dodgeToken }),
       { battle: forcedTarget?.battle, valid: () => this.forcedAttackValid(forcedAttack) && (!forcedTarget || forcedTarget.alive && !forcedTarget.hidden) });
     this.finishPlayerAction(action, DESK_ACT + tail);
     return true;
@@ -9203,7 +9381,7 @@ export class CombatSystem {
     return true;
   }
   // one round of kind 'gun' | 'bow' | 'magic' (skill: a skill's shot, one hit of it - fireSkillShot)
-  fireShot(kind, one, breakSkill, { skill = null, volley = null, forcedTarget = null, forcedAttack = null } = {}) {
+  fireShot(kind, one, breakSkill, { skill = null, volley = null, forcedTarget = null, forcedAttack = null, dodgeToken = null } = {}) {
     if (!this.weapon || this.disarmed) return;
     const bow = kind === 'bow', magic = kind === 'magic';
     const from = this.muzzle();
@@ -9212,7 +9390,7 @@ export class CombatSystem {
       : ray ? ray.dir : this.deskShotDir(from);      // (PC: to what the cross in the middle of the view covers)
     this.spawnProjectile(from, dir, { speed: bow ? 18 : 16, color: magic ? 0x6688ff : 0xffe0a0, owner: 'player', power: 0.9, homing: 0, breakSkill, one, usable: skill, volley,
       staff: magic && !skill ? STAFF_BURST : 0, breakArm: breakSkill ? this.breakArm : null, menuWeaponContext: breakSkill ? this.breakArm?.menuWeaponContext : null,
-      target: forcedTarget, normalAttackOnly: !!forcedTarget, forcedAttack,
+      target: forcedTarget, normalAttackOnly: !!forcedTarget, forcedAttack, dodgeToken,
       ...(bow ? { mesh: this.arrowMesh(), align: true } : { style: magic ? 'arcane' : 'bullet', tint: magic ? 0x6688ff : null }) });
     // (a gun: the flash at its muzzle, as an enemy's has)
     if (!bow && !magic) this.spawnGlow(from.clone().addScaledVector(dir, 0.06), { color: 0xffd890, size: 0.3, life: 0.07, grow: 1.6 });

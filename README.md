@@ -44,9 +44,11 @@ Turn off **Free magic** to test the MP costs.
 - **Spend a Bonus Action.** In solo combat, press **Y** to turn stored charges into [Time Fracture](docs/game-mechanics.md#bonus-actions-and-time-fracture). Each charge buys two seconds and one action, up to eight seconds. In VR, hold the left grip and click the right stick.
 - **Choose what to undo.** The separate **Time** spell costs 25 MP plus 6 MP per second at base rates. It can rewind debris, water and recent movement. HP, loot, completed kills and quest progress stay as they are.
 
-> **Gear-based recovery in [v0.2.60](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.60)**
+> **Dodge and counter in [v0.2.61](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.61)**
 >
-> In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even while standing still outside battle. HP and MP each need their own regeneration source. Neither has free base recovery.
+> Open a fight from range, then watch the enemy's warning. If it turns pale and pauses, the boss is [feinting](docs/game-mechanics.md#boss-feints). Wait for the fill to move again. Dodge in the last 150 ms, then land a basic weapon hit while your weapon glows cyan for a [Dodge Counter](docs/game-mechanics.md#perfect-dodge-and-dodge-counter).
+
+In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even while standing still outside battle. HP and MP each need their own regeneration source. Neither has free base recovery.
 
 ## Download
 
@@ -63,6 +65,8 @@ Steam Deck gameplay and controller mapping remain unverified. Use Windows for PC
 1. On Windows 10 or 11, open the app. It looks for BLACK SOULS II automatically and fills in the game folder. If it finds several copies, choose one. If it finds none, click **Browse** and choose the folder containing `Game.exe`.
 2. Select **Play on PC**, then click **Launch on PC**. Keep the launcher open while playing.
 3. Click inside the game window to use the mouse.
+
+PC play now defaults to the built-in **Electrobun** window with WebView2. On upgrade, your previous browser choice carries over to VR. To use Chrome or Edge on PC, choose it under **Advanced options** and launch. The launcher remembers each mode separately.
 
 | Action | Control |
 | --- | --- |
