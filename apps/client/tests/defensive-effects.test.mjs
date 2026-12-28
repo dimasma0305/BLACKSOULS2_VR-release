@@ -18,11 +18,12 @@ class Battler extends BattlerBase {
   constructor(features = [], note = '') { super(); this.gear = { features, note }; this.hp = 1000; this.mp = 100; }
   paramBase(i) { return [1000, 100, 100, 10, 100, 10, 10, 10][i]; }
   featureObjects() { return [{ features: [trait(22, 0, 1)], note: '' }, this.gear, ...super.featureObjects()]; }
+  armors() { return [this.gear]; }
   skillCostPayable() { return true; }
   skillSealed() { return false; }
 }
 function environment(t, features = [], note = '') {
-  const saved = { ...G }, data = { states: $data.states, skills: $data.skills, system: $data.system };
+  const saved = { coop: null, terrain: null, xrAway: false, ...G }, data = { states: $data.states, skills: $data.skills, system: $data.system };
   t.after(() => { Object.assign(G, saved); Object.assign($data, data); });
   $data.states = [null, { id: 1, restriction: 4, features: [] }, { id: 2, features: [], min_turns: 2, max_turns: 2, auto_removal_timing: 2 }];
   $data.states[13] = { id: 13, restriction: 4, features: [] };
@@ -380,4 +381,138 @@ test('player equipment regeneration, state/buff expiry and pause gating remain a
   combat.updateActorStates(2, true); assert.equal(actor.hp, 500); assert.equal(actor.buffs[3], 1); assert.equal(actor.isState(2), true);
   combat.updateActorStates(2, false); assert.equal(actor.buffs[3], 0); assert.equal(actor.isState(2), false);
   combat.updateActorStates(4, false); assert.equal(actor.hp, 530); assert.equal(actor.mp, 55);
+});
+
+test('no free HP or MP when idle, walking or fighting, even with high maximums', t => {
+  const { actor, combat } = environment(t);
+  actor.paramBase = i => [999999, 9999][i];
+  actor.hp = 500; actor.mp = 0;
+  combat.updateActorStates(12, false);
+  G.state.party.steps = 20; combat.onPlayerStep();
+  assert.deepEqual([actor.hp, actor.mp], [500, 0]);
+  combat.battles = [{}];
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [500, 0]);
+});
+
+test('HP gear ticks across battle boundaries and stops when replaced by MP-only gear', t => {
+  const { actor, combat } = environment(t, [trait(22, 7, 0.03)]);
+  actor.hp = 500; actor.mp = 0;
+  combat.updateActorStates(1, false);
+  combat.battles = [{}];
+  for (let i = 0; i < 60; i++) combat.updateActorStates(1 / 60, false);
+  combat.battles = [];
+  G.state.party.steps = 20; combat.onPlayerStep();
+  assert.deepEqual([actor.hp, actor.mp], [500, 0]);
+  combat.updateActorStates(4, false);
+  assert.deepEqual([actor.hp, actor.mp], [530, 0]);
+  actor.gear.features = [trait(22, 8, 0.05)];
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [530, 5]);
+  combat.battles = [{}];
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [530, 10]);
+});
+
+test('MP needs a regeneration source even at high stats, and unequipping the ring ends timed recovery', t => {
+  const { actor, combat } = environment(t, [trait(22, 7, 0.03)]);
+  actor.paramBase = i => [1000, 9999][i];
+  actor.mp = 0;
+  for (const battles of [[], [{}]]) {
+    combat.battles = battles;
+    combat.updateActorStates(12, false);
+    assert.equal(actor.mp, 0);
+  }
+  actor.gear.features = [trait(22, 8, 0.05)];
+  combat.updateActorStates(6, false);
+  assert.equal(actor.mp, 499);
+  combat.battles = [];
+  combat.updateActorStates(6, false);
+  assert.equal(actor.mp, 998);
+  actor.gear.features = [];
+  combat.updateActorStates(12, false);
+  assert.equal(actor.mp, 998);
+});
+
+test('without regeneration gear native buffs keep their original step and combat ticks', t => {
+  const { actor, combat } = environment(t);
+  $data.states[2].features = [trait(22, 7, 0.02), trait(22, 8, 0.05)];
+  actor.addState(2); actor.hp = 500; actor.mp = 0;
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [500, 0]);
+  G.state.party.steps = 20; combat.onPlayerStep();
+  assert.deepEqual([actor.hp, actor.mp], [520, 5]);
+  combat.battles = [{}]; combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [540, 10]);
+});
+
+test('weapon regeneration rounds down, caps at maximum and never revives the dead', t => {
+  const { actor, combat } = environment(t);
+  actor.weapons = () => [actor.gear];
+  actor.armors = () => [];
+  actor.gear.features = [trait(22, 7, 0.03)];
+  actor.paramBase = i => [450, 90][i];
+  actor.hp = 400; actor.mp = 0;
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [413, 0]);
+  actor.hp = 449; actor.mp = 89;
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [450, 89]);
+  actor.hp = 0; actor.mp = 0;
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [0, 0]);
+  actor.hp = 1;
+  combat.updateActorStates(1, false);
+  assert.deepEqual([actor.hp, actor.mp], [1, 0]);
+  actor.paramBase = i => [450, 0][i];
+  combat.updateActorStates(6, false);
+  assert.equal(actor.mp, 0);
+});
+
+test('time stop, rewind, headset removal, transfers and Time Fracture cannot fund recovery', t => {
+  const { actor, combat } = environment(t, [trait(22, 7, 0.03), trait(22, 8, 0.05)]);
+  actor.hp = 500; actor.mp = 10; combat.battles = [{}];
+  combat.updateActorStates(0.5, false);
+  combat.cheat = { still: { back: 0 } };
+  combat.updateActorStates(6, false);
+  combat.cheat.still.back = 3;
+  combat.updateActorStates(6, false);
+  combat.cheat.still = null;
+  combat.fracture = { active: true };
+  combat.updateActorStates(6, false);
+  combat.fracture.active = false;
+  G.xrAway = true; combat.updateActorStates(6, false); G.xrAway = false;
+  G.map.transferring = true; combat.updateActorStates(6, false); G.map.transferring = false;
+  assert.deepEqual([actor.hp, actor.mp], [500, 10]);
+  combat.updateActorStates(5.5, false);
+  assert.deepEqual([actor.hp, actor.mp], [530, 15]);
+});
+
+test('negative traits suppress only the affected pool and retain step and combat drains', t => {
+  const { actor, combat } = environment(t, [trait(22, 7, -0.05)]);
+  actor.hp = 60; actor.mp = 12;
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [60, 12]);
+  G.state.party.steps = 20; combat.onPlayerStep();
+  assert.deepEqual([actor.hp, actor.mp], [10, 12]);
+  combat.battles = [{}];
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [1, 12]);
+  actor.gear.features = [trait(22, 8, -0.2)];
+  combat.updateActorStates(6, false);
+  assert.deepEqual([actor.hp, actor.mp], [1, 0]);
+});
+
+test('co-op and scripted stages retain the original trait-only recovery', t => {
+  const { actor, combat } = environment(t, [trait(22, 7, 0.03), trait(22, 8, 0.05)]);
+  for (const mode of ['coop', 'terrain']) {
+    G.coop = { active: mode === 'coop' }; G.terrain = { set: mode === 'terrain' };
+    actor.hp = 500; actor.mp = 0; combat.battles = [];
+    combat.updateActorStates(6, false);
+    assert.deepEqual([actor.hp, actor.mp], [500, 0]);
+    G.state.party.steps = 20; combat.onPlayerStep();
+    assert.deepEqual([actor.hp, actor.mp], [530, 5]);
+    combat.battles = [{}]; combat.updateActorStates(6, false);
+    assert.deepEqual([actor.hp, actor.mp], [560, 10]);
+  }
 });

@@ -1,101 +1,66 @@
 # BLACK SOULS II VR
 
-Unofficial fan mod for playing BLACKSOULS II in first person on your Windows PC
-or with a PC VR headset. Not affiliated with the original developer or publisher.
-No game files included - you need the original game.
+**Play BLACK SOULS II in first person on a Windows PC or PC VR headset.**
 
-Meta Quest 3 connects through Quest Link, Air Link or Virtual Desktop.
+[Download the latest release](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/latest) · [PC setup](#play-on-your-pc) · [Quest 3 setup](#play-on-meta-quest-3) · [Linux preview](apps/desktop/linux/README.md) · [Spell book](docs/game-mechanics.md#cheat-magic-and-mp)
+
+![Explosion tears up a road at night, throwing chunks of earth and stone past the player](docs/screenshots/sandbox-explosion.jpg)
+
+*Explosion at full charge in Sandbox. See the chunks of road in the air? You can rewind them.*
+
+This is a **modified community fork** of [Lobewarms’ original VR mod](https://github.com/Lobewarms/BLACKSOULS2_VR-release).
+It’s free, unofficial and unaffiliated with the game’s developer or publisher.
+**You need your own copy of BLACK SOULS II.** No original game files are included.
+
+## Cut a tower in half, then put it back
+
+Choose **Sandbox** on the title screen. It gives you a separate character, a lake,
+a field of breakable buildings and a place to experiment without touching your story save.
+
+| 1. Draw two cuts | 2. Watch the roof slide |
+| --- | --- |
+| ![Two bright Cleave strokes cross the stone tower](docs/screenshots/sandbox-cleave.jpg) | ![The roof and upper floor slide down a diagonal cut as the wall falls](docs/screenshots/sandbox-collapse.jpg) |
+| **3. Wind the fall backward** | **4. Stop when the tower is whole** |
+| ![The Time spell draws a detached roof back above the broken tower](docs/screenshots/sandbox-rewind.jpg) | ![The tower and arch stand intact again while Time is stopped](docs/screenshots/sandbox-restored.jpg) |
+
+1. Walk toward the red roof. Press **B**, choose **Cleave** and drag across the tower with the left mouse button. Draw up to three lines. Tap to cut.
+2. As the tower falls, switch to **Time**. Tap to stop the world, then hold to rewind. Release to inspect the frozen scene. Tap again to resume.
+3. Try the same spot with **Explosion**. Hold until all six circles form. Let go early and the spell fizzles.
+
+These [desktop captures](docs/screenshots/README.md#sandbox-destruction-and-rewind) use **Free magic** and boosted stats.
+To try a different build, open **Tab → Mod tools → Sandbox → Player stats**.
+Turn off **Free magic** to test the MP costs.
+
+## In the story
+
+| Nameless Forest near Hanover | Carroll River |
+| --- | --- |
+| ![First-person view through the trees of Nameless Forest](docs/screenshots/gameplay-0.2.33-forest.png) | ![Fungi from Yuggoth in Carroll River with a Sleep icon below the enemy health bar](docs/screenshots/gameplay-0.2.33-combat.png) |
+
+*Earlier desktop captures from v0.2.33. The current build uses the original 2D artwork for living enemies, NPCs and companions.*
+
+- **Get close or spend MP.** Time a guard, dodge past a swing, or choose from [49 solo spells](docs/game-mechanics.md#cheat-magic-and-mp). Cleave scales with ATK. Explosion scales with MAT. At base prices, a Cleave drawing costs 22 MP and a fully charged Explosion costs 32 MP.
+- **Use the ground.** Cut a bank and watch water fill the crater as the lake level drops. Freeze a path, set grass on fire or knock the support out from under a building. On supported solo maps, destruction is always active. Breaking a barrier leaves the original quest and travel conditions in place.
+- **Spend a Bonus Action.** In solo combat, press **Y** to turn stored charges into [Time Fracture](docs/game-mechanics.md#bonus-actions-and-time-fracture). Each charge buys two seconds and one action, up to eight seconds. In VR, hold the left grip and click the right stick.
+- **Choose what to undo.** The separate **Time** spell costs 25 MP plus 6 MP per second at base rates. It can rewind debris, water and recent movement. HP, loot, completed kills and quest progress stay as they are.
+
+> **On the main branch, after v0.2.59**
+>
+> In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even while standing still outside battle. HP and MP each need their own regeneration source. Neither has free base recovery.
 
 ## Download
 
-**[Download for Windows](../../releases/latest)**
+Get the **Windows setup EXE** or **portable ZIP** from the [latest release](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/latest).
+Run setup and open **BLACK SOULS II VR** from the Start menu. For the portable
+version, extract the ZIP outside your original game folder and run `BLACKSOULS_VR/BlacksoulsVR.exe`.
+The package includes setup and controls in English, Japanese, Korean, Simplified Chinese and Russian.
 
-Prefer a ZIP? Download the **portable ZIP** from the same release page.
-Setup and controls are in the README / CONTROLS files inside the ZIP
-(English, Japanese, Korean, Simplified Chinese and Russian).
-
-Run the installer, then open **BLACK SOULS II VR** from the Start menu.
-A desktop shortcut is optional during setup.
-
-## Gameplay screenshots
-
-Desktop gameplay captures from v0.2.33 and an isolated v0.2.45 Skills preview,
-with an initialized character and player portrait. Stats and appearance depend
-on your save.
-
-### First-person exploration
-
-Explore Nameless Forest near Hanover from a first-person view.
-
-![First-person exploration near Hanover with the player portrait visible in the HUD](docs/screenshots/gameplay-0.2.33-forest.png)
-
-### HUD and area map
-
-Library Dream, with a translucent status HUD and circular minimap.
-
-![Library Dream gameplay with the player portrait, translucent HUD and circular minimap](docs/screenshots/gameplay-0.2.33-hud.png)
-
-### Combat and status effects
-
-Facing Fungi from Yuggoth in Carroll River. Fairy Powder puts an enemy to Sleep;
-the game's status icon appears beneath its health bar.
-
-![Combat in Carroll River with enemy names, health bars, the Sleep status icon and the player portrait](docs/screenshots/gameplay-0.2.33-combat.png)
-
-### Familiar menus
-
-Manage items, skills and equipment through the original-style menu.
-
-![Original-style menu showing the full player portrait, items, skills and equipment](docs/screenshots/gameplay-0.2.33-menu.png)
-
-### Skills and character profile
-
-Press **R** to browse skills beside your stats and complete active effects.
-Pin favorites with **F**, change categories with **← / →**, or press **/** to search.
-Click or press **Enter** to use a skill directly; **Q** opens quick-slot assignment.
-Costs, cooldowns and unavailable-skill reasons update while browsing.
-Skill cooldowns and action recovery pause while R is open. Using an action,
-including healing or buffing, returns you to gameplay; reopening R pauses its
-remaining cooldown again. Field utility that uses no action can stay open.
-
-**Weapon Arts** includes skills from compatible weapons, pistols and shields in
-your bag. R switches to the item shown for that action, then returns to your
-equipped gear. Costs and delayed hits use that item's stats and effects. To put
-a skill borrowed only from bag equipment in a quick slot, equip its source first.
-
-This isolated v0.2.45 preview uses a copied character and original game artwork;
-it does not write game saves or achievements.
-
-![R Weapon Arts showing Drake Sword's Dragon Shockwave, its source item, costs and normal character profile](docs/screenshots/weapon-skills-0.2.45-owned-arts.png)
-
-## Gameplay video
-
-[![Watch the original BLACK SOULS II VR gameplay video](https://img.youtube.com/vi/J8WaV70g5cc/maxresdefault.jpg)](https://www.youtube.com/watch?v=J8WaV70g5cc)
-
-[Watch on YouTube](https://www.youtube.com/watch?v=J8WaV70g5cc).
-This video shows an earlier version; the current interface and features may differ.
-
-## Features
-
-- A Windows installer, automatic game-folder discovery and updates from this project's releases.
-- Separate PC and VR layouts, clearer translucent HUD panels and a circular area minimap.
-- Familiar original-style menus, readable dialogue choices and the game's own status icons.
-- Gameplay fixes for equipment effects, consumables, pickups and dialogue.
-- Corrections to terrain, floating scenery, area skies and environmental colours.
-- Earned Steam achievement support when playing a compatible Steam copy.
-- Export a mod save for continuing in the original 2D game.
-- Macros that change equipment, use items and cast skills from a single quick slot.
-- A rule editor for your own map, companion, enemy, equipment and skill rules (its text is in Korean).
-
-To return to the original game, choose **Export to an original save** on the title
-screen. Choose your mod save and an original slot, then open the export folder.
-Copy the generated Save01–16.rvdata2 file into the original game's folder.
-At least one existing original save is needed as a template. Exports are kept
-separately in `saves/to_original`; the app keeps the previous export as a backup.
+The [Linux x64 preview](apps/desktop/linux/README.md) bundles Chromium and uses Wine with .NET Framework support for the game service.
+Steam Deck gameplay and controller mapping remain unverified. Use Windows for PC VR.
 
 ## Play on your PC
 
-1. Open the app. It looks for BLACK SOULS II automatically and fills in the game folder. If it finds several copies, choose one. If it finds none, click **Browse** and choose the folder containing `Game.exe`.
+1. On Windows 10 or 11, open the app. It looks for BLACK SOULS II automatically and fills in the game folder. If it finds several copies, choose one. If it finds none, click **Browse** and choose the folder containing `Game.exe`.
 2. Select **Play on PC**, then click **Launch on PC**. Keep the launcher open while playing.
 3. Click inside the game window to use the mouse.
 
@@ -106,10 +71,13 @@ separately in `saves/to_original`; the app keeps the previous export as a backup
 | Attack / guard | Left / right mouse button |
 | Interact | E or Enter |
 | Dodge | Space |
+| Jump / double jump in solo play | C / C again near the peak |
 | Menu / cancel | Tab / Esc |
 | Area map | N |
 | Skills / favorites | R |
-| Cheat magic (single player) | B |
+| Solo spell book | B |
+| Time Fracture with stored Bonus Actions | Y |
+| Mod tools | F1 while the menu is open |
 
 ## Play on Meta Quest 3
 
@@ -118,37 +86,77 @@ separately in `saves/to_original`; the app keeps the previous export as a backup
 3. In the launcher, choose your game folder, select **Play in VR** and click **Launch in VR**.
 4. Click **ENTER VR** at the bottom of the game window and put on your headset.
 
-Quest requires the PC to run the game; this download does not install on the headset.
+The game runs on your PC. A standalone Quest cannot launch it.
 To collect a world item, bring your right hand close and squeeze the grip.
-An empty left hand can also collect items; holding a shield keeps its guard control.
+An empty left hand can also collect items. Holding a shield keeps its guard control.
 Successful grabs give a short vibration. Flick the right stick down for normal
 interactions with items, people and doors.
 See [all controls](docs/upstream/CONTROLS_en.txt) for the controller buttons.
 
+## More ways to play
+
+<details>
+<summary><strong>Skills, favorites and borrowed Weapon Arts</strong></summary>
+
+Press **R** to browse skills, character stats and active effects. Pin favorites with
+**F**, switch categories with **← / →**, or press **/** to search. Click or press
+**Enter** to use a skill. **Q** opens quick-slot assignment. The browser shows
+costs, cooldowns and why a skill is unavailable. Opening it pauses skill cooldowns
+and action recovery. Using an action returns you to play.
+
+**Weapon Arts** includes skills from compatible weapons, pistols and shields
+in your bag. The character borrows the item for the action, then returns to
+their usual equipment. Costs and delayed hits use the borrowed item's stats.
+To assign the skill to a quick slot, equip its source first.
+
+![Dragon Shockwave from an owned Drake Sword beside the character profile](docs/screenshots/weapon-skills-0.2.45-owned-arts.png)
+
+*Isolated Skills preview from v0.2.45.*
+
+</details>
+
+<details>
+<summary><strong>HUD, menus and shortcuts</strong></summary>
+
+| Library Dream | Equipment and status |
+| --- | --- |
+| ![Library Dream with translucent status panels and a circular minimap](docs/screenshots/gameplay-0.2.33-hud.png) | ![Original-style item, skill and equipment menu with the character portrait](docs/screenshots/gameplay-0.2.33-menu.png) |
+
+*Desktop screenshots from v0.2.33.*
+
+Open **Menu → Mod tools → Macros** to change equipment, use items and cast spells
+from one quick slot. Mod tools also includes co-op, the map and display settings.
+The separate rule editor lets you customize maps, companions, enemies, equipment
+and skills. Its interface is in Korean.
+
+</details>
+
+<details>
+<summary><strong>Saves, updates and Steam achievements</strong></summary>
+
+Mod saves live in the `saves` folder beside the Windows launcher. Setup keeps them
+during upgrades and uninstall. Use **Check for updates** in the launcher to find a
+new release. For Steam achievements, use a compatible Steam copy and stay signed in.
+
+To continue in the original 2D game, choose **Export to an original save** on the
+title screen. Choose your mod save and an original slot, then open the export folder.
+You need at least one original save as a template. The mod writes exports to
+`saves/to_original` and backs up the previous export. Back up your original slot
+before copying the generated `Save01–16.rvdata2` file into the game's folder.
+
+</details>
+
+[Watch the original gameplay video on YouTube](https://www.youtube.com/watch?v=J8WaV70g5cc) · [Read the mechanics guide](docs/game-mechanics.md) · [See the screenshot gallery](docs/screenshots/README.md)
+
 ## Help
 
-The app checks common game folders, Downloads, Desktop, Documents and Steam libraries.
-It remembers your selected folder after you launch the game.
+- **The launcher can’t find the game.** Choose **Browse** and select the folder containing `Game.exe`. The launcher remembers it after you launch.
+- **The PC window won’t open.** In **Advanced options**, select Chrome or Edge if the Electrobun window fails. The built-in window uses the WebView2 Runtime. Supported PCs use WebGPU with a WebGL 2 fallback.
+- **VR NOT SUPPORTED appears.** Start Quest Link or SteamVR first. Close the game window and launch VR again with an up-to-date Chrome or Edge.
+- **The headset won’t connect.** Keep the headset awake. If connection or shutdown stalls, choose **Reset VR connection** when offered. Wait for confirmation before trying again. If that fails, save if possible and reopen the game window. If Quest Link itself freezes, restart the headset and Link.
+- **Tiles or emotes are missing.** Installing the optional RPG Maker VX Ace RTP may help.
 
-- **What do I need?** Windows 10/11, an up-to-date Chrome or Edge, and your original game.
-- **VR NOT SUPPORTED?** Start Quest Link or SteamVR first, close the game window, then click **Launch** again.
-- **VR is still connecting?** Keep the headset ready and follow the progress message. Cancel keeps the unfinished connection owned until it closes. If a connection or exit stalls, use **Reset VR connection** when offered; wait for confirmation before entering again. If recovery cannot confirm closure, save if possible and reopen the game window. If Quest Link itself is frozen, restart the headset and Link, and check warnings in the Meta Link PC app.
-- **Missing tiles or emotes?** Installing the optional RPG Maker VX Ace RTP may help.
-- **Navigation:** PC has a circular, translucent minimap with your position, facing direction and exits. Press **N** or open **Mod tools → Map** for the full area map. In VR, look above your left controller. Use **Back** or **B** to return. Hide the minimap in **Mod tools → Settings → Combat / display settings**.
-- **PC and VR layouts:** PC has larger menus and a fixed screen HUD. VR keeps menus in front of you and the HUD above your left controller. Switching modes changes both the layout and the control hints.
-- **Menus:** The original layout returns: Items, Skills, Equipment, Status, Covenants, Save and Game End on the left, character details on the right. Use the mouse or arrows and **Enter / Z**. **Esc / X** goes back. Scroll long lists with the wheel or scrollbar. Open the separate **Mod tools** button (or **F1** while the menu is open) for Map, Load, Co-op and Settings.
-- **PC HUD:** Translucent panels use the original battle portrait strip, gauges and status icons. Resources stay in a fixed corner; priority effects stay visible above them. Open **Menu → Status** for every effect. Item pickups appear quietly at the lower right and repeated gains combine.
-- **Status effects:** Nearby enemies show their name, health and effects overhead. VR keeps the wrist HUD; extra effects cycle into view and **Menu → Status** shows the complete list.
-- **Macros:** Open **Menu → Mod tools → Macros**, choose **New macro** and add its steps. Put the macro in a quick slot to use it.
-- **Held equipment:** PC weapons rest low at the side and disappear during menus and dialogue, keeping the room and people in view.
-- **Stats and speed:** Equipment changes combat stats, damage, resistances and on-hit effects. AGI affects formulas that use it; walking speed is controlled separately by Run like Dodo. Extra-action bonuses shorten desktop and ranged attack recovery. VR melee follows your physical swing.
-- **Weapon stun:** Successful stun effects interrupt enemy attacks and briefly prevent actions. The enemy's effects show the original Stun icon. Listed chances are adjusted by enemy resistance and luck; immune enemies cannot be stunned.
-- **Where are my saves?** Mod saves are in the `saves` folder beside the launcher. Your original game and original saves are not changed. Setup keeps mod saves during upgrades and uninstall.
-- **Updates:** Download new versions from [this project's releases](../../releases). Click **Check for updates** in the launcher. If an update is available, click **Download update**, then open setup when prompted. Your saves are kept.
-
-A [portable ZIP](../../releases) is also available:
-extract it outside your game folder and run `BLACKSOULS_VR/BlacksoulsVR.exe`.
-For more help, see the [full setup guide](docs/upstream/README_en.txt) or [report a problem](../../issues).
+[Full setup guide](docs/upstream/README_en.txt) · [All controls](docs/upstream/CONTROLS_en.txt) · [Report a problem](https://github.com/dimasma0305/BLACKSOULS2_VR-release/issues)
 
 ## Credits
 

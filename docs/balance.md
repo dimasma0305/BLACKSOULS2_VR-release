@@ -6,6 +6,12 @@
 
 The following are design goals and evaluation methods. The [mechanics guide](game-mechanics.md) records the rules currently in the game.
 
+## Passive recovery
+
+The [passive recovery rules](game-mechanics.md#passive-hp-and-mp-recovery) make equipment choice matter. Waiting alone restores nothing. With 1,000 max HP and 100 max MP, 3% HP regeneration gear restores 30 HP every six seconds. A 5% MP regeneration ring restores 5 MP per tick. Replacing the 32 MP spent on Explosion takes seven such ticks without other spending.
+
+Check the same wounded character standing still, moving 20 tiles and fighting. Turn off sandbox Free Magic. Verify that increasing max HP or MP alone gives no recovery. Equip HP regeneration gear, then replace it with an MP regeneration ring and verify that only the matching resource recovers. Verify that Time Stop still pays upkeep while timed gear recovery is suspended.
+
 ## Comparing the spell book to an ordinary swing
 
 Fast, cheap attacks can stay near a basic hit. Aim for roughly 0.5–1.5 swings for quick hits, 2–4 for standard casts or a second of sustained contact, 2–3 per Cleave stroke, 5–10 for heavy casts and 10–25 for finishers. These are tuning targets. Gear, charge, defense, area coverage and the number of contacts change their value. A single soldier strike or defensive shove can be weak. Check a whole summon or the protection bought with that MP before raising individual hits.

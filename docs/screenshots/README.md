@@ -1,4 +1,35 @@
-# Actual upstream versus community version
+# Gameplay screenshots and upstream comparisons
+
+## Sandbox destruction and rewind
+
+### The view across the lake
+
+| Before the cast | Explosion |
+| --- | --- |
+| ![The tower under the stars, seen across the water](sandbox-shore.jpg) | ![A column of fire reflected in the lake as masonry lifts off the ground](sandbox-shockwave.jpg) |
+
+The two shots above share a viewpoint and show the same cast with ATK and MAT
+set to 78. The [closer view on the front page](sandbox-explosion.jpg) comes
+from a separate run with both stats at 180.
+
+### One tower, two strokes
+
+| Cleave | Collapse |
+| --- | --- |
+| ![Two strokes intersect on the tower](sandbox-cleave.jpg) | ![The top section slides away from the remaining stonework](sandbox-collapse.jpg) |
+| **Rewinding** | **Restored** |
+| ![A roof section travels back toward the tower](sandbox-rewind.jpg) | ![The tower and wall are back in place](sandbox-restored.jpg) |
+
+All four frames come from one run with ATK and MAT at 300. The camera stays
+in place while the tower falls and Time brings it back. The sandbox ended
+the rewind with all 10,686 stones standing again.
+
+These are direct 1920 × 1080 captures from the Windows desktop client on
+WebGPU, built from main after v0.2.59. An isolated test session set the
+view, stats and spell inputs with Free magic enabled. The game rendered
+the effects, debris and HUD. Story saves and achievements were untouched.
+
+[Back to the play guide](../../README.md#cut-a-tower-in-half-then-put-it-back)
 
 ## Owned weapon arts preview (v0.2.45)
 
@@ -35,7 +66,7 @@ No saves, achievements, game records or renderer functions are changed by the
 capture controls. The image follows the browser's1020x1004 viewport; the runtime
 source is pinned in the comparison section below. No headset playtest is claimed.
 
-## Current gameplay previews (v0.2.33)
+## Earlier gameplay previews (v0.2.33)
 
 The main README uses these newer standalone gameplay captures. They use the
 v0.2.33 production renderer at runtime commit

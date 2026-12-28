@@ -70,6 +70,16 @@ Save the game to keep changes for that character in that VR save. Co-op suspends
 
 Start in `combat/combat.js`, `combat/menu-weapon-skills.js` and `game/state.js`. Check `entities/player.js` for movement, dodge and interaction.
 
+### Passive HP and MP recovery
+
+**Base HP and MP regeneration are both zero.** In solo play and the sandbox, equipping a weapon or armor with HP regeneration lets the living party leader recover HP every six seconds, even standing still outside battle. MP regeneration gear does the same for MP. Each resource needs its own bonus. Entering or leaving battle keeps the same timer.
+
+Each tick restores the net positive regeneration percentage of the corresponding maximum, rounded down. Recovery stops at the maximum and cannot revive a fallen character. Without matching gear, native effects such as spells and oaths keep their original timing of six seconds in battle or 20 steps outside battle.
+
+Drains still apply every six seconds in combat and every 20 map steps outside combat. Walking cannot award a second recovery tick. Damage floors still apply on contact.
+
+Menus, dialogue, headset removal, Time Fracture, Time Stop and rewind suspend the solo recovery clock. Map resets and changing leaders start a fresh timer. Co-op and scripted stage sets keep the original trait-only rules. Enemy regeneration is unchanged. Sandbox Free Magic still fills MP immediately.
+
 ## Jumping, water and falling masonry
 
 In solo play, press **C** or flick the **right stick up**. Jump again near the peak to clear a higher wall. The first jump starts at 6 m/s and the second at 7.2 m/s. At normal gravity that gives about 1.8 m on the first jump and 4.4 m total with good timing. The sandbox allows a third jump and holding jump slows the descent. Jumping costs no MP.

@@ -188,6 +188,15 @@ const GUN_BREAK_RANGE = 24;
 // the player's own buffs (a resin, a skill) wear off like in a battle of the original: a turn is 6 s, as for
 // troop pages (a resin: 10 turns = 60 s)
 const TURN_SECONDS = 6;
+const passiveRecovery = () => !G.coop?.active && !G.coop?.phantom && !G.terrain?.set;
+
+// Equipment switches only the corresponding positive trait to the solo clock.
+function timedRegen(actor, param) {
+  if (!passiveRecovery()) return false;
+  const grants = item => item?.features?.some(f => f.code === 22 && f.data_id === param && f.value > 0);
+  return !!(actor.weapons?.().some(grants) || actor.armors?.().some(grants));
+}
+
 // an enemy's turn, for its states and buffs (원작 턴 수 × 2초)
 const ENEMY_TURN = 2;
 // 흑기사 린다메아 in her duel (inDuel): everything she does this much quicker - wind-ups, rests, her moves' steps, her running
@@ -1121,6 +1130,7 @@ export class CombatSystem {
   // (keepState: a save is being loaded - the fights going away belong to the game left behind, not to it)
   reset({ keepState = false, carry = false } = {}) {
     this.destruction?.reset();
+    this.recoveryClock = null; this.regenT = 0;
     this.confusionAction = this.confusionSwing = null;
     this.poiseWear = 0; this.poiseAt = this.staggerUntil = this.staggerGuardUntil = this.pvpFightUntil = -99;
     this.winded = false; this.attackAskedAt = this.swingingUntil = -99;
@@ -3384,26 +3394,42 @@ export class CombatSystem {
     }
     return out;
   }
-  // HP / MP regeneration (rings, oaths) and slip damage (poison, bleeding, burning, 발광) - VX Ace's regenerate_all: in a
-  // fight a turn's worth every TURN_SECONDS, on the map every 20 steps (onPlayerStep). Slip damage leaves at least 1
-  // HP (the game does not let it kill) and is felt as a blow is: the edges of the view flush red (no shake)
+  // One solo clock spans exploration and battle. Slip damage stays on
+  // the original combat turn / map step clock and never takes the last HP.
   regenerate(actor, dt) {
-    if (this.playerDead || actor.hp <= 0 || !this.inCombat) { this.regenT = 0; return; }
+    if (this.playerDead || actor.hp <= 0 || this.spectating) {
+      this.recoveryClock = null; this.regenT = 0; return;
+    }
+    if (this.fracture?.active || G.xrAway || G.map?.transferring) return;
+    if (!passiveRecovery()) this.recoveryClock = null;
+    else if (!this.cheat?.still) {
+      if (this.recoveryClock?.actor !== actor) {
+        this.recoveryClock = { actor, seconds: 0 };
+      }
+      const clock = this.recoveryClock;
+      clock.seconds += dt;
+      while (clock.seconds >= TURN_SECONDS - 1e-9) {
+        clock.seconds -= TURN_SECONDS;
+        this.regenerateNow(actor, true);
+      }
+    }
+    if (!this.inCombat) { this.regenT = 0; return; }
     this.regenT = (this.regenT || 0) + dt;
     if (this.regenT < TURN_SECONDS) return;
     this.regenT -= TURN_SECONDS;
     this.regenerateNow(actor);
   }
-  regenerateNow(actor) {
+  regenerateNow(actor, gearTick = false) {
     if (this.playerDead || actor.hp <= 0) return;
     const hp = Math.trunc(actor.mhp * actor.hrg), mp = Math.trunc(actor.mmp * actor.mrg);
-    if (hp > 0) actor.hp = Math.min(actor.mhp, actor.hp + hp);
-    else if (hp < 0) {
+    // Native spells and oaths without matching gear keep their turn / step ticks.
+    if (hp > 0 && timedRegen(actor, 7) === gearTick) actor.hp = Math.min(actor.mhp, actor.hp + hp);
+    else if (hp < 0 && !gearTick) {
       const v = Math.min(-hp, Math.max(0, actor.hp - 1));
       if (v > 0) { actor.hp -= v; this.slipHurt(v); }
     }
-    if (mp > 0) actor.mp = Math.min(actor.mmp, actor.mp + mp);
-    else if (mp < 0) actor.mp = Math.max(0, actor.mp + mp);
+    if (mp > 0 && timedRegen(actor, 8) === gearTick) actor.mp = Math.min(actor.mmp, actor.mp + mp);
+    else if (mp < 0 && !gearTick) actor.mp = Math.max(0, actor.mp + mp);
   }
   // HP lost to poison, a damage floor...: the red edges of a blow taken, a little buzz, the number - no shake
   slipHurt(v) {
@@ -9283,7 +9309,7 @@ export class CombatSystem {
     });
   }
   // a step on the map (player.js) - VX Ace's on_player_walk: a damage floor (a poison swamp) takes 10 HP (times the floor
-  // damage rate; not the last one); every 20 steps HP / MP regenerate or slip away (in a fight it goes by time);
+  // damage rate; not the last one); every 20 steps apply drains and any remaining step-based traits outside battle;
   // states that wear off by walking count down; the stealth counts down
   onPlayerStep() {
     const actor = G.state?.party?.leader();
