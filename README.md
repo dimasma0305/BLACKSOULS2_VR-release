@@ -33,11 +33,11 @@ Turn off **Free magic** to test the MP costs.
 
 ## In the story
 
-| Nameless Forest near Hanover | Carroll River |
+| Abandoned Station Hanover | Carroll River |
 | --- | --- |
-| ![First-person view through the trees of Nameless Forest](docs/screenshots/gameplay-0.2.33-forest.png) | ![Fungi from Yuggoth in Carroll River with a Sleep icon below the enemy health bar](docs/screenshots/gameplay-0.2.33-combat.png) |
+| ![A moss-covered enemy lurks to the left of a tree near the hay cart at Hanover](docs/screenshots/story-hanover.jpg) | ![Mi-Go flashes red as a pink attack warning stretches across the riverbank](docs/screenshots/story-carroll-river.jpg) |
 
-*Earlier desktop captures from v0.2.33. The current build uses the original 2D artwork for living enemies, NPCs and companions.*
+*Spot the enemy to the left of the tree at Hanover? At Carroll River, watch the ground. The pink strip shows where Mi-Go is about to strike. [See both encounters before and during the windup.](docs/screenshots/README.md#story-encounters)*
 
 - **Get close or spend MP.** Time a guard, dodge past a swing, or choose from [49 solo spells](docs/game-mechanics.md#cheat-magic-and-mp). Cleave scales with ATK. Explosion scales with MAT. At base prices, a Cleave drawing costs 22 MP and a fully charged Explosion costs 32 MP.
 - **Use the ground.** Cut a bank and watch water fill the crater as the lake level drops. Freeze a path, set grass on fire or knock the support out from under a building. On supported solo maps, destruction is always active. Breaking a barrier leaves the original quest and travel conditions in place.
@@ -109,20 +109,18 @@ in your bag. The character borrows the item for the action, then returns to
 their usual equipment. Costs and delayed hits use the borrowed item's stats.
 To assign the skill to a quick slot, equip its source first.
 
-![Dragon Shockwave from an owned Drake Sword beside the character profile](docs/screenshots/weapon-skills-0.2.45-owned-arts.png)
+![Dragon Shockwave selected under Weapon Arts with its MP cost and the Drake Sword+5 shown beside the character profile](docs/screenshots/story-weapon-arts.jpg)
 
-*Isolated Skills preview from v0.2.45.*
+*Here, Dragon Shockwave costs 15 MP. The game equips the Drake Sword+5 for the attack and switches back afterward.*
 
 </details>
 
 <details>
 <summary><strong>HUD, menus and shortcuts</strong></summary>
 
-| Library Dream | Equipment and status |
+| Library Dream | Main menu |
 | --- | --- |
-| ![Library Dream with translucent status panels and a circular minimap](docs/screenshots/gameplay-0.2.33-hud.png) | ![Original-style item, skill and equipment menu with the character portrait](docs/screenshots/gameplay-0.2.33-menu.png) |
-
-*Desktop screenshots from v0.2.33.*
+| ![The smoking firepit and stacks of books in Library Dream with the HUD and minimap visible](docs/screenshots/story-library.jpg) | ![The main menu open over the same view, with the character portrait, HP and MP](docs/screenshots/story-menu.jpg) |
 
 Open **Menu → Mod tools → Macros** to change equipment, use items and cast spells
 from one quick slot. Mod tools also includes co-op, the map and display settings.

@@ -31,6 +31,35 @@ the effects, debris and HUD. Story saves and achievements were untouched.
 
 [Back to the play guide](../../README.md#cut-a-tower-in-half-then-put-it-back)
 
+## Story encounters
+
+| Abandoned Station Hanover | Carroll River |
+| --- | --- |
+| ![An enemy in the shade left of the tree at Hanover](story-hanover.jpg) | ![Mi-Go faces the player with Fungi from Yuggoth farther down the bank](story-mi-go.jpg) |
+| ![A curved pink warning appears as the enemy at Hanover winds up](story-hanover-swing.jpg) | ![Mi-Go flashes red and a narrow pink strip marks the attack path](story-carroll-river.jpg) |
+
+Watch the pink markers on the ground. At Hanover the warning curves around
+the tree. At Carroll River it runs straight down the bank. Living enemies,
+NPCs and companions use their original 2D artwork in the 3D world.
+
+### Inside Library Dream
+
+| By the firepit | Main menu |
+| --- | --- |
+| ![The HUD and minimap beside the bookshelves](story-library.jpg) | ![The character portrait and main menu over the same scene](story-menu.jpg) |
+
+Open [Weapon Arts](story-weapon-arts.jpg) to see how the Skills menu lists
+Dragon Shockwave and the Drake Sword+5 it borrows from the inventory.
+
+These seven 1920 × 1080 screenshots come directly from the Windows WebGPU
+client built from [`1f52df1`](https://github.com/dimasma0305/BLACKSOULS2_VR-release/commit/1f52df1133c8ffdc7cbd2896d768636f8562150b).
+An isolated session used a level 38 test character on the story maps.
+The capture script positioned the player, triggered the Mi-Go encounter
+and selected the menus. The game rendered the enemies, warnings and HUD.
+No personal saves were used.
+
+[Back to the story guide](../../README.md#in-the-story)
+
 ## Owned weapon arts preview (v0.2.45)
 
 [R Weapon Arts](weapon-skills-0.2.45-owned-arts.png) shows Dragon Shockwave from
@@ -68,12 +97,10 @@ source is pinned in the comparison section below. No headset playtest is claimed
 
 ## Earlier gameplay previews (v0.2.33)
 
-The main README uses these newer standalone gameplay captures. They use the
-v0.2.33 production renderer at runtime commit
-32bd81b1dd6d81416a0f2858dbd78a8f0edac82b with an initialized level54 character,
-including its selected original-game portrait. They replace the placeholder
-character screenshots in the main README; the paired v0.2.25 comparisons below
-retain their original capture state and labels.
+These archived screenshots use the v0.2.33 production renderer at runtime commit
+32bd81b1dd6d81416a0f2858dbd78a8f0edac82b with a level 54 character and the
+selected original-game portrait. The paired v0.2.25 comparisons below retain
+their original capture state and labels.
 
 - [Forest exploration with player portrait](gameplay-0.2.33-forest.png)
 - [Library Dream HUD and minimap](gameplay-0.2.33-hud.png)
