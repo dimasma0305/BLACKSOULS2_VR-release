@@ -29,6 +29,7 @@ function canvas() {
 
 function environment(t) {
   const saved = { state: G.state, combat: G.combat, scripts: G.scripts, time: G.time,
+    three: G.three, input: G.input, solidTopAt: G.solidTopAt,
     theater: G.theater, map: G.map, vr: G.vr, player: G.player, floorAt: G.floorAt, coop: G.coop };
   const data = { states: $data.states, system: $data.system, enemies: $data.enemies, classes: $data.classes };
   const document = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -86,6 +87,110 @@ test('player HUD shows named effects without artwork, refreshes changes and list
   ui.list.open = (_title, rows) => { items = rows; };
   ui.showStatus();
   assert.ok(battlerEffects(actor).every(effect => items.some(row => row.text === effect.name)));
+});
+
+test('desktop nameplates stack without moving targets and return to their anchors when separated or in VR', async () => {
+  const { separateNameplates } = await import('../src/ui/enemy-profile.js');
+  const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 100);
+  const enemies = [0, 1, 2].map(i => {
+    const group = new THREE.Group(), bar = new THREE.Sprite();
+    group.add(bar); group.position.set(i * 1.4, 1, -8);
+    bar.scale.set(1.65, 0.59, 1); bar.userData.paintedHeight = 88;
+    return { group, bar };
+  });
+  separateNameplates(enemies, camera);
+  assert.equal(enemies[0].bar.center.y, 0.5);
+  assert.ok(enemies[1].bar.center.y < 0.02);
+  assert.equal(enemies[1].group.position.x, 1.4);
+  separateNameplates(enemies, null);
+  assert.ok(enemies.every(e => e.bar.center.y === 0.5));
+  enemies[1].group.position.x = -2;
+  separateNameplates(enemies, camera);
+  assert.ok(enemies.every(e => e.bar.center.y === 0.5));
+});
+
+test('estimated levels follow enemy forms and native difficulty independently of combat formulas and player power', async t => {
+  const actor = environment(t); await initAssets();
+  const { ActionEnemy } = await import('../src/combat/combat.js');
+  const glow = new THREE.Texture(); t.after(() => glow.dispose());
+  const sys = { root: new THREE.Group(), skyHidden: () => false, glowTexture: () => glow, groggyMax: () => 100 };
+  const enemy = new ActionEnemy(sys, null, 1, 0, 0, { dormant: true });
+  await enemy.ready;
+  const data = $data.enemies[1];
+  $data.enemies = [null, data, ...[0.5, 1, 2].map((k, i) => ({
+    ...data, id: i + 2, battler_name: 'fixture', params: data.params.map(v => v * k),
+  }))];
+  G.scripts.difficulty = { variable: 60, rows: Array.from({ length: 8 }, () => [1, 2]) };
+  const label = () => {
+    enemy.drawBar();
+    return enemy.barCanvas.record.texts.find(entry => entry.text.startsWith('Lv '))?.text;
+  };
+  assert.equal(label(), 'Lv ≈50');
+  actor.level = 99; enemy.b.hp = 1; enemy.b.coopK = 2; enemy.b.addBuff(2, 10);
+  assert.equal(label(), 'Lv ≈50');
+  G.state.v = id => Number(id === 60);
+  assert.equal(label(), 'Lv ≈99');
+  G.state.v = () => 0;
+  enemy.b.enemyId = 2;
+  assert.equal(label(), 'Lv ≈1');
+  $data.enemies[2].level = 12;
+  assert.equal(label(), 'Lv 12');
+  assert.equal(enemy.b.level, 1);
+  enemy.remove();
+});
+
+test('aim inspects one visible roaming body, tracks stats, respects cover and switches to the VR hand', async t => {
+  environment(t); await initAssets();
+  const { ActionEnemy, CombatSystem } = await import('../src/combat/combat.js');
+  const glow = new THREE.Texture(); t.after(() => glow.dispose());
+  const sys = Object.assign(Object.create(CombatSystem.prototype), {
+    root: new THREE.Group(), enemies: [], symbols: new Map(), puppets: new Map(),
+    skyHidden: () => false, glowTexture: () => glow, groggyMax: () => 100,
+  });
+  const enemy = new ActionEnemy(sys, null, 1, 5, 3, { dormant: true });
+  await enemy.ready;
+  enemy.mat.visible = true;
+  sys.symbols.set({}, { bodies: [enemy] });
+  G.map = { grid: { w: 40, valid: () => true } };
+  G.floorAt = G.solidTopAt = () => 0;
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.copy(enemy.worldPos()).add(new THREE.Vector3(0, enemy.h / 2, 6));
+  G.three = { camera };
+  const ui = new UI(new THREE.Scene(), camera, new THREE.Group());
+  ui.attachHud(null);
+  const profile = ui.enemyProfile, record = profile.panel.canvas.record;
+  const read = () => { profile.update(0.1, sys); return record.texts.map(t => t.text); };
+  const before = sys.viewAim();
+  const values = read();
+  assert.equal(profile.target, enemy);
+  assert.equal(profile.mesh.visible, true);
+  assert.equal(profile.mesh.parent, camera);
+  for (const value of ['Test Fiend', '100 / 100', '50 / 50', 'ATK', 'DEF', 'MAT', 'MDF', 'AGI', 'LUK'])
+    assert.ok(values.includes(value), value);
+  const clears = record.clears;
+  read(); assert.equal(record.clears, clears);
+  assert.deepEqual(sys.viewAim(), before);
+  assert.equal(sys.enemies.length, 0, 'inspection cannot engage a roaming symbol');
+  enemy.b.hp = 43; enemy.b.mp = 4; enemy.b.addBuff(2, 10);
+  const changed = read();
+  assert.ok(changed.includes('43 / 100') && changed.includes('4 / 50') && changed.includes('12'));
+  enemy.statusBuffs = [0, 0, 2, 0, 0, 0, 0, 0];
+  assert.ok(read().includes('15')); assert.equal(enemy.b.atk, 12, 'guest display cannot apply a buff');
+  G.solidTopAt = () => 99;
+  read(); assert.equal(profile.mesh.visible, false);
+  G.solidTopAt = () => 0;
+  camera.rotation.y = Math.PI;
+  read(); assert.equal(profile.target, null);
+  const ray = new THREE.Group(); ray.position.copy(camera.position);
+  G.vr = true; G.input = { controllers: { right: { ray } } };
+  ui.attachHud(new THREE.Group());
+  read(); assert.equal(profile.mesh.parent, ui.hud.mesh);
+  assert.equal(profile.target, enemy);
+  enemy.hidden = true; profile.update(0, sys); assert.equal(profile.mesh.visible, false);
+  enemy.hidden = false; enemy.noTarget = true; read(); assert.equal(profile.target, null);
+  enemy.noTarget = false; read(); assert.equal(profile.target, enemy);
+  enemy.b.addState(1); profile.update(0, sys); assert.equal(profile.target, null);
+  enemy.remove();
 });
 
 test('enemy nameplate appears before damage and updates states, buffs, pages, death and removal', async t => {

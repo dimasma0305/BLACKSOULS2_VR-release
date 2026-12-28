@@ -135,14 +135,73 @@ test('dialogue and choices fit together while preserving their original relative
   }
 });
 
-test('PC HUD anchors its painted bottom and minimap uses readable CSS dimensions after effects and resize', t => {
+test('desktop quick HUD preserves slot numbers and cooldowns without creating save data or covering menus', async t => {
+  const { ui, actor, resize } = environment(t);
+  const { cheatOf } = await import('../src/game/skill-library.js');
+  const items = $data.items;
+  t.after(() => { $data.items = items; });
+  $data.items = [null, { id: 1, name: 'Herb', icon_index: 3 }];
+  G.state.party.itemCount = () => 4;
+  const rows = () => ui.quickHud.panel.canvas.texts.map(row => row.text);
+  ui.update(0.1);
+  assert.equal(G.state.quickSlots, undefined);
+  assert.ok(rows().includes('Herb') && rows().includes('×4') && rows().includes('Hold for slots'));
+  const slot = Object.freeze({ kind: 'cheat', id: 'cleave' });
+  G.state.quickSlots = Object.freeze([null, null, null, slot]);
+  G.combat.cheat = { on: true, cooling: () => 1.3 };
+  actor.skillMpCost = s => s.mp_cost;
+  G.combat.ready = { kind: 'cheat', cheat: cheatOf(slot.id) };
+  ui.update(0.2);
+  assert.ok(rows().includes('4') && rows().includes('Cleave') && rows().includes('2s') && rows().includes('Cancel'));
+  const version = ui.quickHud.panel.tex.version;
+  ui.update(0.2); assert.equal(ui.quickHud.panel.tex.version, version);
+  G.combat.cheat.cooling = () => 0; ui.update(0.2);
+  assert.ok(rows().includes('MP 22')); assert.equal(actor.mp, 20);
+  assert.equal(ui.quickHud.mesh.visible, true);
+  G.combat.quick = { isOpen: true }; ui.update(0.1); assert.equal(ui.quickHud.mesh.visible, false);
+  G.combat.quick.isOpen = false; resize(520, 720); ui.update(0.1); assert.equal(ui.quickHud.mesh.visible, false);
+  G.state.quickSlots = Array(8).fill(slot);
+  resize(960, 540); ui.update(0.2);
+  assert.equal(ui.quickHud.mesh.visible, true);
+  const compact = project(ui.quickHud.panel, ui.camera, { width: 960, height: 540 });
+  assert.ok(compact.minX >= 19 && compact.maxX <= 668, JSON.stringify(compact));
+  ui.rewards.gold(1, { name: 'souls' }); ui.update(0.2);
+  assert.equal(ui.quickHud.mesh.visible, true, 'pickups and slots share opposite corners');
+  resize(1280, 720); ui.update(0.1); assert.equal(ui.quickHud.mesh.visible, true);
+  ui.openMenu(); ui.update(0.1); assert.equal(ui.quickHud.mesh.visible, false);
+  ui.closeMenu(); ui.update(0.1); assert.equal(ui.quickHud.mesh.visible, true);
+  G.vr = true; ui.transitionViewMode(true); assert.equal(ui.quickHud.mesh.visible, false);
+});
+
+test('held spell HUD keeps instructions separate from cost and leaves space for notices', async t => {
+  const { ui, actor } = environment(t);
+  const { CHEATS } = await import('../src/game/skill-library.js');
+  actor.skillMpCost = s => s.mp_cost;
+  ui.toast('Notice');
+  for (const spell of CHEATS) {
+    ui.setHint('Active', spell);
+    const rows = ui.toastPanel.canvas.texts;
+    assert.ok(rows.some(row => row.text.includes('MP ')), spell.id);
+    assert.ok(rows.some(row => row.text.includes('Cancel')), spell.id);
+    assert.ok(rows.find(row => row.text === 'Notice').y > rows.find(row => row.text.includes('Cancel')).y);
+    assert.ok(ui.toastPaintHeight <= ui.toastPanel.canvas.height);
+  }
+  ui.setHint(null); assert.equal(ui.spellCost, 0);
+  assert.equal(ui.toastPanel.canvas.height, 300);
+  assert.equal(actor.mp, 20);
+});
+
+test('PC HUD anchors its top and minimap uses readable CSS dimensions after effects and resize', t => {
   const { ui, viewport, actor, resize } = environment(t);
   for (const [w, h] of [[1280, 720], [1920, 1080], [800, 600]]) {
     resize(w, h);
     for (const effects of [[], [2, 3, 4, 5, 6, 7, 8, 9]]) {
       actor.states = effects; ui.update(0.1);
       const hud = project(ui.hud, ui.camera, viewport, ui.hudPaintHeight);
-      near(hud.width, 320); near(hud.minX, 20); near(hud.maxY, h - 20);
+      near(hud.width, 320); near(hud.minX, 20); near(hud.minY, 24);
+      const purse = project(ui.purse, ui.camera, viewport);
+      near(purse.maxY, h - 20); near(purse.maxX, w - 24);
+      if (effects.length) assert.ok(project(ui.statusPanel, ui.camera, viewport).minY > hud.maxY);
       assert.ok(hud.minY >= 20, 'effect rows must not move the painted HUD outside the screen');
       const mini = project(ui.navigation.mini, ui.camera, viewport);
       near(mini.width, 220); near(mini.maxX, w - 24); near(mini.minY, 24);

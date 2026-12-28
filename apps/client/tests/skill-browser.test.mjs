@@ -19,6 +19,7 @@ function environment(t, stored) {
   const canvas = { width: 1260, height: 726 }, texts = [], painted = [], icons = [], cursors = [];
   const ctx = new Proxy({ clearRect: () => { texts.length = painted.length = icons.length = cursors.length = 0; },
     fillText: (text, x, y) => { texts.push(text); painted.push({ text, x, y, font: ctx.font }); },
+    fillRect: (...args) => cursors.push(args),
     measureText: text => ({ width: String(text).length * 9 }) }, { get: (o, key) => key in o ? o[key] : () => {} });
   const panel = { canvas, ctx, widthM: 1.2, heightM: 0.726, mesh: new THREE.Group(),
     clear: () => ctx.clearRect(), commit() {}, resize(w, h, widthM) { canvas.width = w; canvas.height = h; this.widthM = widthM; }, hit: () => hit };
@@ -41,7 +42,6 @@ function environment(t, stored) {
       skillUseStatus: s => ({ ok: allowed && s.id !== 6, skill: s, reason: allowed && s.id !== 6 ? '' : 'Sealed' }),
       useSkillFromMenu: s => { casts.push(s.id); return true; } } });
   const browser = new SkillBrowser({ grid, ui, font: 'Synthetic', windowBg() {}, drawIcon: (...args) => icons.push(args.slice(1)),
-    drawGameCursor: (...args) => cursors.push(args.slice(1)),
     fitLabel: (_ctx, text) => text, clean: String }); ui.skillsBrowser = browser; browser.open();
   return { browser, actor, skills, grid, texts, painted, icons, cursors, ui, casts, toasts, assignments, get saves() { return saves; },
     input: (value = {}) => { ({ key = '', mouse = false, confirm = false, dx = 0, dy = 0 } = value); G.frame++; },
@@ -70,7 +70,7 @@ test('native categories overlap and include equipped all/random weapon grants an
   assert.deepEqual(skillCategories({ ...cleanse, effects: [{ code: 21, data_id: 1 }] }, {}, e.actor), ['all', 'healing', 'buffs']);
   assert.deepEqual(skillCategories({ ...cleanse, effects: [{ code: 21, data_id: 2 }] }, {}, e.actor), ['all', 'buffs']);
   assert.deepEqual(skillCategories(e.skills[5], G.combat, e.actor), ['all']);
-  assert.deepEqual(SKILL_TABS, ['favorites', 'all', 'weapon', 'attack', 'healing', 'buffs', 'debuffs']);
+  assert.deepEqual(SKILL_TABS, ['favorites', 'all', 'cheats', 'weapon', 'attack', 'healing', 'buffs', 'debuffs']);
 });
 
 test('opening, inspecting and live resource refresh never persist settings or roll/cast a skill', t => {
@@ -348,11 +348,13 @@ test('bonus footer reserves compact/VR rows, descriptions and favorite controls 
   const e = bonusChain(t);
   for (const [compact, vr, height] of [[true, false, 464], [true, false, 572], [false, true, 960]]) {
     e.ui.skillProfile.compact = compact; G.vr = vr; e.grid.panel.resize(640, height, 0.64); e.browser.draw();
-    const lastRowBottom = e.grid.gridTop + e.grid.rows * 108 - 6;
+    const lastRowBottom = e.grid.gridTop + e.grid.rows * e.grid.cellH - 4;
     assert.ok(lastRowBottom <= height - e.browser.footerHeight, 'skill row/cursor cannot overlap the queue strip');
     const title = e.painted.find(row => row.text.startsWith('Bonus Action'));
     assert.equal(title.y, height - 246);
-    for (const [x, y, width, controlHeight] of e.cursors.filter(([, y]) => y === height - 192)) {
+    const controls = e.cursors.filter(([, y]) => y === height - 192);
+    assert.equal(controls.length, 3);
+    for (const [x, y, width, controlHeight] of controls) {
       assert.ok(x >= 20 && x + width <= 620); assert.equal(controlHeight, 40);
       assert.ok(y + controlHeight < height - 134, 'queue buttons clear the native description');
     }

@@ -23,7 +23,7 @@ a field of breakable buildings and a place to experiment without touching your s
 | **3. Wind the fall backward** | **4. Stop when the tower is whole** |
 | ![The Time spell draws a detached roof back above the broken tower](docs/screenshots/sandbox-rewind.jpg) | ![The tower and arch stand intact again while Time is stopped](docs/screenshots/sandbox-restored.jpg) |
 
-1. Walk toward the red roof. Press **B**, choose **Cleave** and drag across the tower with the left mouse button. Draw up to three lines. Tap to cut.
+1. Walk toward the red roof. Press **R**, open **Cheat magic**, choose **Cleave** and drag across the tower with the left mouse button. Draw up to three lines. Tap to cut.
 2. As the tower falls, switch to **Time**. Tap to stop the world, then hold to rewind. Release to inspect the frozen scene. Tap again to resume.
 3. Try the same spot with **Explosion**. Hold until all six circles form. Let go early and the spell fizzles.
 
@@ -44,9 +44,11 @@ Turn off **Free magic** to test the MP costs.
 - **Spend a Bonus Action.** In solo combat, press **Y** to turn stored charges into [Time Fracture](docs/game-mechanics.md#bonus-actions-and-time-fracture). Each charge buys two seconds and one action, up to eight seconds. In VR, hold the left grip and click the right stick.
 - **Choose what to undo.** The separate **Time** spell costs 25 MP plus 6 MP per second at base rates. It can rewind debris, water and recent movement. HP, loot, completed kills and quest progress stay as they are.
 
-> **Dodge and counter in [v0.2.61](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.61)**
+> **New in [v0.2.62](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.62) · Scout an enemy and choose your spell**
 >
-> Open a fight from range, then watch the enemy's warning. If it turns pale and pauses, the boss is [feinting](docs/game-mechanics.md#boss-feints). Wait for the fill to move again. Dodge in the last 150 ms, then land a basic weapon hit while your weapon glows cyan for a [Dodge Counter](docs/game-mechanics.md#perfect-dodge-and-dodge-counter).
+> Aim at an enemy to inspect its stats. **Lv ≈30** estimates its strength compared with other enemies. Press **R** to find normal skills and all 49 solo spells in one menu. Choose **Cheat magic** to filter the list. The [new HUD](docs/game-mechanics.md#reading-the-hud) previews the MP cost and groups your loot after the fight.
+
+Open a fight from range, then watch the enemy's warning. If it turns pale and pauses, the boss is [feinting](docs/game-mechanics.md#boss-feints). Wait for the fill to move again. Dodge in the last 150 ms, then land a basic weapon hit while your weapon glows cyan for a [Dodge Counter](docs/game-mechanics.md#perfect-dodge-and-dodge-counter).
 
 In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even while standing still outside battle. HP and MP each need their own regeneration source. Neither has free base recovery.
 
@@ -78,8 +80,7 @@ PC play now defaults to the built-in **Electrobun** window with WebView2. On upg
 | Jump / double jump in solo play | C / C again near the peak |
 | Menu / cancel | Tab / Esc |
 | Area map | N |
-| Skills / favorites | R |
-| Solo spell book | B |
+| Skills, favorites and solo spells | R |
 | Time Fracture with stored Bonus Actions | Y |
 | Mod tools | F1 while the menu is open |
 
@@ -102,11 +103,15 @@ See [all controls](docs/upstream/CONTROLS_en.txt) for the controller buttons.
 <details>
 <summary><strong>Skills, favorites and borrowed Weapon Arts</strong></summary>
 
-Press **R** to browse skills, character stats and active effects. Pin favorites with
-**F**, switch categories with **← / →**, or press **/** to search. Click or press
-**Enter** to use a skill. **Q** opens quick-slot assignment. The browser shows
-costs, cooldowns and why a skill is unavailable. Opening it pauses skill cooldowns
-and action recovery. Using an action returns you to play.
+Press **R** to browse skills, character stats and active effects. **All** includes
+normal skills and all 49 solo spells. Choose **Cheat magic** to see just the spells.
+Switch categories with **← / →** and press **/** to search the current category.
+Click a star or press **F** to pin a favorite. **Q** assigns a quick slot.
+
+Click a row or press **Enter** to use a normal skill or ready a spell.
+Readying is free. Check the casting instructions, MP preview and recovery on
+the right before returning to the fight. The menu pauses skill cooldowns
+and action recovery.
 
 **Weapon Arts** includes skills from compatible weapons, pistols and shields
 in your bag. The character borrows the item for the action, then returns to

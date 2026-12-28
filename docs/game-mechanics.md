@@ -4,6 +4,14 @@
 
 This guide describes the current client. Source paths below are relative to `apps/client/src/`. The balance guide gives suggested experiments and acceptance checks.
 
+## Reading the HUD
+
+On desktop, check the upper left for HP, MP, stamina and active effects. The health bar has quarter marks. At 25% HP or less, the border turns red. Aiming at an enemy brings up its stats at the top. The compass and map stay on the right.
+
+The lower left shows equipped shortcuts with their original **1–8** keys, item counts, costs and cooldowns. Gold marks the prepared slot. Unavailable actions dim. Hold **Q** for the wheel if the window is too narrow to show the strip. A held cheat spell shows its instructions and price. The pale part of the MP gauge previews the initial spend. Coral warns of a shortage. Sustained spells list ongoing costs separately. Previewing a cast never spends MP.
+
+Look above the lower-right Souls and SEN counter for new loot. Items show the icon, quantity and source enemy when known. Identical gains within two seconds combine. If several sources contributed, the line omits the enemy name. Combat counts items received in the bag or sent to storage and Souls actually credited. Up to three notices appear together and each stays for 5.5 seconds of visible play. In VR, check the wrist for pickups and use the controller wheel for shortcuts.
+
 ## Painted character art
 
 Living enemies show the original 2D artwork and face the viewer. The field sprite option uses the original walking sheet for roaming enemies. Map NPCs and companions also use their original 2D artwork. Walkers turn and step using their character sheets. Summons keep the pictures, battler art or portrait assigned by their rules. Solid artwork controls scenery and remote players. It does not change how you talk to NPCs or how allies fight.
@@ -172,7 +180,11 @@ For pools with at least 256 debris slots, the game spreads routine rewind record
 
 ## Cheat magic and MP
 
-**B** opens the solo spell book. Select a spell to see its normal recovery in seconds. For damaging spells, the footer shows the favored offensive stat and the defense it faces. Spells with an expanding blast also show the maximum wave radius at your current stats. This is the outer reach against props. A small shot, partial charge, early pulse or protected terrain can produce a smaller result.
+Press **R** or choose **Skills** from the main menu. **All** includes both normal skills and the 49 solo spells. **Cheat magic** filters to the spells. Use **← / →** to switch categories, **↑ / ↓** to inspect a row and **/** to search the current category. Clear the search with **×**. Click the star or press **F** to favorite either kind of skill. Use **Q** to assign a quick slot. The menu remembers the last category, search, selection and favorites for each character.
+
+Click the row or press **Enter** to use a normal skill or ready a cheat spell. In VR point and confirm, or use the stick and confirm. A spell goes into your hand for aiming. You can prepare it during recovery or with low MP. Casting still requires the listed resources and a finished cooldown. Finish or clear a queued Bonus Action chain before readying a spell. Controller **B** still goes back. Desktop **B** no longer opens a book.
+
+The spell panel shows the casting gesture, MP after the initial payment and normal recovery in seconds. For damaging spells, it shows the favored offensive stat and the defense it faces. Spells with an expanding blast also show the maximum wave radius at your current stats. This is the outer reach against props. A small shot, partial charge, early pulse or protected terrain can produce a smaller result.
 
 Equipping is free. Switching away and back preserves the recovery already running for that spell. Each spell recovers separately during unpaused play. The book and quick slots show the remaining wait. The book, held hint, quick slots and cast all quote the same price through `combat/cheat-cost.js`.
 
@@ -399,6 +411,10 @@ Only ordinary single-hit melee fans can feint. Sure hits, scripted forced action
 
 ### Enemy stats
 
+Nearby enemies show a gold level beside their name. **Lv ≈30** means an estimated strength of 30 on a 1–99 scale across the enemy roster. The original enemies have no assigned levels. This number helps you compare enemies with each other. It does not tell you which player level will beat them. A new form or difficulty setting can change the estimate. Damage, buffs, extra co-op HP and your own build leave it alone.
+
+Aim the center of the screen at a visible enemy within 40 meters to see its current and maximum HP and MP, attack (ATK), defense (DEF), magic attack (MAT), magic defense (MDF), agility (AGI) and luck (LUK). In VR, point your right controller and check the left wrist display. The card shows live changes from buffs and debuffs. Looking at a roaming enemy costs nothing and does not start a fight.
+
 The original map events and troop lists determine which enemies appear. Each form uses its database stats and the original difficulty table read by `data/scriptdata.js`. In the installed game, variable 60 selects the column, including the increases as you descend the Chaos dungeon. `EnemyBattler.paramBase` in `combat/combat.js` applies those rates once. A repeated enemy has the same base stats on any map at the same difficulty. Hidden members, reinforcements and boss transformations use the same rule.
 
 Changing the player's level, gear or stat settings leaves enemy stats unchanged. The mod adds no regional, cycle or player-based multiplier. Original rewards, buffs, phase conditions and co-op boss rules still apply. A player's improved defenses can reduce damage taken and stronger attacks can defeat earlier enemies faster.
@@ -417,7 +433,7 @@ The installed game's new-game event runs on Map 185 and transfers to Map 7 at (1
 
 | Situation | Behavior |
 | --- | --- |
-| Supported solo maps and sandbox | Chaos is permanent. It starts automatically on arrival and after rest, and resumes when solo play is available again. Old off settings are ignored. **B** opens the spell list directly. |
+| Supported solo maps and sandbox | Chaos is permanent. It starts automatically on arrival and after rest, and resumes when solo play is available again. Old off settings are ignored. Open **R → Cheat magic** for the solo spell list. |
 | Fallback terrain where Chaos is unavailable | Normal wall breaches and cleared props use the existing two-way route checks. A visibly damaged wall can remain impassable. |
 | Scripted invisible barrier | Damage belongs to one event, page and position. Breaking collision preserves interaction, touch, battle and transfer logic. If a two-way route around the gate cannot be confirmed, only the approach side can open where the ground permits it. |
 | Water | In solo play with the water simulation active, a blast or blade can carve a lakebed up to 6.5 m deep. In walkable water the extra depth is capped at 0.65 m. The water fills the cut and keeps its original travel rules. |

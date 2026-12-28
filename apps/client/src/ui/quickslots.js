@@ -18,14 +18,18 @@ const RING_R = 0.13;      // m from the centre to a slot
 const DEAD = 0.045;       // hand closer than this to the centre = cancel
 const SLOT_SIZE = 0.072;
 
+// Previewing the initial bottle must not initialize slots in a save.
+export function initialQuickSlot(party) {
+  const heal = HEAL_ITEMS.find(id => party.itemCount('item', id) > 0) || HEAL_ITEMS[0];
+  return { kind: 'item', id: heal };
+}
 export function quickSlots() {
   const st = G.state;
   if (!st) return [];
   if (!Array.isArray(st.quickSlots)) {
     st.quickSlots = new Array(QUICK_SLOTS).fill(null);
     // the old "drink a herb bottle" button lives on: the best heal item starts in slot 1
-    const heal = HEAL_ITEMS.find(id => st.party.itemCount('item', id) > 0) || HEAL_ITEMS[0];
-    st.quickSlots[0] = { kind: 'item', id: heal };
+    st.quickSlots[0] = initialQuickSlot(st.party);
   }
   while (st.quickSlots.length < QUICK_SLOTS) st.quickSlots.push(null);
   return st.quickSlots;
@@ -45,8 +49,7 @@ export function assignQuickSlot(index, entry) {
   slots[index] = entry ? { kind: entry.kind, id: entry.id } : null;
 }
 // what a slot shows: name, icon, count or MP cost, and whether it can be used right now
-export function entryStatus(e) {
-  const d = entryData(e);
+export function entryStatus(e, d = entryData(e)) {
   if (!d) return null;
   if (e.kind === 'macro') return { name: macroName(d), icon: macroIcon(d), sub: tr('{n}단계', { n: d.steps.length }), ok: d.steps.length > 0 };
   if (e.kind === 'cheat') {

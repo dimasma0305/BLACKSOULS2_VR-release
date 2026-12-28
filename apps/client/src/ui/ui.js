@@ -20,11 +20,14 @@ import { CheatMenuPart } from './cheat-menu.js';
 import { PlayerStatsMenuPart } from './player-stats-menu.js';
 import { SandboxMenuPart } from './sandbox-menu.js';
 import { battlerEffects, effectsKey, fitLabel } from './battler-status.js';
+import { EnemyProfile } from './enemy-profile.js';
 import { NavigationMap } from './navigation-map.js';
 import { DungeonStatus } from './dungeon-status.js';
 import { setWindowSkin, drawGameWindow, drawGameCursor, drawGamePause, windowToneKey } from './window-skin.js';
 import { desktopViewport, placeDesktopRoot, anchorDesktopPanel } from './desktop-layout.js';
-import { paintDesktopHud, bonusHudStatus } from './desktop-hud.js';
+import { paintDesktopHud, bonusHudStatus, hudFont, hudFrame } from './desktop-hud.js';
+import { QuickHud } from './quick-hud.js';
+import { cheatPrice } from '../combat/cheat-cost.js';
 import { RewardFeed } from './reward-feed.js';
 import { paintClassicMenu } from './classic-menu.js';
 import { BonfireTravel } from './bonfire-travel.js';
@@ -251,13 +254,19 @@ function drawOps(ctx, ops, count) {
 class MenuScrollbar {
   constructor(panel) { this.panel = panel; this.geometry = null; this.drag = null; }
   reset() { this.drag = null; }
-  draw(y, height, top, visible, total) {
+  draw(y, height, top, visible, total, brass = false) {
     if (total <= visible) { this.geometry = null; this.reset(); return; }
     const x = this.panel.canvas.width - 36, width = 24;
     const thumbHeight = Math.max(28, height * visible / total), travel = height - thumbHeight;
     const thumbY = y + travel * top / (total - visible);
     this.geometry = { x, y, width, height, thumbY, thumbHeight, travel, max: total - visible };
     const ctx = this.panel.ctx;
+    if (brass) {
+      ctx.fillStyle = '#0c0c0b'; ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = '#a1885b'; ctx.fillRect(x + 5, thumbY, width - 10, thumbHeight);
+      ctx.fillStyle = '#e1c384'; ctx.fillRect(x + 5, thumbY, width - 10, 3);
+      return;
+    }
     if (!drawGameWindow(ctx, x, y, width, height, 0.7)) {
       ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x, y, width, height);
       ctx.strokeStyle = textColor(8); ctx.lineWidth = 1; ctx.strokeRect(x, y, width, height);
@@ -949,8 +958,8 @@ export class UI {
     this.grid = new GridPanel(1260, 3, 6, 1.2);
     this.root.add(this.grid.panel.mesh);
     this.skillProfile = new SkillProfile({ Panel, root: this.root, grid: this.grid, list: this.list, ui: this,
-      font: FONT, windowBg, drawIcon, drawGameCursor, textColor, clean: stripEscapes, assetRevision: iconAssetRevision });
-    this.skillsBrowser = new SkillBrowser({ grid: this.grid, ui: this, font: FONT, windowBg, drawIcon, drawGameCursor,
+      font: FONT, drawIcon, textColor, clean: stripEscapes, assetRevision: iconAssetRevision });
+    this.skillsBrowser = new SkillBrowser({ grid: this.grid, ui: this, font: FONT, drawIcon,
       fitLabel, clean: stripEscapes, assetRevision: iconAssetRevision });
     this.keyboard = new KeyboardPanel();
     this.root.add(this.keyboard.panel.mesh);
@@ -964,6 +973,10 @@ export class UI {
     this.hud = new Panel(512, 512, 0.24);
     this.hudPaintHeight = 262;
     this.hud.mesh.renderOrder = 900;
+    this.purse = new Panel(512, 64, 0.24);
+    this.purse.mesh.renderOrder = 900;
+    camera.add(this.purse.mesh);
+    this.quickHud = new QuickHud(Panel, camera, FONT, drawIcon);
     this.statusPanel = new Panel(512, 128, 0.24);
     this.hud.mesh.add(this.statusPanel.mesh);
     this.voiceBadge = new Panel(64, 112, 0.24 * 64 / 512);
@@ -978,6 +991,8 @@ export class UI {
     this.navigation = new NavigationMap(Panel, this.root, camera, this.hud.mesh, FONT, { textColor });
     this.dungeonStatus = new DungeonStatus(Panel, { font: FONT, textColor, windowBg, drawIcon, fitLabel });
     this.camera.add(this.dungeonStatus.mesh);
+    this.enemyProfile = new EnemyProfile(Panel, FONT, stripEscapes);
+    this.camera.add(this.enemyProfile.mesh);
     this.raycaster = new THREE.Raycaster();
     this.pointerLine = null;
     this.msg = null;
@@ -1011,7 +1026,11 @@ export class UI {
       placeDesktopRoot(this.root, this.camera, viewport, { vertical });
       const hudWidth = Math.max(1, Math.min(320, viewport.width - 40, (viewport.height - 40) * 512 / this.hudPaintHeight));
       if (!this.hudFollow) anchorDesktopPanel(this.hud, this.camera, viewport,
-        { width: hudWidth, x: 'left', y: 'bottom', paintedHeight: this.hudPaintHeight });
+        { width: hudWidth, x: 'left', y: 'top' });
+      this.statusPanel.mesh.position.y = this.hud.heightM * (0.5 - this.hudPaintHeight / 512) - this.statusPanel.heightM / 2 - 0.004;
+      const purseWidth = Math.min(256, viewport.width - 40);
+      anchorDesktopPanel(this.purse, this.camera, viewport, { width: Math.max(1, purseWidth), x: 'right', y: 'bottom' });
+      this.quickHud.place(this.camera, viewport, this.rewards.mesh.visible);
       if (this.navigation.mini.mesh.parent === this.camera) {
         const miniWidth = Math.max(1, Math.min(220, viewport.width - 48, (viewport.height - 48) * 384 / 440));
         anchorDesktopPanel(this.navigation.mini, this.camera, viewport, { width: miniWidth, x: 'right', y: 'top' });
@@ -1024,7 +1043,18 @@ export class UI {
       }
       if (this.toastPanel.mesh.parent !== this.camera) this.camera.add(this.toastPanel.mesh);
       const toastWidth = Math.max(1, Math.min(360, viewport.width - 40));
-      anchorDesktopPanel(this.toastPanel, this.camera, viewport, { width: toastWidth, x: 'left', y: 'top' });
+      if (this.enemyProfile.mesh.visible) {
+        const left = hudWidth + (this.voiceBadge.mesh.visible ? 78 : 32);
+        const space = viewport.width - left - 256;
+        const narrow = space < 280;
+        const width = Math.max(1, Math.min(420, narrow ? viewport.width - 276 : space, viewport.height * 0.73));
+        anchorDesktopPanel(this.enemyProfile.panel, this.camera, viewport, { width, x: narrow ? 'left' : 'center', y: 'top',
+          offsetX: narrow ? 0 : Math.max(0, left - (viewport.width - width) / 2),
+          offsetY: narrow ? 12 + hudWidth * (this.hudPaintHeight + (this.desktopStatusVisible ? 140 : 0)) / 512 : 0 });
+      }
+      const playing = this.hud.mesh.visible;
+      anchorDesktopPanel(this.toastPanel, this.camera, viewport, { width: toastWidth, x: 'left', y: playing ? 'bottom' : 'top',
+        paintedHeight: this.toastPaintHeight, offsetY: playing ? -(this.quickHud.mesh.visible ? this.quickHud.height + 10 : 44) : 0 });
       return;
     }
     this.root.scale.setScalar(1);
@@ -1082,8 +1112,15 @@ export class UI {
   }
 
   attachHud(target) {
+    this.quickHud.hide();
+    this.purse.mesh.visible = false;
     this.navigation.attach(!!target);
     this.rewards.attach(!!target);
+    const profile = this.enemyProfile;
+    profile.hide();
+    (target ? this.hud.mesh : this.camera).add(profile.mesh);
+    profile.mesh.scale.setScalar(1);
+    if (target) profile.mesh.position.set(-(this.hud.widthM + profile.panel.widthM) / 2 - 0.012, 0, 0.001);
     (target ? this.hud.mesh : this.camera).add(this.dungeonStatus.mesh);
     this.dungeonStatus.mesh.rotation.set(0, 0, 0);
     this.dungeonStatus.mesh.scale.setScalar(1);
@@ -2159,17 +2196,21 @@ export class UI {
     this.drawToasts();
   }
   // a toast that stays until cleared (one at a time)
-  setHint(text) {
+  setHint(text, spell = null, price = spell && cheatPrice(spell)) {
     this.toasts = this.toasts.filter(t => !t.sticky);
-    if (text) this.toasts.unshift({ text, icon: 0, color: '#bfe3ff', t: 0, sticky: true });
+    if (text) this.toasts.unshift({ text, spell, price, icon: 0, color: '#bfe3ff', t: 0, sticky: true });
+    this.toasts.length = Math.min(4, this.toasts.length);
     this.drawToasts();
   }
-  notifyGain(kind, id, n) {
+  notifyGain(kind, id, n, source) {
     const d = itemData(kind, id);
     if (!d) return;
-    if (this.rewards.gain(kind, id, n, d)) G.audio?.playSystemSe(22);
+    if (this.rewards.gain(kind, id, n, d, source)) G.audio?.playSystemSe(22);
   }
-  notifyGold(n) { this.rewards.gold(n, { name: $data.system.currency_unit || tr('소울'), icon_index: 0 }); }
+  notifyGold(n) {
+    const unit = $data.system.currency_unit;
+    this.rewards.gold(n, { name: !unit || unit === 'S' ? tr('소울') : unit, icon_index: 0 });
+  }
   // SEN went up or down (BLACKSOULS II's SEN reminder, from its own script): its strip and its sound
   notifySen(delta) {
     const sen = G.scripts?.sen;
@@ -2198,17 +2239,46 @@ export class UI {
     ctx.fillStyle = t.color;
     ctx.fillText(note, icon ? 60 : 16, y + 46);
   }
+  drawSpellHint(ctx, spell, price) {
+    const font = hudFont(FONT);
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    const label = (text, x, y, size, color, room, align = 'left') => {
+      ctx.font = `600 ${size}px ${font}`; ctx.fillStyle = color; ctx.textAlign = align;
+      ctx.fillText(text, x, y, room);
+    };
+    ctx.font = `600 36px ${font}`;
+    const lines = wrapLines(ctx, tr(spell.how), 834, 4);
+    const height = 154 + 46 * lines.length;
+    hudFrame(ctx, 900, height);
+    drawIcon(ctx, spell.icon, 30, 24, 52);
+    label(tr(spell.name), 100, 49, 43, '#fff8ed', 430);
+    label(price.label, 868, 49, 37, price.enough ? '#92d6ff' : '#ff9a90', 320, 'right');
+    lines.forEach((line, i) => label(line, 32, 108 + i * 46, 36, '#f0ece7', 834));
+    if (!G.vr) label(tr('휠: 다음 마법'), 32, height - 40, 31, '#f5d399', 540);
+    label((G.vr ? 'X' : 'Q') + '  ' + tr('취소'), 868, height - 40, 31, '#f5d399', 280, 'right');
+    ctx.restore();
+    return height;
+  }
   drawToasts() {
     const p = this.toastPanel;
+    const spell = this.toasts[0]?.spell;
+    p.resize(900, spell ? 568 : 300);
     const { ctx } = p;
     p.clear();
+    const price = this.toasts[0]?.price;
+    this.spellCost = price?.mp || 0;
+    const offset = spell ? this.drawSpellHint(ctx, spell, price) - 72 : 0;
+    this.toastPaintHeight = 10 + offset + this.toasts.length * 72;
     this.toasts.forEach((t, i) => {
+      if (t.spell) return;
       const a = t.sticky ? 1 : Math.min(1, ((t.life || 3.5) - t.t) / 0.5);
       if (a <= 0) return;
       ctx.globalAlpha = a;
-      const y = 10 + i * 72;
+      const y = 10 + offset + i * 72;
       if (t.sen) { this.drawSenStrip(ctx, p.canvas.width, y, t); ctx.globalAlpha = 1; return; }
-      windowBg(ctx, 4, y, p.canvas.width - 8, 64, G.vr ? 0.7 : 0.24, G.vr ? 1 : 0.4);
+      ctx.fillStyle = 'rgba(14,12,17,0.83)'; ctx.fillRect(5, y, p.canvas.width - 10, 64);
+      ctx.fillStyle = '#b59364'; ctx.fillRect(5, y, 5, 64);
       let x = 24;
       if (t.icon) { drawIcon(ctx, t.icon, x, y + 8, 48); x += 60; }
       ctx.font = `34px ${FONT}`; ctx.fillStyle = t.color; ctx.textBaseline = 'middle';
@@ -2228,6 +2298,7 @@ export class UI {
     const leader = G.state?.party.leader();
     this.hudPresent = !!leader;
     this.hud.mesh.visible = !!leader && (G.vr || !this.sceneBusy() && !this.messageBusy() && !this.dialogueActive() && !this.remote?.shown && !this.prompt?.shown && !G.combat?.playerDead);
+    this.purse.mesh.visible = !G.vr && this.hud.mesh.visible && !this.banner;
     if (!leader) return;
     if (!G.vr) { this.drawDesktopHud(leader); return; }
     this.statusPanel.mesh.visible = false;
@@ -2252,7 +2323,8 @@ export class UI {
     const { ctx, canvas } = p;
     p.clear();
     const height = this.hudPaintHeight;
-    windowBg(ctx, 2, 2, canvas.width - 4, height - 4, 0.82);
+    windowBg(ctx, 2, 2, canvas.width - 4, height - 4, 0.15, 0.4);
+    hudFrame(ctx, canvas.width, height, leader.mhp > 0 && leader.hp <= leader.mhp * 0.25);
     ctx.textBaseline = 'middle';
     const write = (text, x, y, room, size = 28, align = 'left', color = textColor(0)) => {
       ctx.font = `${size}px ${FONT}`;
@@ -2330,10 +2402,10 @@ export class UI {
     this.hud.resize(512, 512);
     const key = JSON.stringify(['pc', leader.name, leader.level, leader.hp, leader.mhp, leader.mp, leader.mmp,
       G.state.party.gold, stamina?.toFixed?.(2), sen, menuVar, $data.system.currency_unit, effectsKey(effects), iconAssetRevision(),
-      faceKey, leader.faceIndex, !!this.desktopFace, bonus?.key]);
+      faceKey, leader.faceIndex, !!this.desktopFace, bonus?.key, this.spellCost, !!G.combat?.fracture?.supported]);
     if (key === this.lastHud) return;
     this.lastHud = key;
-    const result = paintDesktopHud({ hud: this.hud, status: this.statusPanel, leader, stamina, sen, menuVar, faceCanvas: this.desktopFace,
+    const result = paintDesktopHud({ hud: this.hud, status: this.statusPanel, purse: this.purse, leader, stamina, sen, menuVar, faceCanvas: this.desktopFace, mpCost: this.spellCost,
       currency: { amount: G.state.party.gold, unit: $data.system.currency_unit }, effects, bonus, fractureKey: G.combat?.fracture?.supported,
       helpers: { windowBg, drawIcon, textColor, fitLabel, stripEscapes, tr, FONT } });
     this.hudPaintHeight = result.height;
@@ -2524,7 +2596,7 @@ export class UI {
     this.menuGroup(tr('모드 도구'), [
       { text: tr('지도'), id: 'map', right: G.vr ? '' : 'N' },
       { text: tr('불러오기'), id: 'load' }, { text: tr('협력'), id: 'coop' },
-      { text: tr('매크로'), id: 'macros' }, { text: tr('샌드박스'), id: 'sandbox' }, { text: tr('치트 마법'), id: 'cheats', right: G.vr ? '' : 'B' }, { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
+      { text: tr('매크로'), id: 'macros' }, { text: tr('샌드박스'), id: 'sandbox' }, { text: tr('치트 마법'), id: 'cheats' }, { text: tr('설정'), id: 'settings' }, { text: tr('무기·방패 모양 조정'), id: 'adjust' },
     ], selected, 'tools');
   }
   showSettingsMenu(selected = 'options') {
@@ -3535,7 +3607,7 @@ export class UI {
       }
       this.drawBanner();
     }
-    if (G.input.cheatMenuPressed?.() && this.toggleCheats() || G.input.skillMenuPressed?.() && this.toggleSkillsMenu()) this.consumedConfirm = true;
+    if (G.input.skillMenuPressed?.() && this.toggleSkillsMenu()) this.consumedConfirm = true;
     else if (this.msg) this.updateMessage(dt);
     else if (this.menuOpen || this.sceneOpen) {
       if (this.navigation.open) this.updateMap();
@@ -3558,9 +3630,11 @@ export class UI {
       for (const t of this.toasts) t.t += dt;
       const before = this.toasts.length;
       this.toasts = this.toasts.filter(t => t.sticky || t.t < (t.life || 3.5));
-      if (before !== this.toasts.length || G.frame % 6 === 0) this.drawToasts();
+      if (before !== this.toasts.length || G.frame % 6 === 0 && this.toasts.some(t => !t.sticky)) this.drawToasts();
     }
     this.drawHud();
+    if (!G.vr && this.hud.mesh.visible && !this.banner && !G.xrAway) this.quickHud.update(dt, iconAssetRevision());
+    else this.quickHud.hide();
     this.updateBackdrop();
     this.menuOverview.mesh.visible = !!this.menuOpen && this.menuSection === 'main' && this.list.visible && this.list.classic;
     if (this.menuOverview.mesh.visible) this.paintMainOverview();
@@ -3569,17 +3643,22 @@ export class UI {
       !this.menuOpen && !this.sceneOpen && !this.remote?.shown && !this.prompt?.shown);
     this.updateDungeonStatus();
     this.updateBonfireTravel();
+    if (this.hudPresent && !G.xrAway && G.combat?.inspectEnemy &&
+        !G.combat.playerDead && !G.combat.spectating && !this.sceneBusy() && !this.messageBusy() &&
+        !this.dialogueActive() && !this.remote?.shown && !this.prompt?.shown && !this.banner) {
+      this.enemyProfile.update(dt, G.combat);
+    } else this.enemyProfile.hide();
     // Input handlers rebuild browser rows when they change them. Refresh the
     // selected profile after input without evaluating every skill a second time.
     // Casting still performs its own fresh combat-authority checks.
     this.updateSkillProfile({ refreshBrowser: false });
-    if (!G.vr) this.placeRoot();
-    this.skillsBrowser?.positionSearch();
-    const rewardPaused = this.sceneBusy() || this.messageBusy() || this.dialogueActive() || !!this.remote?.shown || !!this.prompt?.shown || !!G.combat?.playerDead;
+    const rewardPaused = G.xrAway || this.sceneBusy() || this.messageBusy() || this.dialogueActive() || !!this.remote?.shown || !!this.prompt?.shown || !!G.combat?.playerDead;
     if (!this.hudPresent && this.rewardsHadPlayer) this.rewards.clear();
     this.rewardsHadPlayer = this.hudPresent;
     this.rewards.update(dt, { paused: rewardPaused, visible: this.hudPresent && !this.banner,
       vr: G.vr, viewport: desktopViewport(G.input, G.three?.renderer) });
+    if (!G.vr) this.placeRoot();
+    this.skillsBrowser?.positionSearch();
     G.input.syncPointerUi?.(this.pointerBusy() || !!this.prompt?.shown);
     this.updatePointerLine();
   }

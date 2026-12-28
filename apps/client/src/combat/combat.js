@@ -51,6 +51,7 @@ import { usableRepeats, randomTargetCount } from './usable-counts.js';
 import { withActorEquipment } from '../game/actor-equipment.js';
 import { menuSkills, menuWeaponCandidates, menuKnowsSkill } from './menu-weapon-skills.js';
 import { battlerEffects, effectsKey, fitLabel } from '../ui/battler-status.js';
+import { enemyLevelLabel, separateNameplates } from '../ui/enemy-profile.js';
 import { duelCountdown } from '../ui/duel-countdown.js';
 import { builtinRules, openFights } from '../world/maphints.js';
 import { personalPage } from '../network/coopworld.js';
@@ -711,18 +712,29 @@ export class ActionEnemy {
     // Some original enemies deliberately have no name. Keep their HP/effects
     // visible without exposing database IDs or inventing an artwork-based name.
     const name = stripEscapes(this.b.name).trim();
+    const level = enemyLevelLabel(this.b);
     const duel = duelCountdown(this.sys?.duelStatus?.(this));
-    const key = `${name}/${this.b.hp}/${this.b.mhp}/${this.state}/${gmax}/${Math.round(grog * 488)}/${effectsKey(effects)}/${page}/${iconAssetRevision()}/${duel?.key || ''}`;
+    const key = `${name}/${level}/${this.b.hp}/${this.b.mhp}/${this.state}/${gmax}/${Math.round(grog * 488)}/${effectsKey(effects)}/${page}/${iconAssetRevision()}/${duel?.key || ''}`;
     if (key === this.lastBar) return;
     this.lastBar = key;
     const ctx = this.barCanvas.getContext('2d');
     ctx.clearRect(0, 0, 512, 184);
-    const top = name ? 0 : 40;
-    ctx.fillStyle = 'rgba(0,0,0,0.82)'; ctx.fillRect(0, top, 512, (effects.length ? 184 : duel ? 116 : 88) - top);
+    const top = name || level ? 0 : 40;
+    const paintedHeight = effects.length ? 184 : duel ? 116 : 88;
+    this.bar.userData.paintedHeight = paintedHeight;
+    ctx.fillStyle = 'rgba(14,12,17,0.86)'; ctx.fillRect(0, top, 512, paintedHeight - top);
     ctx.textBaseline = 'middle';
+    let inset = 0;
+    if (level) {
+      ctx.font = `bold 36px ${FONT}`; ctx.fillStyle = '#f5d399'; ctx.textAlign = name ? 'left' : 'center';
+      ctx.fillText(level, name ? 12 : 256, 25, 158);
+      inset = Math.min(158, ctx.measureText(level).width) + 16;
+    }
     if (name) {
-      ctx.font = `bold 42px ${FONT}`; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-      ctx.fillText(fitLabel(ctx, name, 488), 256, 25);
+      ctx.font = `bold ${level ? 38 : 42}px ${FONT}`; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+      // Allow modest horizontal compression before shortening a long name.
+      const width = 488 - inset;
+      ctx.fillText(fitLabel(ctx, name, level ? width * 1.2 : width), 256 + inset / 2, 25, width);
     }
     ctx.fillStyle = '#301010'; ctx.fillRect(10, 50, 492, 20);
     ctx.fillStyle = this.state === 'stagger' ? '#ffd040' : '#c02424';
@@ -1811,13 +1823,20 @@ export class CombatSystem {
           for (const di of e.data.drop_items || []) {
             if (di.kind > 0 && di.denominator > 0 && Math.random() * di.denominator < dropRate) {
               const kind = ['', 'item', 'weapon', 'armor'][di.kind];
-              G.state.party.gainItem(kind, di.data_id, 1);
-              G.ui.notifyGain(kind, di.data_id, 1);
+              const id = di.data_id;
+              const before = party.itemCount(kind, id) + party.keptCount(kind, id);
+              party.gainItem(kind, id, 1);
+              const gained = party.itemCount(kind, id) + party.keptCount(kind, id) - before;
+              if (gained > 0) G.ui.notifyGain(kind, id, gained, e.b?.name ?? e.data.name);
             }
           }
         }
         if (gold && party.partyAbility(4)) gold *= 2;
-        if (gold) { party.gainGold(gold); G.ui.notifyGold?.(gold); }
+        if (gold) {
+          const before = party.gold;
+          party.gainGold(gold);
+          if (party.gold > before) G.ui.notifyGold?.(party.gold - before);
+        }
       } finally { if (coop) coop.lootDepth--; }
       if (exp) for (const a of party.members()) a.changeExp(a.currentExp + Math.floor(exp * a.exr));
       G.state.system.winCount++;
@@ -2456,22 +2475,41 @@ export class CombatSystem {
   // what the cross covers: the first thing a shot along the view's middle would meet - an enemy, a wall, the ground, the
   // map's edge (judged as a shot in flight is: areas.js projectileStep) - or, nothing within AIM_RANGE, the point that far
   viewAim(out = new THREE.Vector3()) {
+    this.traceView(out);
+    return out;
+  }
+  inspectEnemy() {
+    if (!G.three?.camera || !G.map?.grid || G.map.transferring) return null;
+    const ray = G.vr && G.input?.controllers?.right?.ray ? this.aimRay('right') : null;
+    const e = this.traceView(new THREE.Vector3(), true, ray);
+    return e?.alive && e.group.visible && e.group.parent && e.mesh?.visible && e.mat?.visible &&
+      !e.hidden && !e.offStage && !e.untargetable && !this.outOfFight(e) ? e : null;
+  }
+  // Share the weapon's occlusion and body tests. Inspection never engages
+  // a symbol, spends resources or changes which part a shot will hit.
+  traceView(out, inspect = false, ray = null) {
     const cam = G.three.camera;
-    cam.updateWorldMatrix(true, false);
-    const o = _aimO.setFromMatrixPosition(cam.matrixWorld), d = _aimD.set(0, 0, -1).transformDirection(cam.matrixWorld);
-    const g = G.map.grid, targets = alongRay(this.allTargets(), o, d, AIM_RANGE, T, 0.1);
+    if (!ray) cam.updateWorldMatrix(true, false);
+    const o = ray?.origin || _aimO.setFromMatrixPosition(cam.matrixWorld);
+    const d = ray?.dir || _aimD.set(0, 0, -1).transformDirection(cam.matrixWorld);
+    const g = G.map.grid;
+    const targets = alongRay(this.allTargets(), o, d, AIM_RANGE, T, 0.1);
+    if (inspect && !targets.length) return null;
     const start = Math.round(o.x / T - 0.5) + Math.round(o.z / T - 0.5) * g.w;
     for (let t = 0.6; t <= AIM_RANGE; t += 0.15) {
       out.copy(o).addScaledVector(d, t);
       const tx = out.x / T - 0.5, ty = out.z / T - 0.5, cx = Math.round(tx), cy = Math.round(ty);
-      if (!g.valid(cx, cy) || out.y < G.floorAt(tx, ty)) return out;
-      if (cx + cy * g.w !== start && out.y < (G.solidTopAt?.(cx, cy) ?? -Infinity) * T) return out;
+      if (!g.valid(cx, cy) || out.y < G.floorAt(tx, ty)) return null;
+      if (cx + cy * g.w !== start && out.y < (G.solidTopAt?.(cx, cy) ?? -Infinity) * T) return null;
       for (const e of targets) {
+        if (inspect && (!e.group.visible || !e.mesh.visible || !e.mat?.visible)) continue;
         const wp = e.worldPos(tmpA); wp.y += e.hover || 0;
-        if (Math.hypot(out.x - wp.x, out.z - wp.z) < e.hr * T + 0.1 && out.y > wp.y && out.y < wp.y + e.h) return out;
+        if (Math.hypot(out.x - wp.x, out.z - wp.z) < e.hr * T + 0.1 && out.y > wp.y && out.y < wp.y + e.h)
+          return inspect && e.pair ? this.partAt(e, out) : e;
       }
     }
-    return out.copy(o).addScaledVector(d, AIM_RANGE);
+    out.copy(o).addScaledVector(d, AIM_RANGE);
+    return null;
   }
   // the way a shot leaving `from` goes to land on what the cross covers (that nearer than the muzzle - a wall right
   // before the eyes: straight ahead, as the view looks)
@@ -3583,7 +3621,7 @@ export class CombatSystem {
     this.ready = { obj, kind, prepared, fx, marker, physicalArea, area, bladed, t: 0 };
     G.audio?.playSe(G.seAt(kind === 'item' ? 'Equip1' : 'Magic1', 60, 120));
     G.input.haptic('right', 0.4, 50);
-    if (!this.readyHintShown) { this.readyHintShown = true; G.ui.toast(G.vr ? tr('오른손으로 겨누고 트리거로 발사 · X로 취소') : tr('겨누고 좌클릭으로 발사 · Q로 취소')); }
+    if (kind !== 'cheat' && !this.readyHintShown) { this.readyHintShown = true; G.ui.toast(G.vr ? tr('오른손으로 겨누고 트리거로 발사 · X로 취소') : tr('겨누고 좌클릭으로 발사 · Q로 취소')); }
     return true;
   }
   // (co-op) what this player has ready, as it aims it - an area spell, a throwable: where it would land and how wide
@@ -5798,6 +5836,7 @@ export class CombatSystem {
     }
     // (a mount drawn in its rider's picture: one body with it - bossmoves.js)
     this.updateMounts(all, head, paused);
+    separateNameplates(all, G.vr ? null : G.three?.camera);
     // Keep the sampled poses intact until the player releases Time.
     if (this.cheat?.still) return;
     // keep enemies apart (a charging or leaping boss goes over and through)

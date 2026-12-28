@@ -106,14 +106,14 @@ test('a mouse click completed between frames remains a single press without beco
 test('a key tapped between two frames counts once, and blur forgets it', t => {
   const saved = { ui: G.ui, vr: G.vr }; t.after(() => Object.assign(G, saved));
   const { input, emit } = browser(t); G.vr = false; G.ui = null; input.pageFocused = true;
-  emit('keydown', { code: 'KeyB' }); emit('keyup', { code: 'KeyB' });
-  assert.equal(input.key('KeyB'), false); assert.equal(input.cheatMenuPressed(), true, 'a quick tap in a slow frame opens the book');
-  input.endFrame(); assert.equal(input.cheatMenuPressed(), false);
-  emit('keydown', { code: 'KeyB' }); assert.equal(input.keyPressed('KeyB'), true); input.endFrame();
-  assert.equal(input.keyPressed('KeyB'), false, 'held is not pressed again');
-  emit('keyup', { code: 'KeyB' }); emit('keydown', { code: 'KeyB' }); assert.equal(input.keyPressed('KeyB'), true);
-  input.endFrame(); emit('keyup', { code: 'KeyB' }); emit('keydown', { code: 'KeyB' }); emit('keyup', { code: 'KeyB' }); emit('blur');
-  assert.equal(input.keyPressed('KeyB'), false);
+  emit('keydown', { code: 'KeyR' }); emit('keyup', { code: 'KeyR' });
+  assert.equal(input.key('KeyR'), false); assert.equal(input.skillMenuPressed(), true, 'a quick tap in a slow frame opens Skills');
+  input.endFrame(); assert.equal(input.skillMenuPressed(), false);
+  emit('keydown', { code: 'KeyR' }); assert.equal(input.keyPressed('KeyR'), true); input.endFrame();
+  assert.equal(input.keyPressed('KeyR'), false, 'held is not pressed again');
+  emit('keyup', { code: 'KeyR' }); emit('keydown', { code: 'KeyR' }); assert.equal(input.keyPressed('KeyR'), true);
+  input.endFrame(); emit('keyup', { code: 'KeyR' }); emit('keydown', { code: 'KeyR' }); emit('keyup', { code: 'KeyR' }); emit('blur');
+  assert.equal(input.keyPressed('KeyR'), false);
 });
 
 test('blur and pointer unlock discard completed clicks before they reach another scene', t => {

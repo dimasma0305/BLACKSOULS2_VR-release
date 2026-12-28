@@ -5,7 +5,7 @@ import { fitLabel, battlerEffects } from '../src/ui/battler-status.js';
 import { $data } from '../src/data/data.js';
 
 function panel(width = 512, height = 512) {
-  const record = { texts: [], outlines: [], fills: [], strokes: [], icons: [], images: [], frames: [], commits: 0 };
+  const record = { texts: [], outlines: [], fills: [], bands: [], strokes: [], icons: [], images: [], frames: [], commits: 0 };
   const textWidth = text => Array.from(String(text)).reduce((sum, c) => sum + (c.charCodeAt(0) > 255 ? 1 : 0.55), 0) * (Number.parseFloat(ctx.font) || 24);
   const ctx = new Proxy({
     globalAlpha: 1,
@@ -15,6 +15,8 @@ function panel(width = 512, height = 512) {
     drawImage(...args) { record.images.push(args); },
     fillRect(x, y, w, h) { record.fills.push({ x, y, w, h, color: ctx.fillStyle }); },
     strokeRect(x, y, w, h) { record.strokes.push({ x, y, w, h, color: ctx.strokeStyle }); },
+    rect(x, y, w, h) { record.bands.push({ x, y, w, h }); },
+    fill() { record.bands.at(-1).color ??= ctx.fillStyle; },
     createLinearGradient() { return { stops: [], addColorStop(position, color) { this.stops.push([position, color]); } }; },
   }, { get: (object, key) => key in object ? object[key] : () => {} });
   return { canvas: { width, height }, ctx, record,
@@ -31,7 +33,7 @@ function environment() {
     windowBg: (ctx, ...args) => recordOf(ctx).frames.push(args),
     drawIcon: (ctx, ...args) => recordOf(ctx).icons.push(args),
   };
-  return { hud, status, helpers, leader: { name: 'Grimm', level: 25, hp: 75, mhp: 100, mp: 20, mmp: 50 },
+  return { hud, status, purse: panel(512, 64), helpers, leader: { name: 'Grimm', level: 25, hp: 75, mhp: 100, mp: 20, mmp: 50 },
     stamina: 0.4, sen: 80, menuVar: { label: 'SEN', suffix: '%' }, currency: { amount: 4200, unit: 'Souls' }, effects: [] };
 }
 const gauges = panel => panel.record.fills.filter(rect => typeof rect.color === 'object');
@@ -40,15 +42,15 @@ const position = panel => panel.record.texts.map(({ text, x, y }) => ({ text, x,
 test('PC resources keep a fixed compact footprint and positions when effects change or overflow', () => {
   const options = environment();
   let result = paintDesktopHud(options), initial = position(options.hud), bars = gauges(options.hud);
-  assert.equal(result.height, 256); assert.equal(result.statusVisible, false); assert.equal(result.statusHeight, 0);
-  assert.deepEqual(bars.map(({ y, h }) => ({ y, h })), [{ y: 104, h: 16 }, { y: 154, h: 8 }, { y: 198, h: 8 }]);
+  assert.equal(result.height, 224); assert.equal(result.statusVisible, false); assert.equal(result.statusHeight, 0);
+  assert.deepEqual(bars.map(({ y, h }) => ({ y, h })), [{ y: 104, h: 16 }, { y: 154, h: 10 }, { y: 198, h: 10 }]);
   assert.equal(options.hud.record.texts.find(r => r.text === '75 / 100').y, 86);
   assert.equal(options.hud.record.texts.find(r => r.text === '20 / 50').y, 136);
   assert.equal(options.hud.record.texts.find(r => r.text === '40%').y, 180);
-  assert.equal(options.hud.record.texts.find(r => r.text === '4,200 Souls').y, 230);
+  assert.equal(options.purse.record.texts.find(r => r.text === '4,200 Souls').y, 32);
   options.effects = Array.from({ length: 8 }, (_, id) => ({ name: `Effect ${id}`, icon: 100 + id }));
   result = paintDesktopHud(options);
-  assert.equal(result.height, 256); assert.equal(result.statusHeight, 128); assert.equal(result.statusVisible, true);
+  assert.equal(result.height, 224); assert.equal(result.statusHeight, 128); assert.equal(result.statusVisible, true);
   assert.deepEqual(position(options.hud), initial, 'adding states cannot move or repack any resource text');
   assert.deepEqual(options.status.record.icons.map(([icon]) => icon), [100, 101, 102, 103], 'status strip uses the supplied game icon indices');
   assert.ok(options.status.record.texts.some(r => r.text.startsWith('+4 · All effects:')));
@@ -85,9 +87,22 @@ test('critical HP uses a static game-palette cue and gauges handle zero, maximum
   }
   options.leader.mp = options.leader.mmp = 0; delete options.stamina;
   const result = paintDesktopHud(options);
-  assert.equal(result.height, 256, 'missing stamina must not change resource anchoring');
+  assert.equal(result.height, 224, 'missing stamina must not change resource anchoring');
   assert.equal(gauges(options.hud).length, 2); assert.equal(gauges(options.hud)[1].w, 0);
   assert.ok(!options.hud.record.texts.some(r => r.text === 'Stamina'));
+});
+
+test('spell preview marks only the MP that would be spent, clamps shortages and never changes MP', () => {
+  const options = environment();
+  for (const [cost, color, start, width] of [[10, '#b6e6ff', 10, 10], [25, '#ff846e', 0, 20]]) {
+    paintDesktopHud({ ...options, mpCost: cost });
+    const preview = options.hud.record.fills.find(fill => fill.color === color);
+    assert.ok(Math.abs(preview.x - (24 + 464 * start / 50)) < 1e-6);
+    assert.equal(preview.w, 464 * (width / 50));
+    assert.equal(options.leader.mp, 20);
+  }
+  paintDesktopHud({ ...options, mpCost: 0 });
+  assert.ok(!options.hud.record.fills.some(fill => fill.color === '#b6e6ff' || fill.color === '#ff846e'));
 });
 
 test('long names, seven-digit values, currency and SEN retain legible non-overlapping space', () => {
@@ -99,27 +114,28 @@ test('long names, seven-digit values, currency and SEN retain legible non-overla
   assert.ok(name.text.endsWith('…')); assert.ok(name.x + name.width < level.x - level.width);
   const hp = texts.find(r => r.text === 'HP'), value = texts.find(r => r.text === '9,999,999 / 9,999,999');
   assert.ok(Number.parseFloat(value.font) >= 26); assert.ok(value.x - value.width > hp.x + hp.width);
-  const gold = texts.find(r => r.text === '4,200 Souls'), sen = texts.find(r => r.text === 'SEN 80%');
-  assert.ok(gold.x + gold.width < sen.x - sen.width);
+  const gold = options.purse.record.texts.find(r => r.text === '4,200 Souls'), sen = options.purse.record.texts.find(r => r.text === 'SEN 80%');
+  assert.ok(sen.x + sen.width < gold.x - gold.width);
   const effect = options.status.record.texts.find(r => r.y === 29);
   assert.ok(effect.text.endsWith('…')); assert.equal(Number.parseFloat(effect.font), 24, 'long effects are shortened instead of becoming tiny');
 });
 
-test('PC cards keep original artwork translucent while resource and effect labels remain fully opaque and outlined', () => {
+test('PC resource and effect cards subdue bright scenery while keeping the original trim and outlined labels', () => {
   const options = environment(); options.effects = [{ name: 'Curse', icon: 87 }]; paintDesktopHud(options);
-  assert.deepEqual(options.hud.record.frames.map(args => args.slice(0, 4)), [[2, 2, 508, 252]]);
+  assert.deepEqual(options.hud.record.frames.map(args => args.slice(0, 4)), [[2, 2, 508, 220]]);
   assert.deepEqual(options.status.record.frames.map(args => args.slice(0, 4)), [[2, 2, 508, 124]]);
   assert.deepEqual(gauges(options.hud).map(bar => bar.color.stops), [
-    [[0, 'game-color-18'], [1, 'game-color-10']], [[0, 'game-color-9'], [1, 'game-color-1']], [[0, 'game-color-28'], [1, 'game-color-29']],
+    [[0, '#f38d70'], [0.45, '#c6332a'], [1, '#721417']], [[0, '#9bd4ea'], [0.45, '#3276ae'], [1, '#203e77']],
+    [[0, '#c0d79e'], [0.45, '#72a555'], [1, '#345127']],
   ]);
   for (const card of [options.hud, options.status]) {
     const background = card.record.frames[0][4], frame = card.record.frames[0][5];
-    const layers = card.record.fills.filter(rect => typeof rect.color === 'string' && rect.color.startsWith('rgba('));
+    const layers = card.record.bands.map(band => ({ color: band.color.stops[1][1] })).filter(rect => rect.color.startsWith('rgba('));
     const alphas = layers.map(rect => Number(rect.color.match(/,([\d.]+)\)$/)[1]));
     // Window.png supplies both a stretched base and a tiled pattern. Counting
     // both conservatively prevents individually translucent layers going opaque.
     const combined = 1 - [background, background, ...alphas].reduce((remaining, alpha) => remaining * (1 - alpha), 1);
-    assert.ok(combined < 0.4, `HUD background cumulative alpha ${combined} must leave most of the game visible`);
+    assert.ok(combined >= 0.75 && combined < 0.9, `HUD contrast layer ${combined} must remain translucent`);
     assert.ok(frame > 0 && frame <= 0.4, 'the original frame must also be translucent');
     for (const label of card.record.texts) {
       assert.equal(label.alpha, 1, 'resource and state text must not inherit translucent background alpha');
@@ -155,7 +171,7 @@ test('PC battle header uses the actual selected eye strip while late or invalid 
   assert.equal(options.hud.record.texts.find(r => r.text === 'Grimm').x, 24);
   options.faceCanvas = { width: 384, height: 192 };
   let result = paintDesktopHud(options);
-  assert.equal(result.height, 256);
+  assert.equal(result.height, 224);
   assert.deepEqual(options.hud.record.images, [[options.faceCanvas, 96, 134, 96, 24, 24, 14, 144, 36]]);
   assert.equal(options.hud.record.texts.find(r => r.text === 'Grimm').x, 184);
   assert.deepEqual(gauges(options.hud).map(({ x, y, w, h }) => ({ x, y, w, h })), resources);
@@ -163,7 +179,7 @@ test('PC battle header uses the actual selected eye strip while late or invalid 
   assert.equal(options.hud.record.images[0][1], 288); assert.equal(options.hud.record.images[0][2], 134);
   options.leader.faceIndex = 8; result = paintDesktopHud(options);
   assert.equal(options.hud.record.images.length, 0, 'a sheet without that face must not sample unrelated pixels');
-  assert.equal(result.height, 256);
+  assert.equal(result.height, 224);
   options.leader.faceIndex = 0; options.leader.faceName = ''; paintDesktopHud(options);
   assert.equal(options.hud.record.images.length, 0, 'a blank live face name must not borrow a cached portrait');
 });
@@ -186,15 +202,15 @@ test('PC live charges add a compact original-icon row while every resource/curre
   const before = position(options.hud), effects = structuredClone(options.effects);
   options.bonus = { count: 2, icon: 77 };
   const result = paintDesktopHud(options);
-  assert.equal(result.height, 300); assert.equal(result.statusVisible, false);
-  assert.deepEqual(position(options.hud).filter(row => row.y < 256), before);
-  assert.deepEqual(options.hud.record.icons, [[77, 24, 260, 28]]);
-  assert.ok(options.hud.record.texts.some(row => row.text === 'Bonus Action ×2' && row.y === 273));
-  assert.equal(options.hud.record.texts.filter(row => row.y >= 256).length, 1, 'the only extra text is the remaining follow-up count');
-  assert.equal(options.hud.record.fills.filter(row => row.y === 294).length, 0, 'no expiry progress gauge is shown');
+  assert.equal(result.height, 268); assert.equal(result.statusVisible, false);
+  assert.deepEqual(position(options.hud).filter(row => row.y < 224), before);
+  assert.deepEqual(options.hud.record.icons, [[77, 24, 228, 28]]);
+  assert.ok(options.hud.record.texts.some(row => row.text === 'Bonus Action ×2' && row.y === 241));
+  assert.equal(options.hud.record.texts.filter(row => row.y >= 224).length, 1, 'the only extra text is the remaining follow-up count');
+  assert.equal(options.hud.record.fills.filter(row => row.y === 262).length, 0, 'no expiry progress gauge is shown');
   assert.deepEqual(options.effects, effects, 'charges are presentation, never a fabricated status effect');
   options.bonus.count = 0;
-  assert.equal(paintDesktopHud(options).height, 256);
+  assert.equal(paintDesktopHud(options).height, 224);
   assert.deepEqual(position(options.hud), before); assert.deepEqual(options.hud.record.icons, []);
 });
 
@@ -204,7 +220,7 @@ test('bonus labels fit every supported language and omit the icon slot when no o
     const previous = options.helpers.tr;
     options.helpers.tr = (key, vars) => key === '보너스 행동 ×{n}' ? label.replace('{n}', vars.n) : previous(key, vars);
     paintDesktopHud(options);
-    const row = options.hud.record.texts.filter(text => text.y === 273);
+    const row = options.hud.record.texts.filter(text => text.y === 241);
     assert.equal(row.length, 1); assert.equal(row[0].x, 24); assert.equal(options.hud.record.icons.length, 0);
     assert.ok(row[0].text.includes('12'));
     assert.ok(row[0].x + row[0].width <= options.hud.canvas.width - 24);

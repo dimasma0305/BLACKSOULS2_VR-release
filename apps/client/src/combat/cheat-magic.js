@@ -1,5 +1,5 @@
 // The cheat magic (game/skill-library.js: the book of it and its numbers, world/cheat-view.js: how it looks): spells for playing with
-// the world that BLACK SOULS II does not have, apart from its own skills and never among them. Taken in hand from their own menu or
+// the world that BLACK SOULS II does not have. Taken in hand from Skills, the spell book or
 // a quick slot. Readying is free, casting costs MP. In the story too, but never in co-op or on a stage play's stage.
 // Damage uses the caster's stats and the game's own combat rules. Bosses resist forced movement. Walls go by the
 // rules of breach.js, what stands by those of breakables.js, and one only comes down where one could have walked to.
@@ -63,8 +63,12 @@ export class CheatMagic {
   }
   pick(turn) { const i = CHEATS.findIndex(c => c.id === this.last); return this.take(CHEATS[(i + turn + CHEATS.length) % CHEATS.length].id); }
   say(c) {
-    const text = c ? [tr(c.name), cheatPrice(c).label, tr(c.how), G.vr ? '' : tr('휠: 다음 마법'), G.vr ? '' : 'Q ✕'].filter(Boolean).join(' · ') : '';
-    if (text !== this.told) { this.told = text; G.ui?.setHint?.(text || null); }
+    const price = c ? cheatPrice(c) : null;
+    const text = c ? [tr(c.name), price.label, tr(c.how), G.vr ? '' : tr('휠: 다음 마법'), G.vr ? '' : 'Q ✕'].filter(Boolean).join(' · ') : '';
+    if (text !== this.told || price?.mp !== this.toldMP || price?.enough !== this.toldEnough) {
+      this.told = text; this.toldMP = price?.mp; this.toldEnough = price?.enough;
+      G.ui?.setHint?.(text || null, c, price);
+    }
   }
   // each frame it is in the hand (combat.js updateReady)
   hold(r, dt) {

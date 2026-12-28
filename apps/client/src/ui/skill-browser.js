@@ -4,15 +4,21 @@ import { $data } from '../data/data.js';
 import { tr } from './i18n.js';
 import { skillCostText } from './skill-cost.js';
 import { withMenuSkillPreview } from '../combat/menu-weapon-skills.js';
+import { CHEATS, cheatOf } from '../game/skill-library.js';
+import { spellRow } from './cheat-menu.js';
+import { hudFont, diamond } from './desktop-hud.js';
 
-export const SKILL_TABS = ['favorites', 'all', 'weapon', 'attack', 'healing', 'buffs', 'debuffs'];
-const LABELS = ['즐겨찾기', '전체', '무기 기술', '공격', '회복', '강화', '약화'];
+export const SKILL_TABS = ['favorites', 'all', 'cheats', 'weapon', 'attack', 'healing', 'buffs', 'debuffs'];
+const LABELS = ['즐겨찾기', '전체', '치트 마법', '무기 기술', '공격', '회복', '강화', '약화'];
 const positiveId = id => Number.isSafeInteger(id) && id > 0 && id <= 1_000_000;
+const browserId = id => positiveId(id) || !!cheatOf(id);
 export function skillBrowserPreferences(value) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  const favorites = [...new Set((Array.isArray(source.favorites) ? source.favorites : []).filter(id => positiveId(id) && $data.skills?.[id]))].slice(0, 256).sort((a, b) => a - b);
+  const favorites = [...new Set((Array.isArray(source.favorites) ? source.favorites : [])
+    .filter(id => positiveId(id) ? $data.skills?.[id] : cheatOf(id)))].slice(0, 256)
+    .sort((a, b) => typeof a === 'number' && typeof b === 'number' ? a - b : Number(positiveId(b)) - Number(positiveId(a)));
   return { favorites, tab: SKILL_TABS.includes(source.tab) ? source.tab : favorites.length ? 'favorites' : 'all',
-    query: typeof source.query === 'string' ? [...source.query].slice(0, 120).join('') : '', selectedId: positiveId(source.selectedId) ? source.selectedId : 0 };
+    query: typeof source.query === 'string' ? [...source.query].slice(0, 120).join('') : '', selectedId: browserId(source.selectedId) ? source.selectedId : 0 };
 }
 export function skillCategories(skill, combat, actor) {
   const enemy = skill.scope >= 1 && skill.scope <= 6, effects = skill.effects || [], damage = skill.damage?.type || 0;
@@ -51,9 +57,16 @@ function sourceEquipment(actor) {
   return sources;
 }
 
+export function paintSkillPanel(ctx, canvas) {
+  const { width, height } = canvas;
+  ctx.fillStyle = 'rgba(16,15,14,0.96)'; ctx.fillRect(3, 3, width - 6, height - 6);
+  ctx.strokeStyle = '#9f8656'; ctx.lineWidth = 2; ctx.strokeRect(6, 6, width - 12, height - 12);
+  for (const x of [7, width - 7]) for (const y of [8, height - 8]) diamond(ctx, x, y, 7, '#f1d69c');
+}
+
 export class SkillBrowser {
-  constructor({ grid, ui, font, windowBg, drawIcon, drawGameCursor, fitLabel, clean = String, assetRevision = () => 0 }) {
-    Object.assign(this, { grid, ui, font, windowBg, drawIcon, drawGameCursor, fitLabel, clean, assetRevision });
+  constructor({ grid, ui, font, drawIcon, fitLabel, clean = String, assetRevision = () => 0 }) {
+    Object.assign(this, { grid, ui, font, drawIcon, fitLabel, clean, assetRevision });
     grid.skillBrowser = this; this.session = null; this.searchInput = null; this.composing = false; this.blockedFrame = -1;
   }
   get active() { return !!this.session && this.session.mode === 'browser' && this.owns(); }
@@ -77,7 +90,7 @@ export class SkillBrowser {
     this.session.mode = 'browser'; this.session.tabs = [{ label: tr('스킬'), items: [] }];
     this.grid.open(tr('스킬'), this.session.tabs, { tab: 0, index: 0,
       onSelect: () => this.useSelected(), onCancel: () => { this.close(); this.grid.close(); this.ui.reopenMain('skills'); } });
-    if (positiveId(selectedId)) this.session.prefs.selectedId = selectedId;
+    if (browserId(selectedId)) this.session.prefs.selectedId = selectedId;
     this.rebuild(true); this.drawKey = null;
   }
   close() {
@@ -101,7 +114,27 @@ export class SkillBrowser {
     G.settings ||= {}; G.settings.skillBrowser = saved; G.saveSettings?.();
   }
   rows() {
-    return withMenuSkillPreview(this.session.actor, G.state?.party, () => this.previewRows());
+    const { tab, query, favorites } = this.session.prefs;
+    const rows = tab === 'cheats' ? [] : withMenuSkillPreview(this.session.actor, G.state?.party, () => this.previewRows());
+    // Keep spell prices outside the temporary weapon preview. String spell
+    // IDs never enter the native database or its Bonus Action queue.
+    if (G.combat?.cheat && ['all', 'cheats', 'favorites'].includes(tab)) {
+      const needle = normalized(query.trim());
+      if (needle) this.spellIndex ||= new Map(CHEATS.map(c => [c.id,
+        normalized([tr(c.name), tr(c.desc), tr(c.how), tr('치트 마법')].join('\n'))]));
+      for (const c of CHEATS) {
+        const favorite = favorites.includes(c.id);
+        if (tab === 'favorites' && !favorite) continue;
+        if (needle && !this.spellIndex.get(c.id).includes(needle)) continue;
+        rows.push({ ...spellRow(c, this.chain), favorite });
+      }
+      if (favorites.length) rows.sort((a, b) => Number(b.favorite) - Number(a.favorite));
+    }
+    const slots = G.state.quickSlots;
+    if (Array.isArray(slots)) for (const row of rows) {
+      row.slot = slots.findIndex(e => e?.kind === (row.kind || 'skill') && e.id === row.id) + 1;
+    }
+    return rows;
   }
   previewRows() {
     const s = this.session, query = normalized(s.prefs.query.trim());
@@ -125,7 +158,8 @@ export class SkillBrowser {
         const cooldown = G.combat?.skillCooling?.(effective) || 0;
         const reason = status?.reason || (cooldown > 0 ? tr('재사용 대기 {s}초', { s: cooldown.toFixed(1) }) : tr('사용 가능'));
         return { id: skill.id, text: skill.name, desc: skill.description, icon: skill.icon_index, enabled: true,
-          available: !!status?.ok, favorite: favorites.has(skill.id), cost, reason,
+          available: !!status?.ok && !cooldown, favorite: favorites.has(skill.id), cost, reason,
+          queueable: this.canQueue(effective),
           weapon: status?.weapon ? { id: status.weapon.id, name: status.weapon.name, icon: status.weapon.icon_index || 0 } : null,
           requiresSwap: !!status?.requiresSwap, borrowed: !known.has(skill.id) };
       });
@@ -229,16 +263,28 @@ export class SkillBrowser {
   }
   assignSelected() {
     const id = this.selectedId; if (!this.active || !id) return;
-    const status = this.status($data.skills?.[id]);
-    if (!this.session.actor.allSkills().some(skill => skill.id === id)) {
+    const spell = cheatOf(id);
+    if (!spell && !this.session.actor.allSkills().some(skill => skill.id === id)) {
+      const status = this.status($data.skills?.[id]);
       this.ui.toast(tr('자동 교체는 스킬 메뉴에서만 됩니다. 퀵슬롯에 등록하려면 먼저 이 장비를 장착하세요'), status?.weapon?.icon_index);
       G.audio?.playSystemSe(3); return;
     }
     this.rememberSelection(); this.suspend(); this.grid.close();
-    this.ui.showQuickPicker({ kind: 'skill', id }, () => { if (this.ui.menuOpen) this.ui.showSkills(); });
+    this.ui.showQuickPicker({ kind: spell ? 'cheat' : 'skill', id }, () => { if (this.owns()) this.ui.showSkills(); });
   }
   useSelected() {
     if (!this.active || this.searchFocused()) return false;
+    const spell = cheatOf(this.selectedId);
+    if (spell) {
+      this.rememberSelection();
+      const row = spellRow(spell, this.readChain());
+      if (!row.enabled) {
+        G.audio?.playSystemSe(3); this.ui.toast(row.reason); this.update(); return false;
+      }
+      if (!G.combat.cheat.take(spell.id)) return false;
+      this.ui.closeMenu();
+      return true;
+    }
     const skill = $data.skills?.[this.selectedId], combat = G.combat;
     if (!skill) return false;
     this.rememberSelection();
@@ -301,14 +347,14 @@ export class SkillBrowser {
     if (!G.vr && input.keyPressed?.('KeyQ')) { this.assignSelected(); return true; }
     const uv = ray && this.grid.panel.hit(ray), x = uv && uv.x * 640, y = uv && (1 - uv.y) * this.grid.panel.canvas.height;
     let hover = -1;
+    // Controller confirmation checks the ray target before accepting the trigger.
     if (uv) this.ui.pointerTarget = true;
     const click = !!(uv && (G.vr ? input.confirm() : input.mousePressed?.(0)));
     if (uv) {
-      this.ui.pointerTarget = true;
       const compact = !!this.ui.skillProfile?.compact;
       if (compact && y >= 8 && y <= 40 && click) {
-        if (x >= 160 && x <= 196) this.setTab(SKILL_TABS[(SKILL_TABS.indexOf(this.session.prefs.tab) + 6) % 7]);
-        else if (x >= 584) this.setTab(SKILL_TABS[(SKILL_TABS.indexOf(this.session.prefs.tab) + 1) % 7]);
+        if (x >= 160 && x <= 196) this.stepTab(-1);
+        else if (x >= 584) this.stepTab(1);
         return true;
       }
       if (!compact && y >= 44 && y < 116) {
@@ -317,7 +363,7 @@ export class SkillBrowser {
         if (click) return true;
       }
       if (y >= this.searchY && y <= this.searchY + 36) {
-        if (click) { if (x >= 560) this.setQuery(''); else this.focusSearch(); return true; }
+        if (click) { if (G.vr || x >= 560) this.setQuery(''); else this.focusSearch(); return true; }
       }
       const H = this.grid.panel.canvas.height;
       if (this.chain && y >= H - 192 && y <= H - 152 && click) {
@@ -327,76 +373,113 @@ export class SkillBrowser {
         return true;
       }
       if (y >= this.grid.panel.canvas.height - 52) {
-        if (click) { if (x < 320) this.toggleFavorite(); else this.assignSelected(); return true; }
+        if (click) {
+          if (x >= 20 && x <= 209) this.toggleFavorite();
+          else if (x >= 218 && x <= 411) this.useSelected();
+          else if (x >= 420 && x <= 620) this.assignSelected();
+          return true;
+        }
       }
     }
     const scroll = this.grid.scrollbar?.update(ray, top => this.grid.scrollTo(top));
     if (scroll?.changed) { this.rememberSelection(); this.draw(); }
     if (scroll?.handled) return true;
     const dy = input.navY(), dx = input.navX();
-    if (dx) { this.setTab(SKILL_TABS[(SKILL_TABS.indexOf(this.session.prefs.tab) + dx + SKILL_TABS.length) % SKILL_TABS.length]); return true; }
+    if (dx) { this.stepTab(dx); return true; }
     if (dy && this.grid.items.length) { this.grid.index = Math.max(0, Math.min(this.grid.items.length - 1, this.grid.index + dy)); this.rememberSelection(); this.draw(); }
-    if (uv && !scroll?.over && y >= this.grid.gridTop) {
+    if (uv && !scroll?.over && x >= 20 && x < 594 && y >= this.grid.gridTop) {
       const row = Math.floor((y - this.grid.gridTop) / this.grid.cellH);
       if (row >= 0 && row < this.grid.rows && this.grid.items[this.grid.top + row]) hover = this.grid.top + row;
     }
     const moved = this.hover !== undefined && this.hover !== hover;
-    if (hover >= 0 && (moved || click)) { this.grid.index = hover; this.rememberSelection(); this.draw(); }
+    if (hover >= 0 && (moved || click)) {
+      this.grid.index = hover;
+      if (click && x >= 540) { this.toggleFavorite(); return true; }
+      if (click) this.rememberSelection();
+      this.draw();
+    }
     this.hover = hover;
     if (input.confirm()) { if (uv && hover < 0 && (G.vr || input.mousePressed?.(0))) return true; this.useSelected(); return true; }
     return false;
   }
+  stepTab(dx) {
+    this.setTab(SKILL_TABS[(SKILL_TABS.indexOf(this.session.prefs.tab) + dx + SKILL_TABS.length) % SKILL_TABS.length]);
+  }
   draw() {
     if (!this.active) return;
     const p = this.grid.panel, { ctx, canvas } = p, compact = !!this.ui.skillProfile?.compact;
-    this.searchY = compact ? 48 : 144;
-    this.grid.gridTop = compact ? 96 : 200; this.grid.cellH = 108;
-    this.grid.rows = Math.max(1, Math.floor((canvas.height - this.grid.gridTop - this.footerHeight) / 108));
+    this.searchY = compact ? 48 : 124;
+    this.grid.gridTop = compact ? 96 : 200;
+    this.grid.cellH = compact ? 96 : 76;
+    this.grid.rows = Math.max(1, Math.floor((canvas.height - this.grid.gridTop - this.footerHeight) / this.grid.cellH));
     const layout = `${canvas.width}/${canvas.height}/${this.grid.gridTop}/${G.vr}`;
     if (layout !== this.hoverLayout) { this.hoverLayout = layout; this.hover = undefined; }
     this.grid.cols = 1;
     this.grid.top = Math.max(0, Math.min(this.grid.top, Math.max(0, this.grid.items.length - this.grid.rows)));
     if (this.grid.index < this.grid.top) this.grid.top = this.grid.index;
     if (this.grid.index >= this.grid.top + this.grid.rows) this.grid.top = this.grid.index - this.grid.rows + 1;
-    p.clear(); this.windowBg(ctx, 4, 4, canvas.width - 8, canvas.height - 8, G.vr ? 0.92 : 0.45);
+    p.clear(); paintSkillPanel(ctx, canvas);
     ctx.save(); ctx.textBaseline = 'middle';
-    const text = (label, x, y, size = 26, color = '#f0f0f0', room = 592) => {
-      ctx.font = `${size}px ${this.font}`; ctx.fillStyle = color; ctx.textAlign = 'left';
-      ctx.fillText(this.fitLabel(ctx, this.clean(label), room), x, y);
+    const selected = this.grid.items[this.grid.index];
+    const spell = selected?.kind === 'cheat';
+    const planning = !spell && this.chain?.planning && !this.chain.released && this.chain.remaining > 0;
+    const gold = '#ebcd90', pale = '#f9f1df', muted = '#b8b4a8';
+    const fill = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+    const text = (label, x, y, size = 26, color = pale, room = 592, align = 'left', font = this.font) => {
+      ctx.font = `${size}px ${font}`; ctx.fillStyle = color; ctx.textAlign = align;
+      ctx.fillText(this.fitLabel(ctx, this.clean(label), room), x, y, room);
     };
-    text(tr('스킬'), 24, 26, 32, '#e8d8a8');
-    const tabLabel = (label, x, y, room = 130) => {
-      ctx.font = `22px ${this.font}`; const measured = ctx.measureText(label).width;
-      ctx.font = `${Math.max(20, Math.min(22, Math.floor(22 * room / Math.max(1, measured))))}px ${this.font}`;
-      ctx.fillStyle = '#f0f0f0'; ctx.textAlign = 'left'; ctx.fillText(label, x, y, room);
+    const button = (label, x, y, width, selected = false, enabled = true, size = 23, height = 40) => {
+      fill(x, y, width, height, !enabled ? '#211f1b' : selected ? '#65502d' : '#302e28');
+      fill(x, y + height - 2, width, 2, selected ? '#f3d997' : '#706349');
+      ctx.font = `${size}px ${this.font}`; ctx.textAlign = 'center';
+      ctx.fillStyle = !enabled ? '#928e82' : selected ? '#fff5d9' : '#e6d8be';
+      ctx.fillText(label, x + width / 2, y + height / 2, width - 12);
     };
+    const prefs = this.session.prefs;
     if (compact) {
-      this.drawGameCursor(ctx, 160, 8, 36, 32); this.drawGameCursor(ctx, 584, 8, 36, 32);
-      text('‹', 170, 24, 26); text('›', 594, 24, 26);
-      tabLabel(tr(LABELS[SKILL_TABS.indexOf(this.session.prefs.tab)]), 208, 24, 360);
-    } else SKILL_TABS.forEach((tab, index) => {
-      const x = 20 + index % 4 * 150, y = 44 + Math.floor(index / 4) * 36;
-      if (tab === this.session.prefs.tab) this.drawGameCursor(ctx, x, y, 146, 32);
-      tabLabel(tr(LABELS[index]), x + 8, y + 16);
-    });
-    if (!G.vr) { this.drawGameCursor(ctx, 20, this.searchY, 536, 36); text(this.session.prefs.query || tr('스킬 검색 (/)'), 28, this.searchY + 18, 24, '#e8d8a8', 520);
-      this.drawGameCursor(ctx, 560, this.searchY, 56, 36); text('×', 578, this.searchY + 18, 26); }
-    const planning = this.chain?.planning && !this.chain.released && this.chain.remaining > 0;
-    if (G.vr) text(tr(planning ? '스틱: 선택 · A / 트리거: 예약 · B: 뒤로' : '스틱: 선택 · A / 트리거: 결정 · B: 뒤로'), 24, 162, 20);
-    else if (!compact) text(tr(planning ? 'Enter: 예약 · F: 즐겨찾기 · Q: 퀵슬롯' : 'Enter: 사용 · F: 즐겨찾기 · Q: 퀵슬롯'), 24, 190, 18);
+      text(tr('스킬'), 24, 25, 28, gold, 128);
+      button('‹', 160, 8, 36, false, true, 28, 32);
+      button('›', 584, 8, 36, false, true, 28, 32);
+      text(tr(LABELS[SKILL_TABS.indexOf(prefs.tab)]), 390, 24, 26, gold, 360, 'center');
+    } else {
+      text(tr('스킬과 마법'), 24, 25, 31, gold, 405, 'left', hudFont(this.font));
+      text(`${this.selectedId ? this.grid.index + 1 : 0} / ${this.grid.items.length}`, 612, 25, 23, muted, 156, 'right');
+      SKILL_TABS.forEach((tab, i) => button(tr(LABELS[i]), 20 + i % 4 * 150, 44 + Math.floor(i / 4) * 36, 146,
+        tab === prefs.tab, true, 23, 33));
+    }
+    if (!G.vr) {
+      fill(20, this.searchY, 536, 36, '#0c0c0b');
+      fill(20, this.searchY + 35, 536, 1, '#9e8b65');
+      text(prefs.query || tr('스킬 검색 (/)'), 34, this.searchY + 18, 24, prefs.query ? pale : muted, 510);
+      button('×', 560, this.searchY, 56, false, !!prefs.query, 26, 36);
+    }
+    if (!compact) {
+      const hint = G.vr ? tr(planning ? '스틱: 선택 · A / 트리거: 예약 · B: 뒤로' : '스틱: 선택 · A / 트리거: 결정 · B: 뒤로')
+        : tr(spell ? 'Enter: 준비 · F: 즐겨찾기 · Q: 퀵슬롯' : planning ? 'Enter: 예약 · F: 즐겨찾기 · Q: 퀵슬롯' : 'Enter: 사용 · F: 즐겨찾기 · Q: 퀵슬롯');
+      if (G.vr && prefs.query) button(prefs.query + '   ×', 20, this.searchY, 596, false, true, 23, 36);
+      text(hint, 24, 181, 21, muted);
+    }
     this.grid.items.slice(this.grid.top, this.grid.top + this.grid.rows).forEach((row, index) => {
-      const y = this.grid.gridTop + index * 108;
-      if (this.grid.top + index === this.grid.index) this.drawGameCursor(ctx, 20, y, 574, 102);
-      this.drawIcon(ctx, row.icon || 0, 28, y + 10, 36);
-      text(`${row.favorite ? '★ ' : ''}${row.text}`, 74, y + 24, compact ? 30 : 28, row.available ? '#fff' : '#bbb', 502);
-      text(row.cost, 74, y + 55, 24, '#e8d8a8', 502);
-      if (row.weapon) {
-        if (row.weapon.icon) this.drawIcon(ctx, row.weapon.icon, 28, y + 73, 22);
-        text(`${row.weapon.name} · ${row.reason}`, row.weapon.icon ? 56 : 28, y + 84, 22, row.available ? '#ccc' : '#e7a3a3', row.weapon.icon ? 520 : 548);
-      } else text(row.reason, 28, y + 84, 23, row.available ? '#ccc' : '#e7a3a3', 548);
+      const y = this.grid.gridTop + index * this.grid.cellH, h = this.grid.cellH - 4;
+      const current = this.grid.top + index === this.grid.index;
+      fill(20, y, 574, h, current ? '#51432d' : index % 2 ? '#23221f' : '#1c1b19');
+      if (current) fill(20, y, 5, h, gold);
+      this.drawIcon(ctx, row.icon || 0, 34, y + h / 2 - 22, 44);
+      const mid = y + h / 2;
+      const cost = row.cost || '';
+      ctx.font = `24px ${this.font}`;
+      const costWidth = Math.min(230, ctx.measureText(cost).width + 12);
+      text(row.text, 92, mid - 14, 28, row.available ? pale : '#c7c1b7', 440 - costWidth);
+      text(cost, 532, mid - 14, 24, row.available ? '#acdaef' : '#f4b49e', costWidth, 'right');
+      const type = row.kind === 'cheat' ? (prefs.tab === 'cheats'
+        ? row.available ? `${row.method} · ${row.recovery}` : '' : tr('치트 마법')) : row.weapon?.name;
+      const note = [row.slot && `[${row.slot}]`, type, !row.available && row.reason].filter(Boolean).join(' · ');
+      text(note || row.reason, 92, mid + 16, 22, row.available ? type ? gold : muted : '#ffb29e', 440);
+      text(row.favorite ? '★' : '☆', 566, mid, 32, row.favorite ? '#ffdc83' : '#b8ac8d', 50, 'center');
     });
-    this.grid.scrollbar?.draw(this.grid.gridTop, this.grid.rows * 108 - 6, this.grid.top, this.grid.rows, this.grid.items.length);
-    if (!this.grid.items.length) this.wrap(tr(this.session.prefs.tab === 'favorites' ? '즐겨찾기가 없습니다. F로 추가하거나 전체를 선택하세요' : '검색 결과 없음'), 592, 25)
+    this.grid.scrollbar?.draw(this.grid.gridTop, this.grid.rows * this.grid.cellH - 6, this.grid.top, this.grid.rows, this.grid.items.length, true);
+    if (!this.grid.items.length) this.wrap(tr(this.session.prefs.tab === 'favorites' && !prefs.query ? '즐겨찾기가 없습니다. 스킬에서 별을 선택하세요' : '검색 결과 없음'), 592, 25)
       .forEach((line, index) => text(line, 24, this.grid.gridTop + 28 + index * 30, 25));
     if (this.chain) {
       const chain = this.chain, H = canvas.height;
@@ -412,28 +495,33 @@ export class SkillBrowser {
       text(hint, 24, H - 216, 22, '#ddd');
       const controls = [[20, 190, '마지막 예약 취소'], [220, 128, '예약 지우기'], [358, 262, '스킬 {n}개 사용']];
       for (const [left, width, label] of controls) {
-        this.drawGameCursor(ctx, left, H - 192, width, 40);
         const enabled = chain.planning && chain.queued > 0 && !chain.released && (left !== 358 || chain.queued <= chain.capacity);
-        text(tr(label, { n: chain.queued }), left + 10, H - 172, 22, enabled ? '#e8d8a8' : '#999', width - 20);
+        button(tr(label, { n: chain.queued }), left, H - 192, width, left === 358, enabled, 22);
       }
     }
-    const description = this.grid.items[this.grid.index]?.desc || '';
+    const description = selected?.desc || '';
     const descriptionLines = this.wrap(this.clean(description), 592, 24);
+    this.summaryComplete = descriptionLines.length <= 2;
     descriptionLines.slice(0, 2).forEach((line, index) => text(line + (index === 1 && descriptionLines.length > 2 ? '…' : ''), 24,
       canvas.height - 122 + index * 32, 24, '#e1dcd0'));
-    const favorite = this.session.prefs.favorites.includes(this.selectedId);
-    this.drawGameCursor(ctx, 20, canvas.height - 48, 280, 40); this.drawGameCursor(ctx, 340, canvas.height - 48, 280, 40);
-    text(G.vr ? `${favorite ? '✓ ' : ''}${tr('즐겨찾기')}` : tr(favorite ? '즐겨찾기 제거 (F)' : '즐겨찾기 추가 (F)'), 32, canvas.height - 28, 23, '#e8d8a8', 256);
-    const borrowed = this.grid.items[this.grid.index]?.borrowed;
-    text(tr(borrowed ? '스킬 메뉴에서만 사용' : G.vr ? '퀵슬롯에 등록' : '퀵슬롯 지정 (Q)'), 352, canvas.height - 28, 23, borrowed ? '#bbb' : '#e8d8a8', 256);
+    const footer = canvas.height - 48;
+    button(`${selected?.favorite ? '★' : '☆'}  ${tr('즐겨찾기')}`, 20, footer, 189, !!selected?.favorite, !!selected);
+    button(tr(spell ? '준비' : selected?.queueable ? '예약' : '사용'), 218, footer, 193, true, !!(spell ? selected.enabled : selected?.available));
+    button(tr(selected?.borrowed ? '스킬 메뉴에서만 사용' : '퀵슬롯 지정'), 420, footer, 200, false, !!selected && !selected.borrowed);
     ctx.restore(); p.commit();
   }
   wrap(text, room, size) {
     const ctx = this.grid.panel.ctx; ctx.font = `${size}px ${this.font}`;
     const out = []; let line = '';
     for (const char of String(text)) {
-      if (char === '\n' || line && ctx.measureText(line + char).width > room) { out.push(line); line = char === '\n' ? '' : char; }
-      else line += char;
+      if (char === '\n') { out.push(line); line = ''; continue; }
+      if (line && ctx.measureText(line + char).width > room) {
+        const space = line.lastIndexOf(' ');
+        const end = char !== ' ' && space > 0 ? space : line.length;
+        out.push(line.slice(0, end).trimEnd());
+        line = line.slice(end).trimStart();
+      }
+      if (line || char !== ' ') line += char;
     }
     if (line) out.push(line); return out;
   }

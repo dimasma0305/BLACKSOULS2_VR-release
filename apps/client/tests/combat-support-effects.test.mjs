@@ -255,7 +255,8 @@ test('enemy resurrection restores the existing dead object, render and AI state 
   combat.killEnemy(dead); combat.killEnemy(caster);
   dead.data = { note: '', gold: 17, exp: 0, drop_items: [{ kind: 1, data_id: 1, denominator: 1 }] };
   let gold = 0, drops = 0;
-  Object.assign(G.state.party, { partyAbility: () => false, gainGold: n => gold += n, gainItem: (_kind, _id, n) => drops += n });
+  Object.assign(G.state.party, { partyAbility: () => false, gainGold: n => gold += n, gainItem: (_kind, _id, n) => drops += n,
+    itemCount: () => drops, keptCount: () => 0 });
   G.state.system.winCount = 0; G.ui.notifyGain = () => {}; G.ui.notifyGold = () => {}; G.coop = null; G.arena = null; G.theater = null;
   G.player = { floatDown() {} };
   combat.music = null; combat.defeated = new Map(); combat.battles = []; combat.fightStates = null;

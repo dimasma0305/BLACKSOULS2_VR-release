@@ -5,6 +5,7 @@ import { tr } from './i18n.js';
 import { fitLabel } from './battler-status.js';
 import { TS } from '../world/tiles.js';
 import { drawGameWindow } from './window-skin.js';
+import { hudFont } from './desktop-hud.js';
 
 const wrap = (n, size) => ((n % size) + size) % size;
 export function mapPosition(map) {
@@ -206,13 +207,24 @@ export class NavigationMap {
     ctx.save(); ctx.beginPath(); ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
     ctx.strokeStyle = this.textColor(0); ctx.globalAlpha = 0.42; ctx.lineWidth = 2; ctx.stroke();
     ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#503f30'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = '#e6c78f'; ctx.lineWidth = 2; ctx.stroke();
+    for (let step = 0; step < 24; step++) {
+      const a = step * Math.PI / 12, dx = Math.sin(a), dy = -Math.cos(a);
+      const inner = radius - (step % 6 ? 5 : 12);
+      ctx.beginPath(); ctx.moveTo(centre.x + dx * radius, centre.y + dy * radius);
+      ctx.lineTo(centre.x + dx * inner, centre.y + dy * inner); ctx.stroke();
+    }
     ctx.shadowColor = '#000000'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
-    ctx.font = `bold 22px ${this.font}`; ctx.fillStyle = '#d2f2f6';
-    ctx.fillText('N', centre.x, rect.y + 20);
-    ctx.font = `22px ${this.font}`; ctx.fillStyle = this.textColor(0);
-    ctx.fillText(fitLabel(ctx, destinationName(map.mapId), diameter - 20), centre.x, rect.y + diameter + 24);
-    ctx.font = `18px ${this.font}`; ctx.fillStyle = this.textColor(8);
-    ctx.fillText(fitLabel(ctx, tr('N: 지도 · Tab: 메뉴'), diameter - 20), centre.x, canvas.height - 17);
+    ctx.strokeStyle = '#0e0c11'; ctx.lineWidth = 4; ctx.lineJoin = 'round';
+    const caption = (text, y, size, color) => {
+      ctx.font = `600 ${size}px ${hudFont(this.font)}`; ctx.fillStyle = color;
+      const label = fitLabel(ctx, text, diameter - 20);
+      ctx.strokeText(label, centre.x, y); ctx.fillText(label, centre.x, y);
+    };
+    caption('N', rect.y + 28, 25, '#fff0cd');
+    caption(destinationName(map.mapId), rect.y + diameter + 22, 26, '#fff8ed');
+    caption(tr('N: 지도 · Tab: 메뉴'), canvas.height - 17, 22, '#f5d399');
     ctx.restore(); panel.commit();
   }
 }

@@ -95,12 +95,28 @@ test('actual combat rewards still update inventory and currency while displaying
   const { ui, party } = environment(t);
   const combat = Object.assign(Object.create(CombatSystem.prototype), { music: null, battles: [], fightStates: null, defeated: new Map() });
   G.combat = combat;
-  const reward = { note: '', gold: 17, exp: 0, drop_items: [{ kind: 1, data_id: 1, denominator: 1 }] };
+  const reward = { name: 'Bog Warden', note: '', gold: 17, exp: 0, drop_items: [{ kind: 1, data_id: 1, denominator: 1 }] };
   combat.onBattleEnd({ result: 0, enemies: [{ data: reward }, { escaped: true, data: { ...reward, gold: 999 } }] });
   assert.equal(party.itemCount('item', 1), 1); assert.equal(party.gold, 17); assert.equal(G.state.system.winCount, 1);
   assert.deepEqual(ui.rewards.queue.map(row => [row.kind, row.count]), [['item', 1], ['gold', 17]]);
   assert.equal(ui.toasts.length, 0, 'combat reward currency must not recreate a central toast');
   ui.update(0); ui.update(0.4); assert.equal(ui.rewards.rows.length, 2); assert.equal(ui.rewards.mesh.parent, ui.camera);
+  assert.ok(ui.rewards.panel.canvas.record.texts.some(entry => entry.text === 'Bog Warden'));
+});
+
+test('combat feedback reports net additions including overflow sent to storage', t => {
+  const { ui, party } = environment(t);
+  const combat = Object.assign(Object.create(CombatSystem.prototype), { music: null, battles: [], fightStates: null, defeated: new Map() });
+  G.combat = combat;
+  const data = { name: 'Warden', gold: 17, drop_items: [{ kind: 1, data_id: 1, denominator: 1 }] };
+  party.gainItem('item', 1, 9999); party.gainGold(999999995);
+  combat.onBattleEnd({ result: 0, enemies: [{ data }] });
+  assert.deepEqual(ui.rewards.queue.map(row => [row.kind, row.count]), [['gold', 4]]);
+  G.scripts.keep = { autoKeep: true };
+  party.keepSealed = () => false; party.keepLimit = () => 1;
+  combat.onBattleEnd({ result: 0, enemies: [{ data }, { data }] });
+  assert.equal(party.keptCount('item', 1), 1);
+  assert.deepEqual(ui.rewards.queue.map(row => [row.kind, row.count]), [['gold', 4], ['item', 1]]);
 });
 
 test('late original game icon assets refresh an already visible real pickup notification', async t => {

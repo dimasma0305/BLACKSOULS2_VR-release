@@ -12,6 +12,9 @@ globalThis.location = { search: '?lang=en' };
 globalThis.addEventListener ||= () => {};
 const { UI } = await import('../src/ui/ui.js');
 const { CombatSystem } = await import('../src/combat/combat.js');
+const { CheatMagic } = await import('../src/combat/cheat-magic.js');
+const { CHEATS } = await import('../src/game/skill-library.js');
+const { cheatPrice } = await import('../src/combat/cheat-cost.js');
 
 function canvas() {
   const record = { texts: [] };
@@ -155,6 +158,70 @@ function query(e, value) {
   const field = focusSearch(e); field.value = value;
   e.emit('input', { target: field }); e.frame(); return field;
 }
+
+function withMagic(t) {
+  const e = environment(t), readied = [];
+  e.map.grid = { valid: () => true };
+  e.combat.cheat = new CheatMagic(e.combat);
+  e.combat.readyUsable = (obj, kind) => {
+    readied.push([kind, obj.cheat.id]); e.combat.ready = { obj, kind }; return true;
+  };
+  return { ...e, readied };
+}
+
+test('R includes the spell library and B stays unbound. Each spell readies once using its original cost and ID', t => {
+  const e = withMagic(t);
+  e.key('KeyB'); assert.equal(e.ui.menuOpen, false);
+  e.key('KeyR');
+  assert.ok(ids(e).includes(1) && ids(e).includes('cleave'));
+  e.click(e.ui.grid.panel, 390, 58);
+  assert.equal(prefs(e).tab, 'cheats');
+  assert.deepEqual(ids(e), CHEATS.map(c => c.id));
+  for (const c of CHEATS) {
+    const row = e.ui.grid.items.find(r => r.id === c.id);
+    assert.equal(row.cost, cheatPrice(c).label); assert.equal(row.how, tr(c.how));
+    assert.ok(row.method && row.recovery);
+    e.ui.grid.index = ids(e).indexOf(c.id); e.frame();
+    e.input.pointer.seen = false; e.key('Enter');
+    assert.equal(e.ui.menuOpen, false, c.id); assert.equal(e.combat.ready.cheat, c);
+    assert.equal(e.actor.mp, 100); e.key('KeyR');
+    assert.equal(e.ui.skillsBrowser.selectedId, c.id);
+  }
+  assert.deepEqual(e.readied, CHEATS.map(c => ['cheat', c.id]));
+});
+
+test('spell search, star, quick-slot picker and Ready spell button never route string IDs into native skills', t => {
+  const e = withMagic(t); e.key('KeyR');
+  const field = query(e, tr('절단')); e.key('Enter', field);
+  assert.deepEqual(ids(e), ['cleave']);
+  assert.ok(e.ui.skillProfile.panel.canvas.record.texts.some(r => r.text === 'MP  100 → 78'));
+  const grid = e.ui.grid;
+  e.click(grid.panel, 566, grid.gridTop + 24);
+  assert.deepEqual(prefs(e).favorites, ['cleave']);
+  e.key('KeyQ'); assert.equal(e.ui.list.visible, true);
+  e.click(e.ui.list.panel, 100, e.ui.list.rowTop + e.ui.list.rowH / 2);
+  assert.deepEqual(e.state.quickSlots[0], { kind: 'cheat', id: 'cleave' });
+  assert.equal(e.ui.skillsBrowser.selectedId, 'cleave'); assert.equal(grid.items[0].slot, 1);
+  e.ui.skillsBrowser.setQuery(''); e.ui.skillsBrowser.setTab('favorites'); e.frame();
+  assert.deepEqual(ids(e), ['cleave']); assert.deepEqual(e.readied, []);
+  e.click(grid.panel, 303, grid.panel.canvas.height - 28);
+  assert.deepEqual(e.readied, [['cheat', 'cleave']]); assert.equal(e.actor.mp, 100);
+});
+
+test('preparation remains free through shortages and cooldowns, but never bypasses world restrictions or a queued chain', t => {
+  const e = withMagic(t);
+  earnedSkillQueue(e);
+  const browser = e.ui.skillsBrowser; browser.setQuery(tr('절단')); browser.setTab('cheats');
+  e.key('Enter'); assert.equal(e.combat.menuSkillChainStatus().queued, 2);
+  assert.deepEqual(e.readied, []); browser.editChain();
+  G.coop = { active: true }; e.key('Enter');
+  assert.equal(e.ui.grid.items[0].enabled, false); assert.deepEqual(e.readied, []);
+  G.coop = null; e.actor.mp = 0; e.combat.cheat.readyAt.set('cleave', 3); e.frame();
+  assert.equal(e.ui.grid.items[0].available, false);
+  assert.match(e.ui.grid.items[0].reason, /3\.0/); assert.match(e.ui.grid.items[0].reason, /MP/);
+  clickSkill(e, tr('절단')); assert.deepEqual(e.readied, [['cheat', 'cleave']]);
+  assert.equal(e.actor.mp, 0); assert.equal(e.combat.cheat.cooling(e.combat.ready.cheat), 3);
+});
 
 test('a direct row click and fresh Enter use the actual skill once with native costs, cooldowns and recovery', t => {
   const e = environment(t); e.key('KeyR');

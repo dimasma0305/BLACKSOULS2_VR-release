@@ -48,15 +48,15 @@ export function placeDesktopRoot(root, camera, viewport, { vertical = 'center' }
   root.updateMatrixWorld(true);
 }
 
-export function anchorDesktopPanel(panel, camera, viewport, { width, x, y, paintedHeight = panel.canvas.height }) {
+export function anchorDesktopPanel(panel, camera, viewport, { width, x, y, offsetX = 0, offsetY = 0, paintedHeight = panel.canvas.height }) {
   const pixels = pixelScale(camera, viewport), scale = width * pixels.y / panel.widthM;
   const fullHeight = width * panel.canvas.height / panel.canvas.width;
   const paintedPixels = width * paintedHeight / panel.canvas.width;
-  const left = x === 'right' ? viewport.width - 24 - width : 20;
-  const top = y === 'bottom' ? viewport.height - 20 - paintedPixels : 24;
+  const left = x === 'right' ? viewport.width - 24 - width : x === 'center' ? (viewport.width - width) / 2 : 20;
+  const top = (y === 'bottom' ? viewport.height - 20 - paintedPixels : 24) + offsetY;
   panel.mesh.rotation.set(0, 0, 0);
   // Geometry is parented to the camera, whose complete pose supplies desktop alignment.
   panel.mesh.scale.set(scale * pixels.x / pixels.y, scale, scale);
-  panel.mesh.position.set((left + width / 2 - viewport.width / 2) * pixels.x,
+  panel.mesh.position.set((left + offsetX + width / 2 - viewport.width / 2) * pixels.x,
     (viewport.height / 2 - top - fullHeight / 2) * pixels.y, -1);
 }

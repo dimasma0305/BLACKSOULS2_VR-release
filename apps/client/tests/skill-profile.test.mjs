@@ -93,7 +93,8 @@ class Panel {
   constructor(width, height, widthM) {
     this.canvas = { width, height }; this.rows = []; this.images = []; this.commits = 0;
     this.ctx = { clearRect: () => { this.rows = []; this.images = []; }, save() {}, restore() {},
-      strokeText() {}, fillText: (text, x, y) => this.rows.push({ text, x, y, font: this.ctx.font }),
+      strokeText() {}, fillRect() {}, strokeRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {},
+      fillText: (text, x, y) => this.rows.push({ text, x, y, font: this.ctx.font }),
       measureText: text => ({ width: String(text).length * 13 }), drawImage: (...args) => this.images.push(args) };
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()); this.mesh.visible = false; this.resize(width, height, widthM);
   }

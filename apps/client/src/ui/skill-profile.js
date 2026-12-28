@@ -5,6 +5,9 @@ import { desktopViewport } from './desktop-layout.js';
 import { tr } from './i18n.js';
 import { skillCostText } from './skill-cost.js';
 import { fitLabel } from './battler-status.js';
+import { cheatOf } from '../game/skill-library.js';
+import { spellDetails, spellRow } from './cheat-menu.js';
+import { paintSkillPanel } from './skill-browser.js';
 
 const PARAMS = ['MHP', 'MMP', 'ATK', 'DEF', 'MAT', 'MDF', 'AGI', 'LUK'];
 const percent = value => `${Math.round(value * 1000) / 10}%`;
@@ -43,6 +46,8 @@ export function skillProfileModel(actor, combat, skill, availability, chain = nu
   const resources = [{ label: 'HP', value: `${actor.hp} / ${actor.mhp}` }, { label: 'MP', value: `${actor.mp} / ${actor.mmp}` },
     { label: 'TP', value: `${actor.tp ?? 0} / 100` },
     { label: tr('스태미나'), value: Number.isFinite(combat?.stamina) ? percent(combat.stamina) : '—' }];
+  const fractions = [actor.hp / actor.mhp, actor.mp / actor.mmp, actor.tp / 100, combat?.stamina];
+  resources.forEach((r, i) => { r.fill = Number.isFinite(fractions[i]) ? Math.min(1, Math.max(0, fractions[i])) : 0; });
   const effects = [...new Set(actor.states || [])].map(id => $data.states?.[id]).filter(Boolean)
     .sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.id - b.id)
     .map(state => ({ key: `state:${state.id}`, name: state.name || tr('효과 #{n}', { n: state.id }),
@@ -74,8 +79,8 @@ export function skillProfileModel(actor, combat, skill, availability, chain = nu
 }
 
 export class SkillProfile {
-  constructor({ Panel, root, grid, list, ui, font, windowBg, drawIcon, drawGameCursor, textColor, clean = String, assetRevision = () => 0, load = loadCanvas }) {
-    Object.assign(this, { root, grid, list, ui, font, windowBg, drawIcon, drawGameCursor, textColor, clean, assetRevision, load });
+  constructor({ Panel, root, grid, list, ui, font, drawIcon, textColor, clean = String, assetRevision = () => 0, load = loadCanvas }) {
+    Object.assign(this, { root, grid, list, ui, font, drawIcon, textColor, clean, assetRevision, load });
     this.panel = new Panel(640, 960, 0.64); root.add(this.panel.mesh);
     this.generation = 0; this.session = null; this.page = 0; this.pageCount = 1;
   }
@@ -113,9 +118,16 @@ export class SkillProfile {
     if (!this.validOwner() || !view.visible || (s.kind === 'grid' ? s.gridTabs !== this.grid.tabs : s.listItems !== this.list.items)) { this.close(); return false; }
     this.layout();
     const id = s.kind === 'grid' ? this.grid.items?.[this.grid.index]?.id : s.skillId;
-    const skill = $data.skills?.[id];
+    const c = cheatOf(id), skill = c ? null : $data.skills?.[id];
     const availability = skill && s.kind === 'grid' && this.grid.skillBrowser?.active ? this.grid.skillBrowser.status(skill) : undefined;
     const model = skillProfileModel(s.actor, G.combat, skill, availability, this.grid.skillBrowser?.chain || null);
+    if (c) {
+      const row = s.kind === 'grid' ? this.grid.items[this.grid.index] : spellRow(c, model.chain);
+      Object.assign(model, { skillName: row.text, costs: row.cost, reason: row.reason, how: row.how,
+        spellDetails: spellDetails(c), icon: row.icon, skillDescription: row.desc,
+        afterCost: s.actor.mp >= row.mp ? `MP  ${s.actor.mp} → ${s.actor.mp - row.mp}` : '' });
+    }
+    if (s.lastId !== id) { this.page = 0; s.lastId = id; }
     if (model.faceName !== this.faceKey) {
       this.faceKey = model.faceName; this.face = null;
       if (model.faceName) Promise.resolve().then(() => this.load('Graphics/Faces', model.faceName)).then(face => {
@@ -128,7 +140,7 @@ export class SkillProfile {
     return true;
   }
   layout() {
-    const v = desktopViewport(G.input, G.three?.renderer), compact = !G.vr && (v.width < 900 || v.height < 640), short = v.height < 640;
+    const v = desktopViewport(G.input, G.three?.renderer), compact = !G.vr && v.width < 900, short = v.height < 640;
     const footerHeight = this.grid.skillBrowser?.active ? this.grid.skillBrowser.footerHeight || 140 : 140;
     const key = `${G.vr}/${compact}/${short}/${this.session.kind}/${footerHeight}`;
     if (key === this.layoutKey) return;
@@ -138,9 +150,10 @@ export class SkillProfile {
     if (this.session.kind === 'grid') { this.grid.cols = 1; this.grid.rows = rows; }
     else this.list.rows = compact ? 3 : 8;
     const browser = this.session.kind === 'grid' && this.grid.skillBrowser?.active;
-    const height = this.session.kind === 'grid' ? compact ? browser ? 96 + rows * 108 + footerHeight : 150 + rows * 76 + 120 : 960 : compact ? 358 : 960;
+    const spread = !G.vr && short && browser ? 740 : 960;
+    const height = this.session.kind === 'grid' ? compact ? browser ? 96 + rows * 108 + footerHeight : 150 + rows * 76 + 120 : spread : compact ? 358 : spread;
     view.panel.resize(640, height, 0.64);
-    this.panel.resize(640, compact ? short ? 300 : 420 : 960, 0.64);
+    this.panel.resize(640, compact ? short ? 300 : 420 : spread, 0.64);
     if (compact) {
       this.panel.mesh.position.set(0, (height / 1000 + 0.016) / 2, 0);
       view.panel.mesh.position.set(0, -(this.panel.heightM + 0.016) / 2, 0);
@@ -212,10 +225,10 @@ export class SkillProfile {
   }
   paint(model) {
     const p = this.panel, { ctx, canvas } = p, W = canvas.width, H = canvas.height;
-    p.clear(); this.windowBg(ctx, 4, 4, W - 8, H - 8, G.vr ? 0.9 : 0.25, G.vr ? 1 : 0.65);
+    p.clear(); paintSkillPanel(ctx, canvas);
     ctx.save(); ctx.textBaseline = 'middle'; ctx.imageSmoothingEnabled = false;
     const write = (text, x, y, size = 28, color = 0, align = 'left') => {
-      ctx.font = `${size}px ${this.font}`; ctx.fillStyle = this.textColor(color); ctx.textAlign = align;
+      ctx.font = `${size}px ${this.font}`; ctx.fillStyle = color === 16 ? '#ebcd90' : color === 0 ? '#f9f1df' : this.textColor(color); ctx.textAlign = align;
       ctx.lineWidth = 3; ctx.strokeStyle = '#08080b'; ctx.strokeText(this.clean(text), x, y); ctx.fillText(this.clean(text), x, y);
     };
     const fit = (text, room, size) => {
@@ -230,23 +243,36 @@ export class SkillProfile {
     if (model.faceName && this.face?.width >= fx + 96 && this.face?.height >= fy + 96) ctx.drawImage(this.face, fx, fy, 96, 96, 24, 20, faceSize, faceSize);
     const x = this.compact ? 104 : 176;
     write(model.name, x, this.compact ? 36 : 48, fit(model.name, W - x - 24, 34));
-    const identity = `${model.className} · Lv ${model.level}`;
+    const identity = [model.className, `Lv ${model.level}`].filter(Boolean).join(' · ');
     write(identity, x, this.compact ? 72 : 94, fit(identity, W - x - 24, 28), 16);
-    const rows = [];
+    const rows = [], short = !this.compact && H < 900;
+    if (model.how) {
+      this.lines(model.how, 544).forEach((text, i) => rows.push({ text, icon: i ? 0 : model.icon }));
+      if (model.afterCost) rows.push({ text: model.afterCost, color: 16 });
+      for (const detail of model.spellDetails) this.lines(detail, 544, 26).forEach(text => rows.push({ text, color: 16 }));
+    }
     if (this.compact) {
       for (const resource of model.resources) rows.push({ text: resource.label, value: resource.value, icon: 0 });
       for (const param of model.params) rows.push({ text: param.label, value: String(param.value), icon: 0 });
     } else {
       model.resources.forEach((r, i) => {
-        write(r.label, 24, 174 + i * 42, 30, 16);
-        write(r.value, 616, 174 + i * 42, fit(r.value, 440, 30), 0, 'right');
+        const x = short ? 24 + i % 2 * 304 : 24, y = short ? 178 + Math.floor(i / 2) * 40 : 178 + i * 42;
+        write(r.label, x, y, fit(r.label, short ? 102 : 184, short ? 25 : 30), 16);
+        write(r.value, short ? x + 280 : 616, y, fit(r.value, short ? 170 : 398, short ? 25 : 30), 0, 'right');
+        if (!short) {
+          ctx.fillStyle = '#403831'; ctx.fillRect(24, y + 16, 592, 4);
+          ctx.fillStyle = ['#b3493e', '#598ab4', '#ba9755', '#8aa36a'][i];
+          ctx.fillRect(24, y + 16, 592 * r.fill, 4);
+        }
       });
       model.params.forEach((r, i) => {
-        const x = 24 + i % 2 * 304, y = 366 + Math.floor(i / 2) * 36;
+        const x = 24 + i % 2 * 304, y = (short ? 265 : 366) + Math.floor(i / 2) * 36;
         write(r.label, x, y, fit(r.label, 178, 26), 16);
         write(String(r.value), x + 280, y, fit(String(r.value), 96, 28), 0, 'right');
       });
-      write(tr('전체 활성 효과 {n}', { n: model.effects.length }), 24, 524, 30, 16);
+      ctx.fillStyle = '#665535';
+      for (const y of [154, short ? 241 : 338, short ? 398 : 500, H - 138]) ctx.fillRect(24, y, 592, 2);
+      write(tr(model.how ? '시전 방법' : '전체 활성 효과 {n}', { n: model.effects.length }), 24, short ? 422 : 524, 30, 16);
     }
     if (model.actionWeapon) {
       this.lines(tr(model.requiresSwap ? '자동 교체: {name}' : '사용 장비: {name}', { name: model.actionWeapon.name }), 544)
@@ -270,16 +296,17 @@ export class SkillProfile {
           .forEach((text, i) => rows.push({ text, icon: i === 0 ? skill.icon : 0 }));
       });
     }
+    if (model.how && (model.effects.length || model.warnings.length)) rows.push({ text: tr('전체 활성 효과 {n}', { n: model.effects.length }), color: 16 });
     for (const effect of [...model.warnings, ...model.effects]) {
       this.lines(effect.name, 544).forEach((text, i) => rows.push({ text, icon: i === 0 ? effect.icon : 0, color: model.warnings.includes(effect) ? 18 : 0 }));
       for (const detail of effect.details || []) this.lines(detail, 544, 26).forEach(text => rows.push({ text, icon: 0, color: 16 }));
     }
-    if (model.skillDescription) {
-      this.lines(`${tr('스킬')} · ${model.skillName}`, 544).forEach(text => rows.push({ text, icon: 0, color: 16 }));
+    if (model.skillDescription && !(model.how && this.grid.skillBrowser?.active && this.grid.skillBrowser.summaryComplete)) {
+      this.lines(`${tr(model.how ? '치트 마법' : '스킬')} · ${model.skillName}`, 544).forEach(text => rows.push({ text, icon: 0, color: 16 }));
       this.lines(model.skillDescription, 544, 26).forEach(text => rows.push({ text, icon: 0, color: 16 }));
     }
     if (!rows.length) rows.push({ text: tr('(없음)'), icon: 0 });
-    const firstRow = this.compact ? 112 : 566;
+    const firstRow = this.compact ? 112 : short ? 462 : 566;
     const visible = Math.max(1, Math.floor((H - 112 - 36 - firstRow) / 34) + 1);
     this.pageCount = Math.max(1, Math.ceil(rows.length / visible)); this.page = Math.min(this.page, this.pageCount - 1);
     rows.slice(this.page * visible, (this.page + 1) * visible).forEach((row, i) => {
@@ -293,12 +320,16 @@ export class SkillProfile {
       const info = [model.costs, model.reason].filter(Boolean).join(' · ');
       bounded(info, 24, H - 78, 26);
     }
-    const hint = tr(G.vr ? '이전·다음을 가리켜 결정' : 'PageUp/PageDown · 효과 위에서 스크롤');
-    write(hint, 320, H - 54, fit(hint, 592, 18), 8, 'center');
-    this.drawGameCursor(ctx, 20, H - 44, 128, 36); this.drawGameCursor(ctx, W - 148, H - 44, 128, 36);
-    write('‹ ' + tr('이전'), 34, H - 26, 26); write(tr('다음') + ' ›', W - 134, H - 26, 26);
-    const pageLabel = `${this.compact ? tr('캐릭터') + ' ' : ''}${this.page + 1}/${this.pageCount}`;
-    write(pageLabel, W / 2, H - 26, fit(pageLabel, 312, 24), 16, 'center');
+    if (this.pageCount > 1) {
+      const hint = tr(G.vr ? '이전·다음을 가리켜 결정' : 'PageUp/PageDown · 효과 위에서 스크롤');
+      write(hint, 320, H - 54, fit(hint, 592, 18), 8, 'center');
+      ctx.fillStyle = '#302e28'; ctx.fillRect(20, H - 44, 140, 36); ctx.fillRect(W - 160, H - 44, 140, 36);
+      const prev = '‹ ' + tr('이전'), next = tr('다음') + ' ›';
+      write(prev, 90, H - 26, fit(prev, 128, 24), 16, 'center');
+      write(next, W - 90, H - 26, fit(next, 128, 24), 16, 'center');
+      const pageLabel = `${this.compact ? tr('캐릭터') + ' ' : ''}${this.page + 1}/${this.pageCount}`;
+      write(pageLabel, W / 2, H - 26, fit(pageLabel, 312, 24), 16, 'center');
+    }
     ctx.restore(); p.commit();
   }
 }

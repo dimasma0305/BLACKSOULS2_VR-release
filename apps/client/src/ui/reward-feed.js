@@ -1,6 +1,7 @@
 import { anchorDesktopPanel } from './desktop-layout.js';
+import { hudFont, ribbon, diamond } from './desktop-hud.js';
 
-const ROW_HEIGHT = 84, PADDING = 18, WIDTH = 720;
+const ROW_HEIGHT = 104, PADDING = 6, WIDTH = 720, PURSE_GAP = 40;
 const MAX_ROWS = 3, MAX_QUEUE = 24, MERGE_SECONDS = 2, ROW_SECONDS = 5.5, ADMIT_SECONDS = 0.35;
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
@@ -24,22 +25,26 @@ export class RewardFeed {
     } else if (this.camera) this.camera.add(this.mesh);
     this.vr = vr;
   }
-  gain(kind, id, count, data) {
+  gain(kind, id, count, data, source) {
     if (!['item', 'weapon', 'armor'].includes(kind) || !positive(id)) return false;
-    return this.add(`${kind}:${id}`, kind, id, count, data);
+    return this.add(`${kind}:${id}`, kind, id, count, data, source);
   }
   gold(amount, data) { return this.add('gold', 'gold', 0, amount, data); }
-  add(key, kind, id, count, data) {
+  add(key, kind, id, count, data, source = '') {
     if (!positive(count) || typeof data?.name !== 'string' || !data.name.trim()) return false;
     const name = this.cleanName(data.name).trim();
+    source = this.cleanName(source || '').trim();
     if (!name) return false;
     const previous = [...this.rows, ...this.queue].reverse().find(row => row.key === key &&
       this.clock - row.updated <= MERGE_SECONDS && Number.isSafeInteger(row.count + count));
     if (previous) {
-      previous.count += count; previous.updated = this.clock; previous.age = 0; this.dirty = true; return true;
+      if (previous.source !== source) previous.source = '';
+      previous.count += count; previous.updated = this.clock;
+      previous.age = Math.min(0.2, previous.age);
+      this.dirty = true; return true;
     }
     const icon = data.icon_index ?? data.icon ?? 0;
-    const row = { key, kind, id, count, name, icon: Number.isSafeInteger(icon) && icon >= 0 ? icon : 0,
+    const row = { key, kind, id, count, name, source, icon: Number.isSafeInteger(icon) && icon >= 0 ? icon : 0,
       age: 0, updated: this.clock };
     if (this.queue.length >= MAX_QUEUE) {
       this.queue.shift();
@@ -62,19 +67,21 @@ export class RewardFeed {
     // Leave the middle of the view and the left-side HUD clear. Cosmetic gains
     // wait, with their timers paused, when a small window cannot fit them.
     if (width <= 700 || height < 260 || !this.camera) { this.capacity = 0; return false; }
-    const cssWidth = Math.min(300, width * 0.35);
+    const room = height * 0.35 - 20 - PURSE_GAP;
+    const cssWidth = Math.min(300, width * 0.35, Math.floor(room * WIDTH / (ROW_HEIGHT + PADDING * 2)));
     this.capacity = Math.max(0, Math.min(MAX_ROWS,
-      Math.floor(((height * 0.35 - 24) * WIDTH / cssWidth - PADDING * 2) / ROW_HEIGHT)));
+      Math.floor((room * WIDTH / cssWidth - PADDING * 2) / ROW_HEIGHT)));
     if (!this.capacity) return false;
     this.paintedHeight = PADDING * 2 + ROW_HEIGHT * Math.min(this.capacity, Math.max(1, this.rows.length));
     anchorDesktopPanel(this.panel, this.camera, { width, height },
-      { width: cssWidth, x: 'right', y: 'bottom', paintedHeight: this.paintedHeight });
+      { width: cssWidth, x: 'right', y: 'bottom', offsetY: -PURSE_GAP, paintedHeight: this.paintedHeight });
     return true;
   }
   update(dt, { paused = false, visible = true, vr = false, viewport } = {}) {
     const oldCapacity = this.capacity;
     const allowed = this.place({ vr, viewport });
     if (paused || !visible || !allowed) { this.hide(); return; }
+    if (!this.rows.length && !this.queue.length && !this.omitted) { this.hide(); return; }
     const elapsed = Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.clock += elapsed; this.drawElapsed += elapsed;
     const visibleRows = this.rows.slice(0, this.capacity);
@@ -94,34 +101,46 @@ export class RewardFeed {
     // desktop bottom margin rather than reserving three blank rows.
     this.place({ vr, viewport });
     const revision = this.assetRevision();
-    if (this.dirty || revision !== this.lastRevision || oldCapacity !== this.capacity || this.drawElapsed >= 0.1) {
+    const fading = this.rows.some(row => row.age <= 0.2 + this.drawElapsed || row.age > ROW_SECONDS - 1);
+    if (this.dirty || revision !== this.lastRevision || oldCapacity !== this.capacity || fading && this.drawElapsed >= 0.06) {
       this.draw(); this.lastRevision = revision; this.drawElapsed = 0; this.dirty = false;
     }
   }
   draw() {
-    const panel = this.panel, { ctx, canvas } = panel;
+    const panel = this.panel, { ctx } = panel;
     panel.clear();
-    const rows = this.rows.slice(0, this.capacity), height = PADDING * 2 + ROW_HEIGHT * rows.length;
-    if (!rows.length) { panel.commit(); return; }
-    if (!this.drawWindow(ctx, 4, 4, canvas.width - 8, height - 8, 0.22, 0.4)) {
-      ctx.fillStyle = 'rgba(14,12,18,0.22)'; ctx.fillRect(4, 4, canvas.width - 8, height - 8);
-    }
+    const rows = this.rows.slice(0, this.capacity), font = hudFont(this.font);
     rows.forEach((row, index) => {
       const y = PADDING + ROW_HEIGHT * (index + 0.5);
-      ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, row.age / 0.2, ROW_SECONDS - row.age));
-      if (row.icon > 0) this.drawIcon(ctx, row.icon, 24, y - 28, 56);
-      const nameX = row.icon > 0 ? 104 : 24;
+      ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, 0.6 + row.age * 2, ROW_SECONDS - row.age));
+      ribbon(ctx, 0, y - 48, WIDTH, 96);
+      this.drawWindow(ctx, 30, y - 39, 78, 78, 0.08 * ctx.globalAlpha, 0.12 * ctx.globalAlpha);
+      ctx.strokeStyle = '#b39a68'; ctx.lineWidth = 2; ctx.strokeRect(30, y - 39, 78, 78);
+      if (row.icon > 0) this.drawIcon(ctx, row.icon, 37, y - 32, 64);
+      else {
+        diamond(ctx, 69, y, 31, '#c6a467');
+        diamond(ctx, 69, y, 23, '#292119');
+        diamond(ctx, 69, y, 14, '#f8e5ab');
+      }
+      const nameX = 124;
+      let reserve = 36;
       if (row.kind !== 'overflow') {
         const quantity = `${row.kind === 'gold' ? '+' : '×'}${row.count.toLocaleString()}`;
-        ctx.font = `bold 36px ${this.font}`;
+        ctx.font = `bold 36px ${font}`;
         const measured = ctx.measureText(quantity).width;
-        if (measured > 180) ctx.font = `bold ${Math.max(12, Math.floor(36 * 180 / measured))}px ${this.font}`;
+        reserve = Math.min(238, measured) + 60;
+        if (measured > 238) ctx.font = `bold ${Math.max(12, Math.floor(36 * 238 / measured))}px ${font}`;
         ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f0e2bc';
-        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.92)'; ctx.strokeText(quantity, WIDTH - 24, y); ctx.fillText(quantity, WIDTH - 24, y);
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.92)'; ctx.strokeText(quantity, WIDTH - 36, y); ctx.fillText(quantity, WIDTH - 36, y);
       }
-      ctx.font = `36px ${this.font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f0f0f0';
-      const label = this.fitLabel(ctx, row.name, WIDTH - nameX - (row.kind === 'overflow' ? 24 : 224));
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.92)'; ctx.strokeText(label, nameX, y); ctx.fillText(label, nameX, y);
+      ctx.font = `36px ${font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff4da';
+      const room = WIDTH - nameX - reserve, label = this.fitLabel(ctx, row.name, room);
+      const baseline = row.source ? y - 16 : y;
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.92)'; ctx.strokeText(label, nameX, baseline); ctx.fillText(label, nameX, baseline);
+      if (row.source) {
+        ctx.font = `28px ${font}`; ctx.fillStyle = '#d3bf96';
+        ctx.fillText(this.fitLabel(ctx, row.source, room), nameX, y + 23);
+      }
       ctx.restore();
     });
     panel.commit();

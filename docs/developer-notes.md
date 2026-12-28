@@ -3,6 +3,30 @@
 
 # Developer notes: BLACK SOULS II VR
 
+## Skills and solo spells
+
+Desktop R opens the same Skills view as the main menu. Desktop B has no book binding. Keep the VR controller cancel binding and the Mod tools route to the book. The Skills browser stores numeric native IDs and validated string spell IDs together in the per-actor preferences. A quick slot still needs both its kind and ID. Never add book entries to the actor's learned skills.
+
+`ui/skill-browser.js` reads native rows inside the equipment preview and spell rows outside it. `ui/cheat-menu.js` supplies display metadata from the skill library and the live price. `CheatMagic.take` owns preparation, and the cast owns payment. Ignore previews as authority. A spell selection must leave a draft or executing native chain untouched. Resolve the controller ray target before checking trigger confirmation.
+
+Run the skill browser and profile integration tests after changing panel sizes, input or category filters. Include search composition, per-actor selection, quick-slot return, controller ray confirmation and the pause clock.
+
+## Field HUD and drop notifications
+
+The desktop layout now anchors vitals at the upper left, effects underneath, spell help and assigned slots at the lower left, and the currency counter beneath the lower-right pickup feed. These anchors supersede the earlier bottom-left resource panel. The VR wrist keeps its own layout. The in-game menu retains its existing navigation.
+
+`ui/quick-hud.js` samples the ring's `entryStatus` at 8 Hz and on a change of prepared action or game state. Read the default bottle and saved macros without initializing slots or repairing a save during rendering. Spell instructions reuse the cost quoted by `CheatMagic.say`. Cache the rendered panels between changes. Desktop enemy labels can shift vertically using sprite centers, leaving the body transform, depth test and shot trace intact.
+
+`CombatSystem.onBattleEnd` measures inventory and storage before and after the existing award. The notification only reads the difference. The same applies to capped currency. `ui/reward-feed.js` handles source names, merging, pacing and fading. It never awards items. The queue holds 24 pending entries plus a summary of any overflow. Rendering pauses when hidden and unchanged rows reuse their texture. Check `reward-integration`, `reward-feed`, `desktop-layout`, `desktop-hud`, `hud-layout` and `combat-labels` when editing these paths.
+
+## Enemy levels and inspection
+
+The v0.2.61 game data checked for this feature had 523 enemy records with artwork and no authored levels. Keep the combat formula value in `EnemyBattler.level` unchanged. In `ui/enemy-profile.js`, a positive integer `data.level` takes precedence. Otherwise the UI compares the current form's difficulty-adjusted base stats, excluding extra co-op HP, against unscaled enemy records with artwork and positive HP.
+
+The score is `3 log(1+HP) + 3 log(1+max(ATK,MAT)) + log(1+DEF) + log(1+MDF) + 2 log(1+AGI)`. Weighting survivability and the stronger attack helps compare physical and magical enemies. Logarithms limit the influence of exceptional HP pools. The first matching rank maps linearly to 1–99, with ties sharing the lower rank. Omit the estimate if the reference roster has no spread. Scripted moves, resistances and group size can change the danger of an encounter.
+
+Sort once per roster and cache labels by form and difficulty. Inspection samples the weapon sight line every 80 ms and repaints one shared card only when the displayed values change. Guests use the received buff levels on a read-only view. See `apps/client/tests/combat-labels.test.mjs` for sight lines, hand selection, live stats and formula isolation.
+
 ## Desktop defaults in v0.2.61
 
 Fresh Windows installs start in PC mode. The launcher maps automatic PC selection to Electrobun with WebView2 when the desktop component is installed. VR and SteamVR still use the external WebXR path. The Linux preview uses Electrobun with bundled Chromium.

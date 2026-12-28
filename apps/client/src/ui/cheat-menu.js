@@ -5,17 +5,31 @@ import { CHEATS, cheatOf, recoveryOf, spellType, waveOf } from '../game/skill-li
 import { blastRadii, footprint } from '../combat/impact.js';
 import { cheatPrice } from '../combat/cheat-cost.js';
 
-// (never made: its methods are UI's own - mixed into it in ui.js)
+const methods = { tap: '시전: 누르기', draw: '시전: 그리기', turn: '시전: 전환', hold: '시전: 누르고 놓기', pour: '시전: 유지' };
+export function spellDetails(c) {
+  const wave = waveOf(c);
+  return [c.share && (c.blade ? 'ATK → DEF' : 'MAT → MDF'),
+    tr('재사용 {s}초', { s: recoveryOf(c) }),
+    wave && tr('최대 충격파 반경 {m}m', { m: blastRadii(wave[0], footprint(spellType(c))).outer.toFixed(1) })].filter(Boolean);
+}
+
+// Readying is free even while waiting for MP or recovery. Only the cast spends MP.
+export function spellRow(c, chain) {
+  const combat = G.combat, magic = combat?.cheat;
+  const { label, enough, mp } = cheatPrice(c);
+  const cd = magic?.cooling?.(c) || 0;
+  const blocked = !magic?.on || combat.spectating || combat.playerDead
+    ? tr(G.coop?.active || G.coop?.phantom ? '협동 플레이에서는 쓸 수 없습니다' : '여기서는 쓸 수 없습니다')
+    : chain?.released ? tr('예약한 스킬을 사용하고 있습니다')
+      : chain?.queued ? tr('이 스킬은 연속 사용에 추가할 수 없습니다') : '';
+  const wait = cd > 0 ? tr('재사용 대기 {s}초', { s: cd.toFixed(1) }) : '';
+  const reason = blocked || [wait, !enough && tr('MP가 부족합니다')].filter(Boolean).join(' · ');
+  return { kind: 'cheat', id: c.id, text: tr(c.name), desc: tr(c.desc), how: tr(c.how), icon: c.icon,
+    method: tr(methods[c.way]), recovery: tr('재사용 {s}초', { s: recoveryOf(c) }),
+    enabled: !blocked, available: !reason, reason: reason || tr('사용 가능'), cost: label, mp };
+}
+
 export class CheatMenuPart {
-  // (B) straight to the book, and shut again
-  toggleCheats() {
-    const i = G.map?.interpreter;
-    if (!G.map || G.map.transferring || !G.state?.party.leader() || G.combat?.playerDead || this.sceneOpen || this.keyboard.visible || this.prompt?.shown || this.remote?.shown || this.messageBusy() || this.dialogueActive() || i?.running() && i.waitMode !== 'battle') return false;
-    if (this.menuOpen && this.menuSection === 'cheats') { this.closeMenu(); return true; }
-    if (!this.menuOpen) { this.menuOpen = true; this.menuIndex = 0; this.unlockPointer(); this.placeRoot(true); }
-    this.onMenu('cheats');
-    return true;
-  }
   showCheats(selected = G.combat?.cheat?.last) {
     const on = !!G.combat?.cheat?.on;
     this.menuSection = 'cheats'; this.grid.close();
@@ -39,16 +53,12 @@ export class CheatMenuPart {
   }
   showCheat(id) {
     const c = cheatOf(id), back = () => this.showCheats(id);
-    const wave = waveOf(c);
-    const details = [c.share && (c.blade ? 'ATK → DEF' : 'MAT → MDF'),
-      tr('재사용 {s}초', { s: recoveryOf(c) }),
-      wave && tr('최대 충격파 반경 {m}m', { m: blastRadii(wave[0], footprint(spellType(c))).outer.toFixed(1) })];
     this.list.open(tr(c.name), [
       { text: tr('손에 들기'), id: 'take', icon: c.icon, right: cheatPrice(c).label, desc: tr(c.how) },
       { text: tr('퀵슬롯에 넣기'), id: 'quick', desc: tr(c.desc) },
       { text: '‹ ' + tr('뒤로'), id: 'back' },
     ], {
-      footer: details.filter(Boolean).join(' · '),
+      footer: spellDetails(c).join(' · '),
       onSelect: (_i, it) => {
         if (it.id === 'take') { this.closeMenu(); G.combat.cheat.take(id); } else if (it.id === 'quick') this.showQuickPicker({ kind: 'cheat', id }, back); else back();
       },

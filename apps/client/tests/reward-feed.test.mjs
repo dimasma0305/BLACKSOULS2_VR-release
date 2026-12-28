@@ -48,7 +48,7 @@ test('rewards merge recent identical game items and currency while preserving ki
   update(0); assert.equal(feed.rows.length, 1); assert.equal(feed.rows[0].name, 'Original potion');
   update(0.2); assert.equal(feed.rows.length, 1, 'a pickup batch must not flood the screen at once');
   update(0.2); update(0.4); assert.equal(feed.rows.length, 3); assert.equal(feed.queue.length, 1);
-  feed.gain('item', 1, 1, item('Original potion')); assert.equal(feed.rows[0].count, 6); assert.equal(feed.rows[0].age, 0);
+  feed.gain('item', 1, 1, item('Original potion')); assert.equal(feed.rows[0].count, 6); assert.equal(feed.rows[0].age, 0.2);
   update(2.1); feed.gain('item', 1, 1, item('Original potion'));
   assert.equal(feed.queue.length, 2, 'a later pickup starts a new entry instead of reviving an unrelated old batch');
   assert.equal(feed.blocking, false);
@@ -106,7 +106,7 @@ test('desktop pickup artwork stays below the central view and within the lower-r
     const rect = paintedRect(feed, camera, size), width = rect.right - rect.left;
     assert.ok(rect.top >= size.height * 0.65, 'pickup text must leave the crosshair and centre unobstructed');
     assert.ok(width <= Math.min(300, size.width * 0.35) + 1e-5);
-    near(rect.right, size.width - 24); near(rect.bottom, size.height - 20);
+    near(rect.right, size.width - 24); near(rect.bottom, size.height - 60);
     assert.ok(rect.left >= 320, 'the pickup feed remains clear of the desktop player HUD on the left');
   }
 });
@@ -116,7 +116,7 @@ test('rows concealed by a shorter window wait without ageing and VR placement st
   for (let id = 1; id <= 3; id++) feed.gain('item', id, 1, item());
   update(0); update(0.4); update(0.4); const age = feed.rows[2].age;
   update(1, { viewport: { width: 1280, height: 400 } });
-  assert.equal(feed.capacity, 2); assert.equal(feed.rows[2].age, age);
+  assert.equal(feed.capacity, 1); assert.equal(feed.rows[2].age, age);
   update(0, { vr: true }); assert.equal(feed.mesh.parent, hud);
   const feedTop = feed.mesh.position.y + feed.panel.heightM * feed.mesh.scale.y / 2;
   assert.ok(feedTop <= -hud.geometry.parameters.height / 2 - 0.019);
@@ -134,13 +134,27 @@ test('pickup names and icons use game helpers, long names fit and late game art 
   let record = feed.panel.canvas.record;
   assert.ok(record.images.some(({ args: [source] }) => source === skin));
   const label = record.texts.find(entry => entry.align === 'left');
-  assert.ok(label.text.endsWith('…')); assert.ok(Array.from(label.text).length * 18 <= 720 - 104 - 224);
+  assert.ok(label.text.endsWith('…')); assert.ok(Array.from(label.text).length * 18 <= 720 - 124 - 96);
   assert.ok(record.texts.some(entry => entry.text === '×2' && entry.align === 'right'));
   const commits = feed.panel.commits; loaded = true; revision++; update(0);
   assert.equal(feed.panel.commits, commits + 1);
   record = feed.panel.canvas.record;
   assert.ok(record.images.some(({ args: [source, x, y, w, h] }) => source === icons && x === 24 && y === 792 && w === 24 && h === 24),
     'the item database icon is drawn from its exact original game cell');
+});
+
+test('drops share counts without misattributing a mixed source, and idle textures stay cached', () => {
+  const { feed, update } = setup();
+  update(1); assert.equal(feed.panel.commits, 0);
+  feed.gain('item', 1, 1, item(), 'Warden');
+  update(0); update(0.25);
+  const commits = feed.panel.commits;
+  update(1); assert.equal(feed.panel.commits, commits);
+  feed.gain('item', 1, 1, item(), 'Warden'); update(0);
+  assert.equal(feed.rows[0].source, 'Warden');
+  feed.gain('item', 1, 1, item(), 'Raven'); update(0);
+  assert.equal(feed.rows[0].count, 3); assert.equal(feed.rows[0].source, '');
+  assert.ok(feed.panel.canvas.record.texts.every(row => row.alpha === 1));
 });
 
 test('visible rewards fade before expiry and queued rewards remain eligible afterwards', () => {

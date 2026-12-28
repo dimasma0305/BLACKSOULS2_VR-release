@@ -1,27 +1,28 @@
-BLACK SOULS II VR 0.2.61
+BLACK SOULS II VR 0.2.62
 
-## Open from range, dodge at the last moment
+## One menu for skills and magic
 
-- In solo play, hit visible roaming enemies before entering their encounter.
-  Eligible groups keep the same members and damage when you approach.
-  Hidden reinforcements and scripted introductions still wait for their events.
-- Enemies close the distance faster, flank in groups and can fire from range.
-  Mobile bosses press harder below half health.
-- **Perfect Dodge** with Space or right A in the last 150 ms before impact.
-  Restore up to 20% stamina and slow the world to 35% speed for 0.45 seconds.
-- **Dodge Counter** with a new basic weapon hit within 1.2 seconds. The first
-  qualifying hit deals 1.5× damage and builds 2× stagger, subject to the usual cap.
-- Watch for **boss feints**. When a melee warning turns pale and pauses,
-  wait for the fill to advance again or step out of the marked area.
-- Time Stop and Time Fracture pause an earned counter. Rewinding clears it.
-  Queued enemy hits now wait with the attack that launched them.
+Press **R** on PC or open **Skills** from the main menu. In solo play,
+**All** now includes your normal skills and all 49 cheat spells.
+Choose **Cheat magic** to see just the spells.
 
-## Electrobun by default
+- Press **/** to search, **F** to favorite a skill or spell and **Q** to
+  assign a quick slot. Each character remembers your choices.
+- Click a row or press **Enter** to use a skill or ready a spell. Check the
+  casting gesture, remaining MP after payment and recovery time in the preview.
+  Readying a spell is free. The usual MP costs and cooldowns apply when you cast.
+- The separate **B** shortcut is gone on PC. In VR, **B** still goes back.
 
-Fresh Windows installs start in PC mode with the built-in WebView2 window.
-On upgrade, PC starts with Electrobun and VR keeps your previous browser.
-Your last play mode stays selected. To use Chrome or Edge on PC, select it
-in **Advanced options** and launch. PC and VR remember separate choices.
+## Read the fight at a glance
+
+- On PC, find health, MP, stamina and active effects at the upper left.
+  Check quick slots and casting instructions at the lower left.
+- Aim at an enemy within 40 meters to inspect its current stats without
+  starting a fight. In VR, point with the right controller and check your
+  left wrist. **Lv ≈30** is an estimate of relative strength across the
+  enemy roster. It has no effect on combat.
+- The lower-right pickup feed groups repeated drops and shows what you
+  actually received, including items sent to storage.
 
 ## Updating
 

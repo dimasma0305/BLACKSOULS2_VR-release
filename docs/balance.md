@@ -6,6 +6,14 @@
 
 The following are design goals and evaluation methods. The [mechanics guide](game-mechanics.md) records the rules currently in the game.
 
+## Combat HUD and loot checks
+
+Try finding Cleave through All, Cheat magic and Favorites. The cost, recovery, quick slot and cast should agree across all three. Try a free preparation while short on MP. Verify that releasing the spell still checks the price. With native actions queued, selecting a spell must leave the plan and the remaining Bonus Actions intact. Check co-op and scripted stages for the normal restrictions.
+
+With 28 MP at base prices, prepare Cleave. Check that the highlighted 22 MP leaves 6 MP visible and that Explosion at 32 MP is dim. Cancel and confirm the player still has 28 MP. Repeat at 25% HP, with several enemies in line and with the wheel open. Check that the cues for guarding and dodging remain visible.
+
+Defeat two enemies with the same guaranteed drop. Check the total against the bag and storage, then repeat with both full. Verify that only actual increases appear. Pause in dialogue while a notification is visible and check that the remaining time resumes afterward. Repeat at 720p and on the wrist.
+
 ## Dodge timing and feints
 
 An early dodge offers safety. A late dodge pays for the step and leaves up to five extra stamina points on a full scale of 100. Try dodging sideways to stay in weapon range. A backstep buys distance but can put a melee counter out of reach. A guard still makes sense when a second hit will catch the end of the step.
@@ -15,6 +23,8 @@ In the synthetic timing test a basic hit deals 100 damage and removes 80 stagger
 Compare the first two eligible boss swings. Dodge on the pale hold and the 0.35 second protection should expire before contact. Step out of the fan instead, or wait for the final advance. Check that pausing during the hold never changes the aim or adds a strike. Test in a headset as well as on desktop, especially with the warning below eye level.
 
 ## Enemy pursuit
+
+Use the approximate level to pick a target, then compare DEF and MDF to decide how to attack. Check the same enemy with a fresh character and a high-stat character on the same difficulty. Its estimate should match. Buff its attack and check that only the live ATK changes. Step behind a wall or turn away and check that the stat card disappears. Repeat with grouped enemies, a transforming boss and both control schemes.
 
 Walking backward should buy aiming time. Sprinting costs stamina and should let you outrun an ordinary pursuer. Against a group, decide whether to keep an escape route open or finish a flanking enemy. Drop a boss below half health, bait its next committed move and use the full recovery window to counter. Check that reducing the wait after recovery leaves the attack warning and Break duration intact.
 

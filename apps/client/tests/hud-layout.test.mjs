@@ -108,12 +108,12 @@ test('all effect pages remain named, counted and accessible while empty effects 
   assert.ok(!labels(ui).some(r => r.text.startsWith('Effect ')), 'cleared states cannot leave stale rows behind');
 });
 
-test('larger VR HUD leaves a physical gap below the wrist minimap and PC anchors its painted bottom', t => {
+test('larger VR HUD leaves a physical gap below the wrist minimap and PC anchors vitals at the top', t => {
   const { ui } = environment(t); G.vr = false; ui.drawHud(); ui.placeRoot();
   ui.hud.mesh.updateWorldMatrix(true, false);
-  const y = ui.hud.heightM / 2 - ui.hud.heightM * ui.hudPaintHeight / ui.hud.canvas.height;
+  const y = ui.hud.heightM / 2;
   const p = ui.hud.mesh.localToWorld(new THREE.Vector3(0, y, 0)).project(ui.camera);
-  assert.ok(Math.abs((1 - p.y) * 360 - 700) < 0.1);
+  assert.ok(Math.abs((1 - p.y) * 360 - 24) < 0.1);
   G.vr = true; ui.attachHud(new THREE.Group()); ui.drawHud();
   const miniBottom = ui.navigation.mini.mesh.position.y - ui.navigation.mini.heightM / 2;
   assert.ok(Math.abs(miniBottom - ui.hud.heightM / 2 - 0.02) < 1e-8);
@@ -160,11 +160,11 @@ test('full VR status pages and bonus charges fit the wrist canvas and leave the 
   assert.ok(Math.abs(miniBottom - ui.hud.heightM / 2 - 0.02) < 1e-8);
   G.time = 4; ui.drawHud(); assert.ok(labels(ui).some(row => row.text === 'Effect 9'));
   G.vr = false; ui.attachHud(null); ui.drawHud(); ui.placeRoot();
-  assert.equal(ui.hud.canvas.height, 512); assert.equal(ui.hudPaintHeight, 300);
+  assert.equal(ui.hud.canvas.height, 512); assert.equal(ui.hudPaintHeight, 268);
   ui.hud.mesh.updateWorldMatrix(true, false);
-  const y = ui.hud.heightM / 2 - ui.hud.heightM * ui.hudPaintHeight / ui.hud.canvas.height;
-  const bottom = ui.hud.mesh.localToWorld(new THREE.Vector3(0, y, 0)).project(ui.camera);
-  assert.ok(Math.abs((1 - bottom.y) * 360 - 700) < 0.1);
+  const y = ui.hud.heightM / 2;
+  const top = ui.hud.mesh.localToWorld(new THREE.Vector3(0, y, 0)).project(ui.camera);
+  assert.ok(Math.abs((1 - top.y) * 360 - 24) < 0.1);
 });
 
 test('new HUD text is translated in every supported language', () => {
