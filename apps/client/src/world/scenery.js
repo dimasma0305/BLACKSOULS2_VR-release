@@ -10,7 +10,7 @@ import { areaProfile } from './area-profiles.js';
 import { skyLook, sunDirection } from './skylook.js';
 import { RICH, richSurface } from './surface.js';
 import { Water } from './water.js';
-import { Meadow, MEADOW, dice, groundPixels, lush, sow } from './meadow.js';
+import { Meadow, MEADOW, dice, groundPixels, lush, sow, sowBeds } from './meadow.js';
 import { POND } from './debris.js';
 import { Splashes } from './splash.js';
 import { worldFx } from './worldfx.js';
@@ -94,6 +94,8 @@ class Motes {
 // else what most of the map is, and how high it lies. null: none that could go on (a drop, a patchwork)
 export function landBeyond(grid, mesh) {
   const { w, h } = grid, tally = () => ({ all: 0, seen: new Map() }), whole = tally(), sides = [tally(), tally(), tally(), tally()];
+  const paintedWater = new Set();
+  for (const c of mesh.waters || []) if (isA5(c.id)) paintedWater.add(c.y * w + c.x);
   const add = (t, tile, water, lv) => {
     const e = t.seen.get(tile) || t.seen.set(tile, { tile, water, n: 0, levels: new Map() }).get(tile);
     e.n++; e.levels.set(lv, (e.levels.get(lv) || 0) + 1);
@@ -103,7 +105,7 @@ export function landBeyond(grid, mesh) {
     const id = mesh.backing?.has(x, y) ? mesh.backing.tile : grid.tile(x, y, 0);
     for (const t of on) t.all++;
     // (the sea, a lake: not a waterfall or what else moves there)
-    const water = isWater(id) && !isWaterfall(id);
+    const water = isWater(id) && !isWaterfall(id) || isA5(id) && paintedWater.has(y * w + x);
     if (!isVisible(id) || !(water || (isA2(id) && !isA1(id)) || isA5(id)) || mesh.isPit(x, y) || mesh.isSolid(x, y)) continue;
     // (an autotile's middle: the same ground whatever its edges here)
     const tile = isA5(id) ? id : id - (id - 2048) % 48, lv = Math.round(mesh.floorAt(x, y) * 4) / 4;
@@ -116,6 +118,39 @@ export function landBeyond(grid, mesh) {
   const most = best(whole, 0.25);
   const out = sides.map(t => best(t, 0.3) || most);
   return out.some(Boolean) ? out : null;
+}
+
+// Continue dry rims with rolling ground. Sections share their corner
+// vertices. The first row stays just under the original floor.
+export function rimGeometry(w, h, x0, z0, x1, z1, hills) {
+  const range = (a, b) => {
+    const n = Math.min(64, Math.ceil((b - a) / 7));
+    return Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
+  };
+  const xs = !hills ? [x0, x1] : x0 < 0 && x1 > w ?
+    [...range(x0, 0.4).slice(0, -1), ...range(0.4, w - 0.4).slice(0, -1), ...range(w - 0.4, x1)] : range(x0, x1);
+  const zs = hills ? range(z0, z1) : [z0, z1];
+  const pos = [], uv = [], color = [], idx = [];
+  for (const z of zs) for (const x of xs) {
+    const d = Math.max(-x, -z, x - w, z - h);
+    const lift = hills ? THREE.MathUtils.smoothstep(d, 0, 46) : 0;
+    const roll = lift * (2.6 + 6 * lush(x / 9, z / 9) + 4 * lush(x / 4, z / 4));
+    pos.push(x, roll, z);
+    uv.push(x / T, -z / T);
+    const shade = hills ? THREE.MathUtils.smoothstep(d, 0, 28) : 0;
+    color.push(1 - shade * 0.74, 1 - shade * 0.65, 1 - shade * 0.28);
+  }
+  for (let j = 1; j < zs.length; j++) for (let i = 1; i < xs.length; i++) {
+    const d = i + j * xs.length, b = d - xs.length;
+    idx.push(b - 1, d - 1, b, b, d - 1, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
 }
 
 // a place shut in, whatever its tiles are listed as: a good part of the map is drawn black or not at all - rock and roof round
@@ -163,24 +198,28 @@ export class Scenery {
     this.shut = profile.outdoor && !map?.parallax_name && shutIn(grid, pixels);
     if (this.shut) profile.outdoor = false;
     bakeBounce(grid, pixels);
-    const lying = new Set(mesh.lyingCells || []);
+    const bare = new Set(mesh.lyingCells || []);
+    for (const c of mesh.waters || []) if (isA5(c.id)) bare.add(c.x + c.y * grid.w);
     const tagged = (x, y) => grid.terrainTag(x, y) === 2;
-    const tufts = sow({ w: grid.w, h: grid.h, pixels, tagged, floorAt: mesh.floorAt,
-      open: (x, y) => (profile.outdoor || tagged(x, y)) && !isA1(grid.tile(x, y, 0)) && !mesh.isSolid(x, y) && !mesh.isPit(x, y) && !lying.has(x + y * grid.w) &&
+    const beds = sowBeds(mesh.gardens || [], mesh.floorAt);
+    const tufts = sow({ w: grid.w, h: grid.h, pixels, tagged, floorAt: mesh.floorAt, kind: profile.kind,
+      max: Math.max(0, MEADOW.maxTufts - beds.length),
+      open: (x, y) => (profile.outdoor || tagged(x, y)) && !isA1(grid.tile(x, y, 0)) && !mesh.isSolid(x, y) && !mesh.isPit(x, y) && !bare.has(x + y * grid.w) &&
         !(profile.kind === 'snow' && !tagged(x, y)) });
     const land = profile.outdoor && !loops && !profile.openSky ? landBeyond(grid, mesh) : null;
     if (profile.outdoor) this.castFrom(mesh.group, !loops);
     this.fill(mesh, grid, pixels, land, loops);
     if (profile.outdoor && profile.kind !== 'snow') for (const r of this.water?.reeds((x, z) => lush(x / T + 40, z / T + 9), dice) || []) {
       const k = dice(r.x * 90 | 0, r.z * 90 | 0, 5);
-      tufts.push({ x: r.x / T, y: r.z / T, h: r.y / T, r: 74 + 60 * k, g: 96 + 38 * k, b: 40 + 12 * k, tall: 1.9 + 1.7 * dice(r.x * 90 | 0, r.z * 90 | 0, 6), turn: k * 40, flower: 0 });
+      tufts.push({ x: r.x / T, y: r.z / T, h: r.y / T, r: 74 + 60 * k, g: 96 + 38 * k, b: 40 + 12 * k, tall: 1.9 + 1.7 * dice(r.x * 90 | 0, r.z * 90 | 0, 6), turn: k * 40, flower: 0, rush: k > 0.76 });
     }
-    if (tufts.length) {
-      this.meadow = new Meadow(tufts, grid);
+    if (tufts.length || beds.length) {
+      this.meadow = new Meadow(tufts.concat(beds), grid);
+      if (loops) mesh.meadow = this.meadow;
       mesh.group.add(this.meadow.group);
       this.revision = -1;
     }
-    if (land) this.spreadLand(mesh, grid, land);
+    if (land) this.spreadLand(mesh, grid, land, profile);
     this.shaded = null;
   }
   // lakes and rivers with a bed and a shore (water.js)
@@ -189,7 +228,14 @@ export class Scenery {
     const cv = document.createElement('canvas'), seen = new Map();
     cv.width = cv.height = TS;
     const ctx = cv.getContext('2d', { willReadFrequently: true }), look = id => {
-      if (!seen.has(id)) { ctx.clearRect(0, 0, TS, TS); mesh.drawer.draw(ctx, id - (id - 2048) % 48, 0, 0); let px = null; try { px = ctx.getImageData(0, 0, TS, TS).data; } catch { /* unreadable: left as it is */ } seen.set(id, px); }
+      if (!seen.has(id)) {
+        ctx.clearRect(0, 0, TS, TS);
+        // A5 pond beds are individual pictures, not 48-frame autotiles.
+        mesh.drawer.draw(ctx, isA1(id) ? id - (id - 2048) % 48 : id, 0, 0);
+        let px = null;
+        try { px = ctx.getImageData(0, 0, TS, TS).data; } catch { /* unreadable: left as it is */ }
+        seen.set(id, px);
+      }
       return seen.get(id);
     };
     const { w, h } = grid, wet = new Set(mesh.waters.map(c => c.x + c.y * w)), side = (x, y) => (y < 0 ? 0 : y >= h ? 1 : x < 0 ? 2 : 3);
@@ -205,10 +251,12 @@ export class Scenery {
     POND.at = (x, z) => water.at(x, z); POND.splash = (x, z, level, size, fast) => this.splash(x, z, level, size, fast);
     mesh.group.add(water.group);
   }
-  spreadLand(mesh, grid, land) {
+  spreadLand(mesh, grid, land, profile) {
     this.land = new THREE.Group();
     this.land.name = 'land-beyond';
     const mats = new Map(), W = grid.w * T, H = grid.h * T, B = 180;
+    const hills = ['forest', 'spore-forest', 'fuming-forest', 'snow', 'cemetery'].includes(profile.kind) &&
+      land.every(side => side && !side.water && side.level === land[0].level);
     const material = ({ tile, water }) => {
       if (mats.has(tile)) return mats.get(tile);
       const cv = document.createElement('canvas');
@@ -216,7 +264,7 @@ export class Scenery {
       mesh.drawer.draw(cv.getContext('2d'), tile, 0, 0);
       const tex = pixelTexture(cv);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      const mat = worldFx(richSurface(new THREE.MeshLambertMaterial({ map: tex }), { water }), 'map');
+      const mat = worldFx(richSurface(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), { water }), 'map');
       mats.set(tile, mat);
       return mat;
     };
@@ -225,11 +273,7 @@ export class Scenery {
     [[-B, -B, W + B, E], [-B, H - E, W + B, H + B], [-B, E, E, H - E], [W - E, E, W + B, H - E]].forEach(([x0, z0, x1, z1], i) => {
       if (!land[i]) return;
       if (land[i].water && this.water?.spread(x0 + (i === 3 ? 0.4 : 0), z0 + (i === 1 ? 0.4 : 0), x1 - (i === 2 ? 0.4 : 0), z1 - (i === 0 ? 0.4 : 0), land[i].level * T - 0.09)) return;
-      const pos = [], uv = [], g = new THREE.BufferGeometry();
-      for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { pos.push(x, 0, z); uv.push(x / T, -z / T); }
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 2, 1, 1, 2, 3]);
-      const side = new THREE.Mesh(g, material(land[i]));
+      const side = new THREE.Mesh(rimGeometry(W, H, x0, z0, x1, z1, hills), material(land[i]));
       side.position.y = land[i].level * T - 0.03;
       side.receiveShadow = true;
       this.land.add(side);

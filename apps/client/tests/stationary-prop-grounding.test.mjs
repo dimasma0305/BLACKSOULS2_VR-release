@@ -12,14 +12,35 @@ function character(name = '!Other3', index = 2, changes = {}) {
 }
 
 test('only inspected physical stationary slots gain selected-frame grounding', () => {
-  for (const [name, indices] of [['!$vardo', [0]], ['!$パラソル', [0]], ['!Other3', [1, 2, 3, 4]], ['!Map1_a', [1, 3, 5]]]) {
+  for (const [name, indices] of [['!Other3', [1, 2, 3, 4]], ['!Map1_a', [1, 3, 5]]]) {
     for (const index of indices) for (const direction of [2, 4, 6, 8]) for (const pattern of [0, 1, 2]) {
-      assert.equal(characterPropProfile(character(name, index, { direction, pattern }))?.kind, 'grounded');
+      const counter = name === '!Map1_a' && index === 1 && direction === 4 && pattern !== 0;
+      const shelf = name === '!Map1_a' && (index === 1 && direction === 8 && pattern === 0 ||
+        index === 5 && (direction === 2 && pattern === 1 || [4, 8].includes(direction) && pattern === 0));
+      assert.equal(characterPropProfile(character(name, index, { direction, pattern }))?.kind,
+        shelf ? 'model' : counter ? 'table' : 'grounded');
     }
   }
-  for (const [name, index] of [['!Other3', 0], ['!Other3', 7], ['!Map1_a', 0], ['!Map1_a', 2],
+  assert.deepEqual(characterPropProfile(character('!Map1_a', 2)), { kind: 'table', height: 0.86 });
+  assert.equal(characterPropProfile(character('!Map1_a', 2, { pattern: 1 })), null);
+  for (const [name, index] of [['!Other3', 0], ['!Other3', 7], ['!Map1_a', 0],
     ['!Map1_a', 7], ['!Flame', 1], ['!_篝火', 2], ['!objtate', 0], ['!Doorh3k', 6], ['!$_kuti', 0], ['!$vardo', 1],
     ['Other3', 2], ['!$Unrelatedvardo', 0]]) assert.equal(characterPropProfile(character(name, index)), null, name + '/' + index);
+});
+
+test('stationary wagons and parasols stand on their model base and scripted frames retain their original grounding', () => {
+  for (const [name, style] of [['!$vardo', 'wagon'], ['!$パラソル', 'parasol']]) {
+    for (const [direction, yaw] of [[2, 0], [4, -Math.PI / 2], [6, Math.PI / 2], [8, Math.PI]]) {
+      const ch = character(name, 0, { direction });
+      const p = characterPropProfile(ch);
+      assert.equal(p.kind, 'model');
+      assert.equal(p.style, style);
+      if (style === 'wagon') assert.equal(p.yaw, yaw);
+      assert.equal(characterPropProfile({ ...ch, list: [{ code: 201 }] })?.kind, 'grounded');
+      assert.equal(characterPropProfile({ ...ch, priorityType: 2 })?.style, style === 'parasol' ? style : undefined);
+      assert.equal(characterPropProfile({ ...ch, through: true }), null);
+    }
+  }
 });
 
 test('new physical profiles leave non-events, tile art, above/below, moving, animated and pass-through pages unchanged', () => {

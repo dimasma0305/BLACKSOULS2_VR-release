@@ -8,7 +8,8 @@ import { skillCostText } from './skill-cost.js';
 import { Hangul, KO_KEYS, KO_SHIFT } from './hangul.js';
 import { $data, destinationName, loadMapNames } from '../data/data.js';
 import { loadCanvas } from '../data/assets.js';
-import { archivedIconCanvas, sheetForIcon } from '../data/iconfallback.js';
+import { archivedIconCanvas, cellHasPixels, sheetForIcon } from '../data/iconfallback.js';
+import { loadGameTrim } from './game-trim.js';
 import { itemData, spiritActorId, BAG_MAX } from '../game/state.js';
 import { exchangeRequirements, exchangeMax, purchaseQuantityValid } from '../game/shop-exchange.js';
 import { quickSlots, quickSlotOf, assignQuickSlot, entryStatus } from './quickslots.js';
@@ -25,7 +26,8 @@ import { NavigationMap } from './navigation-map.js';
 import { DungeonStatus } from './dungeon-status.js';
 import { setWindowSkin, drawGameWindow, drawGameCursor, drawGamePause, windowToneKey } from './window-skin.js';
 import { desktopViewport, placeDesktopRoot, anchorDesktopPanel } from './desktop-layout.js';
-import { paintDesktopHud, bonusHudStatus, hudFont, hudFrame } from './desktop-hud.js';
+import { paintDesktopHud, bonusHudStatus, hudFont, hudFrame, ribbon } from './desktop-hud.js';
+import { gold, ivory, muted, serif, rule, inkPanel, focusBand, titleMenu, commandIcon } from './gilded.js';
 import { QuickHud } from './quick-hud.js';
 import { cheatPrice } from '../combat/cheat-cost.js';
 import { RewardFeed } from './reward-feed.js';
@@ -99,12 +101,14 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 function windowBg(ctx, x, y, w, h, alpha = 0.82, frameAlpha = 1) {
-  if (drawGameWindow(ctx, x, y, w, h, alpha, frameAlpha)) return;
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, `rgba(18,16,22,${alpha})`); g.addColorStop(1, `rgba(6,5,8,${alpha})`);
-  roundRect(ctx, x, y, w, h, 14);
-  ctx.fillStyle = g; ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = `rgba(190,170,130,${0.55 * frameAlpha})`; ctx.stroke();
+  if (frameAlpha < 0.5) {
+    if (alpha >= 0.1) {
+      ctx.fillStyle = 'rgba(13,16,14,.64)'; ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#91794d'; ctx.fillRect(x, y, w, 2); ctx.fillRect(x, y + h - 2, w, 2);
+    }
+    return;
+  }
+  inkPanel(ctx, x, y, w, h, alpha === 0.28 || alpha === 0.55 ? 0.84 : 0.96);
 }
 
 // ------------------------------------------------------------------ text
@@ -156,10 +160,12 @@ let iconSet = null, archiveIcons = null, iconRevision = 0, windowSkin = null, pa
 export async function loadUiAssets() {
   [iconSet, archiveIcons, windowSkin] = await Promise.all([
     loadCanvas('Graphics/System', 'IconSet'), archivedIconCanvas(), loadCanvas('Graphics/System', 'Window'),
+    loadGameTrim(),
   ]);
   iconRevision++;
   setWindowSkin(windowSkin);
-  if (windowSkin) {
+  palette = DEFAULT_COLORS.slice();
+  if (windowSkin?.width >= 128 && windowSkin?.height >= 128) {
     const ctx = windowSkin.getContext('2d', { willReadFrequently: true });
     palette = [];
     for (let n = 0; n < 32; n++) {
@@ -176,6 +182,21 @@ export function drawIcon(ctx, index, x, y, size = 24) {
   if (!sheet || index <= 0) return;
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(sheet, (index % 16) * 24, Math.floor(index / 16) * 24, 24, 24, x, y, size, size);
+}
+
+// Pouch, spellbook, cuirass, figure, ring, quill and key on the game's
+// IconSet. These are decoration, never item IDs or command permissions.
+const menuIcons = { items: 261, skills: 230, equip: 436, status: 121, oath: 512, save: 286, title: 240 };
+function drawCommand(ctx, item, y, current) {
+  const icon = menuIcons[item.id], sheet = icon && getIconSet(icon);
+  if (!sheet || cellHasPixels(sheet, icon) === false) {
+    commandIcon(ctx, item.id, 50, y + 36, item.enabled === false ? '#827967' : current ? '#fff0bd' : gold);
+    return;
+  }
+  ctx.save();
+  ctx.globalAlpha = item.enabled === false ? 0.45 : 1;
+  drawIcon(ctx, icon, 30, y + 14, 44);
+  ctx.restore();
 }
 
 // ------------------------------------------------------------------ text
@@ -249,8 +270,7 @@ function drawOps(ctx, ops, count) {
   }
 }
 
-// The original window/cursor artwork also frames long lists. The narrow gutter
-// belongs to scrolling, so dragging it never activates the item beside it.
+// Retain the wide pointer target while drawing a slender brass track.
 class MenuScrollbar {
   constructor(panel) { this.panel = panel; this.geometry = null; this.drag = null; }
   reset() { this.drag = null; }
@@ -261,19 +281,15 @@ class MenuScrollbar {
     const thumbY = y + travel * top / (total - visible);
     this.geometry = { x, y, width, height, thumbY, thumbHeight, travel, max: total - visible };
     const ctx = this.panel.ctx;
-    if (brass) {
-      ctx.fillStyle = '#0c0c0b'; ctx.fillRect(x, y, width, height);
-      ctx.fillStyle = '#a1885b'; ctx.fillRect(x + 5, thumbY, width - 10, thumbHeight);
-      ctx.fillStyle = '#e1c384'; ctx.fillRect(x + 5, thumbY, width - 10, 3);
-      return;
+    ctx.fillStyle = '#594e39'; ctx.fillRect(x + 11, y, 2, height);
+    if (!brass) {
+      ctx.save(); ctx.globalAlpha = 0.12;
+      drawGameCursor(ctx, x + 2, thumbY, width - 4, thumbHeight);
+      ctx.restore();
     }
-    if (!drawGameWindow(ctx, x, y, width, height, 0.7)) {
-      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x, y, width, height);
-      ctx.strokeStyle = textColor(8); ctx.lineWidth = 1; ctx.strokeRect(x, y, width, height);
-    }
-    if (!drawGameCursor(ctx, x + 2, thumbY, width - 4, thumbHeight)) {
-      ctx.fillStyle = textColor(16); roundRect(ctx, x + 3, thumbY, width - 6, thumbHeight, 5); ctx.fill();
-    }
+    ctx.fillStyle = '#a1885b'; ctx.fillRect(x + 8, thumbY, 8, thumbHeight);
+    ctx.fillStyle = gold; ctx.fillRect(x + 8, thumbY, 8, 3);
+    ctx.fillRect(x + 8, thumbY + thumbHeight - 3, 8, 3);
   }
   update(raycaster, scrollTo) {
     const input = G.input, bar = this.geometry;
@@ -323,7 +339,7 @@ class ListPanel {
     this.rows = rows;
     this.rowH = 64;
     this.base = { widthPx, rows, widthM }; this.adaptive = adaptive; this.rowTop = 100;
-    this.panel = new Panel(widthPx, 110 + rows * this.rowH + 92, widthM);
+    this.panel = new Panel(widthPx, 236 + rows * this.rowH, widthM);
     this.items = []; this.index = 0; this.top = 0; this.title = '';
     this.scrollbar = new MenuScrollbar(this.panel);
   }
@@ -331,9 +347,13 @@ class ListPanel {
     this.title = title; this.items = items; this.onSelect = onSelect; this.onCancel = onCancel; this.onAdjust = onAdjust;
     this.hint = hint;
     this.classic = !!layout?.classic;
+    this.titleScreen = !!layout?.titleScreen;
+    this.titleArt = !!layout?.titleArt;
     if (!this.adaptive) {
-      this.rows = layout?.rows || this.base.rows; this.rowTop = this.classic ? 24 : 100;
-      this.panel.resize(layout?.width || this.base.widthPx, layout?.height || 110 + this.rows * this.rowH + 92, layout?.widthM || this.base.widthM);
+      this.rowH = this.titleScreen ? 74 : this.classic ? 77 : 64;
+      this.rows = layout?.rows || this.base.rows;
+      this.rowTop = this.titleScreen ? 320 + (this.rows - items.length) * 27 : 100;
+      this.panel.resize(layout?.width || this.base.widthPx, layout?.height || 236 + this.rows * this.rowH, layout?.widthM || this.base.widthM);
     }
     // Explicit index -1 leaves a list unselected; normal dialogue starts at its first row.
     this.index = index < 0 ? -1 : Math.min(index, Math.max(0, items.length - 1)); this.top = 0; this.footer = footer;
@@ -344,6 +364,7 @@ class ListPanel {
   }
   close() { this.panel.mesh.visible = false; this.scrollbar.reset(); }
   get visible() { return this.panel.mesh.visible; }
+  get hasBack() { return !!this.onCancel && !this.classic && !this.titleScreen && !this.adaptive; }
   scrollTo(top) {
     const next = Math.max(0, Math.min(Math.round(top), Math.max(0, this.items.length - this.rows)));
     if (next === this.top) return false;
@@ -355,20 +376,21 @@ class ListPanel {
   // the title on one line - a long one (a co-op question with names in it) smaller, or on two lines at a sentence's end
   drawTitle(ctx, room) {
     const t = this.title || '';
-    ctx.font = `bold 40px ${FONT}`;
+    const face = serif(FONT);
+    ctx.font = `40px ${face}`;
     const w = ctx.measureText(t).width;
     if (w <= room) { ctx.fillText(t, 36, 52); return; }
     const one = Math.floor(40 * room / w);
-    if (one >= 32) { ctx.font = `bold ${one}px ${FONT}`; ctx.fillText(t, 36, 52); return; }
+    if (one >= 32) { ctx.font = `${one}px ${face}`; ctx.fillText(t, 36, 52); return; }
     const mid = t.length / 2, near = (a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a);
     const ends = [...t.matchAll(/[.?!。？！]\s*/g)].map(m => m.index + m[0].length).filter(i => i < t.length);
     const spaces = [...t.matchAll(/\s/g)].map(m => m.index);
     const cut = ends.length ? ends.reduce(near) : spaces.length ? spaces.reduce(near) : Math.ceil(mid);
     const a = t.slice(0, cut).trim(), b = t.slice(cut).trim();
-    ctx.font = `bold 30px ${FONT}`;
+    ctx.font = `30px ${face}`;
     const wide = Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
-    if (wide > room) ctx.font = `bold ${Math.max(18, Math.floor(30 * room / wide))}px ${FONT}`;
-    ctx.fillText(a, 36, 32); ctx.fillText(b, 36, 72);
+    if (wide > room) ctx.font = `${Math.max(18, Math.floor(30 * room / wide))}px ${face}`;
+    ctx.fillText(a, 36, 32, room); ctx.fillText(b, 36, 66, room);
   }
   adaptiveViewportKey() {
     const v = desktopViewport(G.input, G.three?.renderer);
@@ -421,19 +443,29 @@ class ListPanel {
     if (this.adaptive) this.fitAdaptive();
     const { ctx, canvas } = this.panel;
     this.panel.clear();
+    if (this.titleScreen) {
+      this.titleVr = !!G.vr;
+      titleMenu(ctx, canvas, this, { font: FONT, vr: this.titleVr, clean: stripEscapes, wrap: wrapLines,
+        hint: tr(G.vr ? '스틱: 선택 · A / 트리거: 결정 · B: 뒤로' : '타이틀: 방향키/스틱으로 선택, Enter/A로 결정') });
+      this.panel.commit();
+      return;
+    }
     if ((this.adaptive || this.classic) && !G.vr) { ctx.fillStyle = 'rgba(5,6,9,0.12)'; ctx.fillRect(4, 4, canvas.width - 8, canvas.height - 8); }
     windowBg(ctx, 4, 4, canvas.width - 8, canvas.height - 8, G.vr ? 0.9 : 0.25, G.vr ? 1 : 0.65);
     if ((this.adaptive || this.classic) && !G.vr) { ctx.fillStyle = 'rgba(5,6,9,0.08)'; ctx.fillRect(20, 20, canvas.width - 40, canvas.height - 40); }
     // This canvas is also used by the classic menu's economy summary. Clearing
     // pixels does not reset drawing state, so every list redraw owns alignment.
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#e8d8a8';
-    const backButton = !!this.onCancel && !!G.ui?.menuOpen && !this.classic;
-    if (this.title && !this.classic) this.drawTitle(ctx, canvas.width - (backButton ? 240 : 72));
+    ctx.fillStyle = gold;
+    const backButton = this.hasBack;
+    if (this.title) {
+      this.drawTitle(ctx, canvas.width - (backButton ? 240 : 72) - (this.items.length > this.rows && !this.adaptive ? 115 : 0));
+      rule(ctx, 18, 88, canvas.width - 36);
+    }
     if (backButton) {
-      drawGameCursor(ctx, canvas.width - 174, 24, 146, 52);
-      ctx.font = `28px ${FONT}`; ctx.textAlign = 'center';
-      ctx.fillText('‹ ' + tr('뒤로'), canvas.width - 100, 50); ctx.textAlign = 'left';
+      focusBand(ctx, canvas.width - 174, 24, 146, 52);
+      ctx.font = `28px ${serif(FONT)}`; ctx.fillStyle = ivory; ctx.textAlign = 'center';
+      ctx.fillText('‹ ' + tr('뒤로'), canvas.width - 100, 50, 138); ctx.textAlign = 'left';
     }
     if (this.index >= 0 && this.index < this.top) this.top = this.index;
     if (this.index >= this.top + this.rows) this.top = this.index - this.rows + 1;
@@ -445,43 +477,42 @@ class ListPanel {
       if (!it) break;
       const y = this.rowTop + r * this.rowH;
       if (i === this.index) {
-        if (!drawGameCursor(ctx, 20, y, canvas.width - 40 - gutter, this.rowH - 6)) {
-          roundRect(ctx, 20, y, canvas.width - 40 - gutter, this.rowH - 6, 8);
-          ctx.fillStyle = 'rgba(200,170,110,0.28)'; ctx.fill();
-        }
+        focusBand(ctx, 16, y, canvas.width - 32 - gutter, this.rowH - 5, !this.adaptive && !this.classic);
       }
       let x = 40;
+      if (this.classic) {
+        drawCommand(ctx, it, y, i === this.index);
+        x = 86;
+      }
       if (this.adaptive && !G.vr) {
         ctx.font = `22px ${FONT}`; ctx.fillStyle = textColor(16);
         ctx.fillText(String(i + 1).padStart(2, '0'), 32, y + this.rowH / 2 - 2); x = 84;
       }
       if (it.icon) { drawIcon(ctx, it.icon, x, y + 6, 48); x += 60; }
-      ctx.font = `${this.choiceFont || 36}px ${FONT}`;
-      ctx.fillStyle = it.enabled === false ? 'rgba(255,255,255,0.35)' : '#f0f0f0';
+      const rowFont = this.adaptive ? `${this.choiceFont || 36}px ${FONT}` : `${this.classic ? 31 : 33}px ${serif(FONT)}`;
+      const rowColor = it.enabled === false ? '#908e86' : i === this.index ? '#fff5d6' : ivory;
+      ctx.font = rowFont;
+      ctx.fillStyle = rowColor;
       let rightW = 0;
       if (it.right) {
-        ctx.font = `${it.right.length > 10 ? 28 : 36}px ${FONT}`;
-        rightW = ctx.measureText(it.right).width + 24;
+        ctx.font = `${it.right.length > 10 ? 26 : 31}px ${serif(FONT)}`;
+        rightW = Math.min(ctx.measureText(it.right).width, canvas.width * 0.49) + 24;
         ctx.textAlign = 'right';
         ctx.fillStyle = it.enabled === false ? 'rgba(255,255,255,0.35)' : 'rgba(235,225,195,0.95)';
-        ctx.fillText(it.right, canvas.width - 44, y + this.rowH / 2 - 2);
+        ctx.fillText(it.right, canvas.width - 44, y + this.rowH / 2 - 2, rightW - 24);
         if (it.rightIcon) { drawIcon(ctx, it.rightIcon, canvas.width - 44 - rightW - 36, y + 6, 48); rightW += 60; }
         ctx.textAlign = 'left';
-        ctx.font = `${this.choiceFont || 36}px ${FONT}`;
-        ctx.fillStyle = it.enabled === false ? 'rgba(255,255,255,0.35)' : '#f0f0f0';
+        ctx.font = rowFont;
+        ctx.fillStyle = rowColor;
       }
       if (this.choiceLines) {
         const lines = this.choiceLines[i], first = y + (this.rowH - lines.length * this.choiceLineHeight) / 2 + this.choiceLineHeight / 2;
         lines.forEach((line, index) => ctx.fillText(line, x, first + index * this.choiceLineHeight));
         continue;
       }
-      let name = stripEscapes(it.text);
-      const maxW = canvas.width - 44 - rightW - x;
-      if (ctx.measureText(name).width > maxW) {
-        while (name.length > 1 && ctx.measureText(name + '…').width > maxW) name = name.slice(0, -1);
-        name += '…';
-      }
-      ctx.fillText(name, x, y + this.rowH / 2 - 2);
+      const name = stripEscapes(it.text);
+      const maxW = canvas.width - (this.classic ? 24 : 44) - rightW - x;
+      ctx.fillText(this.classic ? name : fitLabel(ctx, name, maxW), x, y + this.rowH / 2 - 2, maxW);
     }
     this.scrollbar.draw(this.rowTop, this.rows * this.rowH - 6, this.top, this.rows, this.items.length);
     if (this.items.length > this.rows && this.index >= 0) {
@@ -492,32 +523,38 @@ class ListPanel {
         ctx.fillText(`${this.index + 1}/${this.items.length}`, canvas.width - 32, canvas.height - 24); ctx.textAlign = 'left';
       } else ctx.fillText(`${this.index + 1}/${this.items.length}`, canvas.width - (backButton ? 280 : 140), 52);
     }
+    const footerRoom = canvas.height - this.rowTop - this.rows * this.rowH;
     const desc = this.items[this.index]?.desc || this.footer;
+    if (!this.classic && !this.adaptive) rule(ctx, 24, canvas.height - footerRoom + 8, canvas.width - 48);
     if (Array.isArray(desc)) {
       // (in coloured parts: the menu's SEN)
       ctx.font = `30px ${FONT}`;
       let x = 36;
       for (const [text, color] of desc) { ctx.fillStyle = color; ctx.fillText(text, x, canvas.height - 30); x += ctx.measureText(text).width; }
-    } else if (desc) {
-      ctx.font = `28px ${FONT}`;
-      ctx.fillStyle = 'rgba(230,220,200,0.85)';
+    } else if (desc && footerRoom >= 120) {
+      ctx.font = `26px ${serif(FONT)}`;
+      ctx.fillStyle = muted;
       const lines = wrapLines(ctx, stripEscapes(desc), canvas.width - 80, 2);
-      lines.forEach((line, index) => ctx.fillText(line, 36, canvas.height - 66 + index * 36));
+      lines.forEach((line, index) => ctx.fillText(line, 36, canvas.height - 95 + index * 31));
     }
-    ctx.font = `21px ${FONT}`; ctx.fillStyle = 'rgba(230,225,210,0.85)';
+    ctx.font = `21px ${serif(FONT)}`; ctx.fillStyle = muted;
     if (this.classic) {
-      ctx.font = `20px ${FONT}`; ctx.fillText(fitLabel(ctx, tr(G.vr ? 'A: 결정 · B: 뒤로' : 'Enter: 결정 · Esc: 뒤로'), canvas.width - 48), 24, this.rowTop + this.rows * this.rowH + 24);
+      ctx.font = `23px ${serif(FONT)}`; ctx.fillText(tr(G.vr ? 'A: 결정 · B: 뒤로' : 'Enter: 결정 · Esc: 뒤로'), 24, this.rowTop + this.rows * this.rowH + 46, canvas.width - 48);
     } else if (this.adaptive && !G.vr && !this.footer) {
       ctx.font = `20px ${FONT}`;
       ctx.fillText(fitLabel(ctx, tr('Enter: 결정 · Esc: 뒤로'), canvas.width - 64 - (this.items.length > this.rows ? 100 : 0)), 32, canvas.height - 24);
     } else {
       const hint = this.hint?.() || tr(G.vr ? '스틱: 선택 · A / 트리거: 결정 · B: 뒤로' : '클릭 / ↑↓: 선택 · Enter: 결정 · Esc: 뒤로');
-      ctx.fillText(this.hint ? fitLabel(ctx, hint, canvas.width - 72) : hint, 36, 84);
+      if (!Array.isArray(desc)) {
+        ctx.font = `21px ${serif(FONT)}`; ctx.fillStyle = gold;
+        ctx.fillText(fitLabel(ctx, hint, canvas.width - 72), 36, canvas.height - 30);
+      }
     }
     this.panel.commit();
   }
   update(raycaster) {
     const input = G.input;
+    if (this.titleScreen && this.titleVr !== !!G.vr) this.draw();
     if (this.adaptive && this.layoutViewportKey !== this.adaptiveViewportKey()) {
       this.hover = -2; this.draw();
       if (G.ui?.choice === this && (G.ui.msg || G.ui.remote?.shown)) G.ui.layoutPanels(G.ui.msg || G.ui.remote);
@@ -537,21 +574,23 @@ class ListPanel {
     if (raycaster) {
       const uv = this.panel.hit(raycaster);
       let hover = -1;
+      const clicked = G.vr ? input.xrPressed('right', 0) : input.mousePressed?.(0);
       if (uv) {
         const py = (1 - uv.y) * this.panel.canvas.height;
-        const back = !this.classic && this.onCancel && G.ui?.menuOpen && uv.x * this.panel.canvas.width >= this.panel.canvas.width - 180 && py >= 16 && py <= 80;
+        const back = this.hasBack && uv.x * this.panel.canvas.width >= this.panel.canvas.width - 180 && py >= 16 && py <= 80;
         const r = Math.floor((py - this.rowTop) / this.rowH);
         const i = this.top + r;
         if (!scroll.over && r >= 0 && r < this.rows && this.items[i]) hover = i;
         G.ui.pointerTarget = !G.vr && scroll.over || hover >= 0 || !!back;
-        if (back && input.confirm()) { G.audio?.playSystemSe(2); this.onCancel(); return true; }
+        if (back && clicked) { G.audio?.playSystemSe(2); this.onCancel(); return true; }
       }
       if (this.hover === -2) this.hover = hover;      // just opened: remember, don't jump
       else if (hover !== this.hover) {
         this.hover = hover;
         if (hover >= 0 && hover !== this.index) { this.index = hover; changed = true; }
       }
-      if (hover >= 0 && hover !== this.index && (G.vr ? input.xrPressed('right', 0) : input.mousePressed?.(0))) { this.index = hover; changed = true; }
+      if (hover >= 0 && hover !== this.index && clicked) { this.index = hover; changed = true; }
+      if (hover < 0 && clicked && !this.adaptive) return true;
     }
     if (changed) { this.draw(); G.audio?.playSystemSe(0); }
     if (input.confirm()) {
@@ -622,17 +661,22 @@ class GridPanel {
     this.panel.clear();
     windowBg(ctx, 4, 4, canvas.width - 8, canvas.height - 8, 0.92);
     ctx.textBaseline = 'middle';
-    ctx.font = `bold 40px ${FONT}`; ctx.fillStyle = '#e8d8a8';
-    ctx.fillText(this.title, 36, 50);
+    ctx.font = `40px ${serif(FONT)}`; ctx.fillStyle = gold;
+    ctx.textAlign = 'left';
+    ctx.fillText(this.title, 36, 50, canvas.width - 384);
+    if (this.onCancel) {
+      focusBand(ctx, canvas.width - 178, 21, 148, 52);
+      ctx.textAlign = 'center'; ctx.font = `28px ${serif(FONT)}`; ctx.fillStyle = ivory;
+      ctx.fillText('‹ ' + tr('뒤로'), canvas.width - 104, 47, 132); ctx.textAlign = 'left';
+    }
     // tabs
     const tw = (canvas.width - 60) / Math.max(1, this.tabs.length);
     this.tabs.forEach((t, i) => {
       const x = 30 + i * tw;
-      roundRect(ctx, x + 4, 82, tw - 8, 50, 10);
-      ctx.fillStyle = i === this.tab ? (this.focusTabs ? 'rgba(220,190,120,0.55)' : 'rgba(200,170,110,0.32)') : 'rgba(255,255,255,0.06)';
-      ctx.fill();
-      ctx.font = `32px ${FONT}`; ctx.fillStyle = i === this.tab ? '#fff3d0' : 'rgba(255,255,255,0.6)';
-      ctx.textAlign = 'center'; ctx.fillText(`${t.label} (${t.items.length})`, x + tw / 2, 107); ctx.textAlign = 'left';
+      if (i === this.tab) focusBand(ctx, x, 82, tw, 50, this.focusTabs);
+      else rule(ctx, x, 130, tw);
+      ctx.font = `30px ${serif(FONT)}`; ctx.fillStyle = i === this.tab ? '#fff3d0' : muted;
+      ctx.textAlign = 'center'; ctx.fillText(`${t.label} (${t.items.length})`, x + tw / 2, 107, tw - 24); ctx.textAlign = 'left';
     });
     // cells
     const items = this.items;
@@ -647,13 +691,10 @@ class GridPanel {
       if (!it) continue;
       const x = 30 + c * cw, y = this.gridTop + r * this.cellH;
       if (i === this.index && !this.focusTabs) {
-        if (!drawGameCursor(ctx, x + 3, y + 3, cw - 6, this.cellH - 6)) {
-          roundRect(ctx, x + 3, y + 3, cw - 6, this.cellH - 6, 8);
-          ctx.fillStyle = 'rgba(200,170,110,0.3)'; ctx.fill();
-        }
+        focusBand(ctx, x + 3, y + 3, cw - 6, this.cellH - 6);
       }
       drawIcon(ctx, it.icon, x + 10, y + 14, 48);
-      ctx.font = `29px ${FONT}`;
+      ctx.font = `29px ${serif(FONT)}`;
       ctx.fillStyle = it.enabled === false ? 'rgba(255,255,255,0.42)' : '#f0f0f0';
       let name = stripEscapes(it.text);
       const maxW = cw - 140;
@@ -670,20 +711,23 @@ class GridPanel {
     this.scrollbar.draw(this.gridTop, this.rows * this.cellH - 6, this.top, this.rows, totalRows);
     if (totalRows > this.rows) {
       ctx.font = `26px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.textAlign = 'right'; ctx.fillText(`${row + 1}/${totalRows}`, canvas.width - 36, 50); ctx.textAlign = 'left';
+      ctx.textAlign = 'right'; ctx.fillText(`${row + 1}/${totalRows}`, canvas.width - 204, 50); ctx.textAlign = 'left';
     }
     if (!items.length) {
-      ctx.font = `30px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.fillText(tr('(없음)'), 40, this.gridTop + 40);
+      ctx.font = `32px ${serif(FONT)}`; ctx.fillStyle = muted;
+      ctx.textAlign = 'center'; ctx.fillText(tr('(없음)'), canvas.width / 2, canvas.height / 2); ctx.textAlign = 'left';
     }
+    rule(ctx, 24, canvas.height - 118, canvas.width - 48);
     // description
     const it = items[this.index];
     const desc = this.focusTabs ? tr('좌우로 탭 변경, 아래로 목록') : it?.desc;
     if (desc) {
-      ctx.font = `27px ${FONT}`; ctx.fillStyle = 'rgba(230,220,200,0.88)';
+      ctx.font = `27px ${serif(FONT)}`; ctx.fillStyle = ivory;
       const lines = wrapLines(ctx, stripEscapes(desc), canvas.width - 80, 2);
-      lines.forEach((l, k) => ctx.fillText(l, 36, canvas.height - 84 + k * 36));
+      lines.forEach((l, k) => ctx.fillText(l, 36, canvas.height - 91 + k * 30));
     }
+    ctx.font = `22px ${serif(FONT)}`; ctx.fillStyle = gold;
+    ctx.fillText(tr(G.vr ? '스틱: 선택 · A / 트리거: 결정 · B: 뒤로' : '클릭 / ↑↓: 선택 · Enter: 결정 · Esc: 뒤로'), 36, canvas.height - 28, canvas.width - 72);
     this.panel.commit();
   }
   update(raycaster) {
@@ -712,7 +756,9 @@ class GridPanel {
       if (uv) {
         const px = uv.x * this.panel.canvas.width, py = (1 - uv.y) * this.panel.canvas.height;
         const cw = this.cellWidth;
-        if (py >= 82 && py <= 132) {
+        if (this.onCancel && px >= this.panel.canvas.width - 178 && px <= this.panel.canvas.width - 30 && py >= 21 && py <= 73) {
+          hover = 'back';
+        } else if (py >= 82 && py <= 132) {
           const tw = (this.panel.canvas.width - 60) / Math.max(1, this.tabs.length);
           const t = Math.floor((px - 30) / tw);
           if (t >= 0 && t < this.tabs.length) hover = 't' + t;
@@ -724,13 +770,18 @@ class GridPanel {
         G.ui.pointerTarget = !G.vr && scroll.over || !!hover;
       }
       const apply = h => {
+        if (h === 'back') return;
         if (h[0] === 't') { const t = +h.slice(1); if (t !== this.tab || !this.focusTabs) { this.tab = t; this.focusTabs = true; this.index = 0; this.top = 0; changed = true; } }
         else { const i = +h.slice(1); if (i !== this.index || this.focusTabs) { this.index = i; this.focusTabs = false; changed = true; } }
       };
       // the laser moves the cursor only when it moves onto another tab / cell; the trigger picks it
       if (this.hover === undefined) this.hover = hover;   // just opened: remember, don't jump
       else if (hover !== this.hover) { this.hover = hover; if (hover) apply(hover); }
-      if (hover && (G.vr ? input.xrPressed('right', 0) : input.mousePressed?.(0))) apply(hover);
+      if (G.vr ? input.xrPressed('right', 0) : input.mousePressed?.(0)) {
+        if (!hover) return true;
+        if (hover === 'back') { G.audio?.playSystemSe(2); this.onCancel(); return true; }
+        apply(hover);
+      }
     }
     if (changed) { this.draw(); G.audio?.playSystemSe(0); }
     if (input.confirm()) {
@@ -871,7 +922,7 @@ class KeyboardPanel {
     this.panel.clear();
     windowBg(ctx, 4, 4, canvas.width - 8, canvas.height - 8, 0.92);
     ctx.textBaseline = 'middle';
-    ctx.font = `bold 40px ${FONT}`; ctx.fillStyle = '#e8d8a8';
+    ctx.font = `40px ${serif(FONT)}`; ctx.fillStyle = gold;
     ctx.fillText(this.title, 36, 52);
     // the name so far
     roundRect(ctx, 36, 92, canvas.width - 72, 76, 10);
@@ -890,9 +941,11 @@ class KeyboardPanel {
       const y = this.top + r * this.rowH;
       keys.forEach((k, c) => {
         const kw = (KEY_UNITS[k] || 1) * this.unit;
-        roundRect(ctx, x + 4, y, kw - 8, this.keyH, 10);
-        ctx.fillStyle = r === this.row && c === this.col ? 'rgba(220,190,120,0.55)' : k === 'shift' && this.shift ? 'rgba(200,170,110,0.32)' : 'rgba(255,255,255,0.1)';
-        ctx.fill();
+        if (r === this.row && c === this.col) focusBand(ctx, x + 4, y, kw - 8, this.keyH);
+        else {
+          ctx.fillStyle = k === 'shift' && this.shift ? '#554429' : 'rgba(228,200,139,0.08)';
+          ctx.fillRect(x + 4, y, kw - 8, this.keyH);
+        }
         ctx.font = `${k.length > 1 ? 30 : 36}px ${FONT}`; ctx.fillStyle = '#f0f0f0';
         ctx.textAlign = 'center'; ctx.fillText(this.label(k), x + kw / 2, y + this.keyH / 2 + 1); ctx.textAlign = 'left';
         this.rects.push({ x, y, w: kw, h: this.keyH, row: r, col: c, key: k });
@@ -1023,7 +1076,7 @@ export class UI {
       const viewport = desktopViewport(G.input, G.three?.renderer);
       const message = this.msg || this.heldMessage?.message || (this.remote?.shown ? this.remote : null);
       const vertical = message ? ['top', 'center', 'bottom'][message.position ?? 2] : 'center';
-      placeDesktopRoot(this.root, this.camera, viewport, { vertical });
+      placeDesktopRoot(this.root, this.camera, viewport, { vertical, leftColumn: this.list.visible && this.list.titleScreen });
       const hudWidth = Math.max(1, Math.min(320, viewport.width - 40, (viewport.height - 40) * 512 / this.hudPaintHeight));
       if (!this.hudFollow) anchorDesktopPanel(this.hud, this.camera, viewport,
         { width: hudWidth, x: 'left', y: 'top' });
@@ -1107,7 +1160,7 @@ export class UI {
     if (this.backdrop.visible) {
       const height = 1.1 * Math.tan(THREE.MathUtils.degToRad(this.camera.getEffectiveFOV()) / 2);
       this.backdrop.scale.set(height * this.camera.aspect, height, 1); this.backdrop.position.set(0, 0, -1.1);
-      this.backdrop.material.opacity = this.sceneBusy() ? 0.16 : 0.08;
+      this.backdrop.material.opacity = this.sceneBusy() ? 0.34 : 0.08;
     }
   }
 
@@ -2180,10 +2233,10 @@ export class UI {
       g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, `rgba(0,0,0,${0.75 * a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.globalAlpha = Math.max(0, a);
-      ctx.font = `120px "Times New Roman", ${FONT}`;
+      ctx.font = `120px ${serif(FONT)}`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = b.color;
-      ctx.fillText(b.text, canvas.width / 2, canvas.height / 2);
+      ctx.fillText(b.text, canvas.width / 2, canvas.height / 2, canvas.width - 96);
       ctx.globalAlpha = 1; ctx.textAlign = 'left';
     }
     p.commit();
@@ -2277,13 +2330,12 @@ export class UI {
       ctx.globalAlpha = a;
       const y = 10 + offset + i * 72;
       if (t.sen) { this.drawSenStrip(ctx, p.canvas.width, y, t); ctx.globalAlpha = 1; return; }
-      ctx.fillStyle = 'rgba(14,12,17,0.83)'; ctx.fillRect(5, y, p.canvas.width - 10, 64);
-      ctx.fillStyle = '#b59364'; ctx.fillRect(5, y, 5, 64);
+      ribbon(ctx, 5, y, p.canvas.width - 10, 64);
       let x = 24;
       if (t.icon) { drawIcon(ctx, t.icon, x, y + 8, 48); x += 60; }
-      ctx.font = `34px ${FONT}`; ctx.fillStyle = t.color; ctx.textBaseline = 'middle';
+      ctx.font = `34px ${serif(FONT)}`; ctx.fillStyle = t.color; ctx.textBaseline = 'middle';
       const room = p.canvas.width - x - 16, w = ctx.measureText(t.text).width;          // (a long one: smaller)
-      if (w > room) ctx.font = `${Math.max(18, Math.floor(34 * room / w))}px ${FONT}`;
+      if (w > room) ctx.font = `${Math.max(18, Math.floor(34 * room / w))}px ${serif(FONT)}`;
       ctx.fillText(t.text, x, y + 34);
       ctx.globalAlpha = 1;
     });
@@ -2323,7 +2375,6 @@ export class UI {
     const { ctx, canvas } = p;
     p.clear();
     const height = this.hudPaintHeight;
-    windowBg(ctx, 2, 2, canvas.width - 4, height - 4, 0.15, 0.4);
     hudFrame(ctx, canvas.width, height, leader.mhp > 0 && leader.hp <= leader.mhp * 0.25);
     ctx.textBaseline = 'middle';
     const write = (text, x, y, room, size = 28, align = 'left', color = textColor(0)) => {
@@ -2548,17 +2599,19 @@ export class UI {
     paintClassicMenu({ overview: this.menuOverview, commandPanel: this.list.panel, leader, members,
       gold: G.state.party.gold, sen, menuVar: mv, currencyUnit: $data.system.currency_unit,
       effects: battlerEffects(leader), faceCanvas: this.menuFaces,
-      helpers: { windowBg, drawIcon, drawGameCursor, textColor, fitLabel, stripEscapes, tr, FONT, vr: G.vr,
+      helpers: { windowBg, drawIcon, drawGameCursor: focusBand, textColor, fitLabel, stripEscapes, tr, FONT, vr: G.vr, itemData,
+        attributes: members.length === 1 && leader.param ? [2, 3, 4, 5, 6, 7].map(i =>
+          ({ label: $data.system.terms?.params?.[i] || '', value: leader.param(i) })) : [],
         className: actor => $data.classes?.[actor.classId]?.name || '', battlerEffects,
         levelLabel: $data.system.terms?.basic?.[1] || 'Lv' } });
     if (G.scripts?.placeWindow) {
       const context = this.menuOverview.ctx, place = G.scripts.placeWindow;
       // Leave the fork's separate tools control accessible beneath the native location.
-      context.save(); windowBg(context, 24, 736, 896, 104, 0.25, 0.65);
-      context.font = gameFont(26); context.textBaseline = 'middle'; context.fillStyle = textColor(16);
-      context.fillText(fitLabel(context, place.label, 856), 44, 764);
-      context.font = gameFont(30); context.fillStyle = textColor(0);
-      context.fillText(fitLabel(context, destinationName(G.map?.mapId), 856), 44, 808);
+      context.save(); rule(context, 24, 744, 912);
+      context.font = `28px ${serif(FONT)}`; context.textAlign = 'left'; context.textBaseline = 'middle'; context.fillStyle = gold;
+      context.fillText(fitLabel(context, place.label, 320), 32, 792);
+      context.font = `32px ${serif(FONT)}`; context.fillStyle = ivory; context.textAlign = 'right';
+      context.fillText(fitLabel(context, destinationName(G.map?.mapId), 560), 928, 792);
       context.restore(); this.menuOverview.commit();
     }
   }
@@ -3094,11 +3147,12 @@ export class UI {
   showStatus() {
     const a = G.state.party.leader();
     const P = $data.system.terms.params;
+    const effects = battlerEffects(a);
     const items = [
       { text: `${a.name || '???'}  Lv ${a.level}`, right: $data.classes[a.classId]?.name || '' },
       { text: `HP ${a.hp}/${a.mhp}`, right: `MP ${a.mp}/${a.mmp}` },
-      { text: tr('상태 효과'), enabled: false },
-      ...battlerEffects(a).map(effect => ({ text: effect.name, icon: effect.icon, desc: effect.description })),
+      { text: tr('상태 효과'), right: effects.length ? String(effects.length) : tr('(없음)'), enabled: false },
+      ...effects.map(effect => ({ text: effect.name, icon: effect.icon, desc: effect.description })),
       ...[2, 3, 4, 5, 6, 7].map(i => ({ text: P[i], right: String(a.param(i)) })),
       ...a.equips.map(e => { const d = itemData(e.kind, e.id); return { text: d ? d.name : '—', icon: d?.icon_index, enabled: !!d }; }),
       ...a.partners.map(sid => { const it = this.oathInfo(sid); return { text: it.name, right: it.lv, desc: it.effect }; }),
@@ -3575,6 +3629,7 @@ export class UI {
     if (this.navigation) this.navigation.dirty = true;
     if (this.dungeonStatus) this.dungeonStatus.key = null;
     if (this.rewards) this.rewards.dirty = true;
+    if (this.quickHud) this.quickHud.key = null;
     if (this.skillProfile) this.skillProfile.paintKey = null;
     if (this.skillsBrowser) this.skillsBrowser.drawKey = null;
     if (this.bonfireTravel) this.bonfireTravel.drawKey = null;

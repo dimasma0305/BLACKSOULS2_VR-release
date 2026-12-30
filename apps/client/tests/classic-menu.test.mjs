@@ -97,7 +97,7 @@ test('optional equipment and the separate Mod tools button use original game art
   const o = options(), weapon = { name: 'Hunter pistol', icon_index: 1902 };
   o.helpers.itemData = (kind, id) => kind === 'weapon' && id === 1 ? weapon : null;
   let result = paintClassicMenu(o);
-  assert.ok(o.overview.record.icons.some(([icon, x, y, size]) => icon === 1902 && x === 32 && y === 348 && size === 36));
+  assert.ok(o.overview.record.icons.some(([icon, x, y, size]) => icon === 1902 && x === 32 && y === 520 && size === 36));
   assert.ok(o.overview.record.texts.some(r => r.text === 'Hunter pistol'));
   assert.deepEqual(result.toolBounds, { x: 640, y: 860, width: 280, height: 60 });
   assert.ok(o.overview.record.cursors.some(args => JSON.stringify(args) === JSON.stringify([644, 864, 272, 52])));

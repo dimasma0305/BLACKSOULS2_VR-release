@@ -1,28 +1,29 @@
-BLACK SOULS II VR 0.2.62
+BLACK SOULS II VR 0.2.63
 
-## One menu for skills and magic
+## Break the scenery and rewind the damage
 
-Press **R** on PC or open **Skills** from the main menu. In solo play,
-**All** now includes your normal skills and all 49 cheat spells.
-Choose **Cheat magic** to see just the spells.
+- **Billingsgate Fish Market** has rebuilt market stalls, awnings and boats.
+  Aim under an awning to shoot through the opening, or aim high to cut the cloth.
+  Crates, barrels and boats are separate targets.
+- **Liddell Cemetery** has a raised cathedral tower and sloping side roofs.
+  You can cut a side roof without taking down the tower.
+- **Lutwidge Town** has a suspended timber passage and a tiled alley awning.
+  Hit them directly or break their last support. Use **Time** to restore them.
+- Bridge rails and boards can break separately. Damaged stairs keep a walkable
+  slope. Breaking a ferry leaves a keel you can still use to board.
 
-- Press **/** to search, **F** to favorite a skill or spell and **Q** to
-  assign a quick slot. Each character remembers your choices.
-- Click a row or press **Enter** to use a skill or ready a spell. Check the
-  casting gesture, remaining MP after payment and recovery time in the preview.
-  Readying a spell is free. The usual MP costs and cooldowns apply when you cast.
-- The separate **B** shortcut is gone on PC. In VR, **B** still goes back.
+These changes use the usual solo damage and MP rules. Original events still
+control quests and travel. Scenery improvements are ongoing. Some objects
+still use generic shapes.
 
-## Read the fight at a glance
+## Menus and fixes
 
-- On PC, find health, MP, stamina and active effects at the upper left.
-  Check quick slots and casting instructions at the lower left.
-- Aim at an enemy within 40 meters to inspect its current stats without
-  starting a fight. In VR, point with the right controller and check your
-  left wrist. **Lv ≈30** is an estimate of relative strength across the
-  enemy roster. It has no effect on combat.
-- The lower-right pickup feed groups repeated drops and shows what you
-  actually received, including items sent to storage.
+- Press **R** to see skill descriptions and casting instructions ahead of
+  active effects. Scroll over the details or use **Page Up** and **Page Down**.
+- The HUD and menus use artwork from your installed game. A pale blue diamond
+  marks a prepared shortcut and a red diamond marks an unavailable one.
+- Fixed how **Gather** handles debris near water and map edges.
+  Rewinding a strike also clears its water effects.
 
 ## Updating
 

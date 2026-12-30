@@ -8,6 +8,7 @@ import { fitLabel } from './battler-status.js';
 import { cheatOf } from '../game/skill-library.js';
 import { spellDetails, spellRow } from './cheat-menu.js';
 import { paintSkillPanel } from './skill-browser.js';
+import { serif } from './gilded.js';
 
 const PARAMS = ['MHP', 'MMP', 'ATK', 'DEF', 'MAT', 'MDF', 'AGI', 'LUK'];
 const percent = value => `${Math.round(value * 1000) / 10}%`;
@@ -200,7 +201,7 @@ export class SkillProfile {
     return false;
   }
   lines(text, room, size = 28) {
-    const ctx = this.panel.ctx; ctx.font = `${size}px ${this.font}`;
+    const ctx = this.panel.ctx; ctx.font = `${size}px ${serif(this.font)}`;
     const lines = [];
     for (const paragraph of this.clean(text).replace(/\r\n?/g, '\n').split('\n')) {
       let line = '';
@@ -228,15 +229,15 @@ export class SkillProfile {
     p.clear(); paintSkillPanel(ctx, canvas);
     ctx.save(); ctx.textBaseline = 'middle'; ctx.imageSmoothingEnabled = false;
     const write = (text, x, y, size = 28, color = 0, align = 'left') => {
-      ctx.font = `${size}px ${this.font}`; ctx.fillStyle = color === 16 ? '#ebcd90' : color === 0 ? '#f9f1df' : this.textColor(color); ctx.textAlign = align;
+      ctx.font = `${size}px ${serif(this.font)}`; ctx.fillStyle = color === 16 ? '#ebcd90' : color === 0 ? '#f9f1df' : this.textColor(color); ctx.textAlign = align;
       ctx.lineWidth = 3; ctx.strokeStyle = '#08080b'; ctx.strokeText(this.clean(text), x, y); ctx.fillText(this.clean(text), x, y);
     };
     const fit = (text, room, size) => {
-      ctx.font = `${size}px ${this.font}`; const width = ctx.measureText(this.clean(text)).width;
+      ctx.font = `${size}px ${serif(this.font)}`; const width = ctx.measureText(this.clean(text)).width;
       return Math.min(size, Math.max(18, Math.floor(size * room / Math.max(1, width))));
     };
     const bounded = (text, x, y, size, color = 0) => {
-      const fitted = fit(text, 592, size); ctx.font = `${fitted}px ${this.font}`;
+      const fitted = fit(text, 592, size); ctx.font = `${fitted}px ${serif(this.font)}`;
       write(fitLabel(ctx, this.clean(text), 592), x, y, fitted, color);
     };
     const faceSize = this.compact ? 64 : 128, fx = model.faceIndex % 4 * 96, fy = Math.floor(model.faceIndex / 4) * 96;
@@ -246,7 +247,19 @@ export class SkillProfile {
     const identity = [model.className, `Lv ${model.level}`].filter(Boolean).join(' · ');
     write(identity, x, this.compact ? 72 : 94, fit(identity, W - x - 24, 28), 16);
     const rows = [], short = !this.compact && H < 900;
+    // Start with the selected action, even when compact stats and effects span many pages.
+    // Short spell summaries are already visible in full beside the casting instructions.
+    const showDescription = model.skillDescription && !(model.how && this.grid.skillBrowser?.active && this.grid.skillBrowser.summaryComplete);
+    if (showDescription) {
+      this.lines(model.skillDescription, 544).forEach(text => rows.push({ text }));
+    }
+    // Preserve the full translated title when even the smallest footer font clips it.
+    ctx.font = `18px ${serif(this.font)}`;
+    if (model.skillName && ctx.measureText(this.clean(model.skillName)).width > 592) {
+      this.lines(model.skillName, 544, 26).forEach(text => rows.push({ text, color: 16 }));
+    }
     if (model.how) {
+      if (showDescription) rows.push({ text: tr('시전 방법'), color: 16 });
       this.lines(model.how, 544).forEach((text, i) => rows.push({ text, icon: i ? 0 : model.icon }));
       if (model.afterCost) rows.push({ text: model.afterCost, color: 16 });
       for (const detail of model.spellDetails) this.lines(detail, 544, 26).forEach(text => rows.push({ text, color: 16 }));
@@ -272,7 +285,6 @@ export class SkillProfile {
       });
       ctx.fillStyle = '#665535';
       for (const y of [154, short ? 241 : 338, short ? 398 : 500, H - 138]) ctx.fillRect(24, y, 592, 2);
-      write(tr(model.how ? '시전 방법' : '전체 활성 효과 {n}', { n: model.effects.length }), 24, short ? 422 : 524, 30, 16);
     }
     if (model.actionWeapon) {
       this.lines(tr(model.requiresSwap ? '자동 교체: {name}' : '사용 장비: {name}', { name: model.actionWeapon.name }), 544)
@@ -296,23 +308,36 @@ export class SkillProfile {
           .forEach((text, i) => rows.push({ text, icon: i === 0 ? skill.icon : 0 }));
       });
     }
-    if (model.how && (model.effects.length || model.warnings.length)) rows.push({ text: tr('전체 활성 효과 {n}', { n: model.effects.length }), color: 16 });
+    const firstRow = this.compact ? 112 : short ? 462 : 566;
+    const visible = Math.max(1, Math.floor((H - 112 - 36 - firstRow) / 34) + 1);
+    const effectsTitle = tr('전체 활성 효과 {n}', { n: model.effects.length });
+    const hasEffects = model.effects.length || model.warnings.length;
+    // Avoid leaving the effects heading alone at the bottom of a page.
+    if (hasEffects && rows.length % visible === visible - 1) rows.push({ text: '' });
+    const effectsStart = rows.length;
+    if (hasEffects && (this.compact || effectsStart % visible)) rows.push({ text: effectsTitle, color: 16, heading: true });
     for (const effect of [...model.warnings, ...model.effects]) {
+      if (effect.key?.startsWith('buff:')) {
+        ctx.font = `28px ${serif(this.font)}`;
+        const value = effect.details[0];
+        if (ctx.measureText(this.clean(effect.name)).width + ctx.measureText(value).width <= 528) {
+          rows.push({ text: effect.name, icon: effect.icon, value });
+          continue;
+        }
+      }
       this.lines(effect.name, 544).forEach((text, i) => rows.push({ text, icon: i === 0 ? effect.icon : 0, color: model.warnings.includes(effect) ? 18 : 0 }));
       for (const detail of effect.details || []) this.lines(detail, 544, 26).forEach(text => rows.push({ text, icon: 0, color: 16 }));
     }
-    if (model.skillDescription && !(model.how && this.grid.skillBrowser?.active && this.grid.skillBrowser.summaryComplete)) {
-      this.lines(`${tr(model.how ? '치트 마법' : '스킬')} · ${model.skillName}`, 544).forEach(text => rows.push({ text, icon: 0, color: 16 }));
-      this.lines(model.skillDescription, 544, 26).forEach(text => rows.push({ text, icon: 0, color: 16 }));
-    }
     if (!rows.length) rows.push({ text: tr('(없음)'), icon: 0 });
-    const firstRow = this.compact ? 112 : short ? 462 : 566;
-    const visible = Math.max(1, Math.floor((H - 112 - 36 - firstRow) / 34) + 1);
     this.pageCount = Math.max(1, Math.ceil(rows.length / visible)); this.page = Math.min(this.page, this.pageCount - 1);
+    if (!this.compact) {
+      const heading = model.how && !showDescription ? tr('시전 방법') : model.skillName || tr('스킬');
+      bounded(this.page * visible >= effectsStart ? effectsTitle : heading, 24, short ? 422 : 524, 30, 16);
+    }
     rows.slice(this.page * visible, (this.page + 1) * visible).forEach((row, i) => {
       const y = firstRow + i * 34;
       if (row.icon) this.drawIcon(ctx, row.icon, 24, y - 14, 28);
-      write(row.text, 64, y, row.color === 16 ? 26 : 28, row.color || 0);
+      write(row.text, row.heading ? 24 : 64, y, row.color === 16 ? 26 : 28, row.color || 0);
       if (row.value !== undefined) write(row.value, 616, y, fit(row.value, 300, 28), 0, 'right');
     });
     if (model.skillName) {

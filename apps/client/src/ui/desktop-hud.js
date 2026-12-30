@@ -1,6 +1,9 @@
 // Desktop combat information has a fixed resource card and a separate effect strip.
 // Use the game's font for scripts missing from the local interface font.
-export function hudFont(font) { return `Georgia, "Noto Serif", ${font}`; }
+import { serif as hudFont } from './gilded.js';
+import { battleTrim, actorDiamond } from './game-trim.js';
+import { drawSuitPattern } from './window-skin.js';
+export { hudFont };
 
 export function diamond(ctx, x, y, r, color) {
   ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.68, y);
@@ -19,14 +22,17 @@ export function ribbon(ctx, x, y, w, h, critical = false) {
     ctx.fillStyle = fade || color;
     ctx.beginPath(); ctx.rect(x, top, w, height); ctx.fill();
   };
-  band('rgba(12,11,10,0.82)', y, h);
-  band(critical ? '#e06651' : '#b39a68', y, 2);
-  band(critical ? '#a9362e' : '#75623c', y + h - 2, 2);
+  band('rgba(13,16,14,0.86)', y, h);
+  battleTrim(ctx, x, y, w, h, 0.75);
+  band(critical ? '#e06651' : '#c4aa70', y, 2);
+  band(critical ? '#a9362e' : '#88754c', y + h - 2, 2);
 }
 
 export function hudFrame(ctx, width, height, critical = false) {
   ribbon(ctx, 0, 4, width, height - 8, critical);
-  diamond(ctx, width / 2, 5, 5, critical ? '#ff7568' : '#edd29a');
+  drawSuitPattern(ctx, 18, 8, width - 36, height - 16, 0.085);
+  diamond(ctx, width / 2, 6, 6, critical ? '#ff7568' : '#edd29a');
+  for (const s of [-1, 1]) diamond(ctx, width / 2 + 13 * s, 5, 3, '#c4aa70');
 }
 // The caller owns anchoring, visibility and caching; no time-based pages move either card.
 // The combat action chain owns these charges; the HUD has no expiry clock.
@@ -96,7 +102,9 @@ export function paintDesktopHud({ hud, status, purse, leader, stamina, sen, menu
     gradient.addColorStop(0, colors[0]); gradient.addColorStop(0.45, colors[1]); gradient.addColorStop(1, colors[2]);
     ctx.fillStyle = gradient; ctx.fillRect(24, barY, (W - 48) * ratio, barHeight);
     for (const x of [20, W - 20]) {
-      diamond(ctx, x, barY + barHeight / 2, 13, '#c9ac72');
+      if (!actorDiamond(ctx, x - 14, barY + barHeight / 2 - 14, 28, label === 'MP', label === 'HP' && critical)) {
+        diamond(ctx, x, barY + barHeight / 2, 13, '#c9ac72');
+      }
       diamond(ctx, x, barY + barHeight / 2, 9, colors[2]);
     }
     // Show the MP that a cast would spend, without reserving it.

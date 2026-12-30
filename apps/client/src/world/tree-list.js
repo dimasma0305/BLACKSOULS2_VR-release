@@ -24,11 +24,18 @@ const TREES = {
   'クイーン・ランド (6)': { leaf: [[4, 10, 4, 5]], palm: [[0, 10, 4, 5]] },
   'InsideChai1': { leaf: [[14, 0, 2, 3]] },
   '雪国 (10)': { fir: [[0, 1, 2, 5], [2, 1, 2, 5], [4, 1, 2, 5], [0, 6, 3, 4], [3, 6, 3, 4]], bare: [[6, 6, 2, 4]] },
+  // The two snow-covered firs touch along the crown but stand on
+  // separate trunks, at columns 2 and 4. The outer edges are fill.
+  '雪国 (2)': { fir: [[0, 1, 4, 7], [4, 1, 3, 7]] },
+  '雪国 (4)': { bare: [[13, 0, 3, 6], [13, 6, 3, 5]], fir: [[8, 8, 3, 6], [11, 8, 2, 7]] },
 };
 // a wood drawn as one piece: the pattern that fills it (its rim is the single tree's own cells), and the tree it is made of
 const WOODS = {
+  // Interlocking crowns and repeated trunk strips. The hole in the
+  // canopy (cell 14) is walkable and must never receive a trunk.
+  '名無しの森': [{ kind: 'leaf', fill: [5, 0, 3, 5], like: [8, 0, 3, 4] }],
   'VXTileB': [{ kind: 'leaf', fill: [6, 6, 2, 2], like: [6, 4, 2, 2] }, { kind: 'fir', fill: [2, 8, 2, 2], like: [0, 9, 2, 2] }],
-  'Outside_B': [{ kind: 'leaf', fill: [2, 14, 2, 2], like: [0, 14, 2, 2] }],
+  'Outside_B': [{ kind: 'leaf', fill: [2, 14, 2, 2], like: [0, 14, 2, 2] }, { kind: 'fir', fill: [10, 0, 2, 2], like: [8, 0, 2, 2] }],
   // (a wall of crowns over trunks round a darkness nobody saw but everybody walked against; not its shadows on the ground)
   'do2': [{ kind: 'leaf', fill: [8, 0, 5, 5], more: [[13, 1, 2, 4]], like: [10, 8, 3, 3] }],
 };
@@ -62,6 +69,10 @@ export function isTreeCell(id, names) {
 export function findTrees(names, w, h, tile, free, walked = () => false) {
   const found = [], used = new Set();
   for (let s = 0; s < 4; s++) for (const t of treesOf(names?.[5 + s])) {
+    if (names[5 + s] === '雪国 (2)') {
+      winterFirs(t, s << 8, found, w, h, tile, free, walked);
+      continue;
+    }
     const base = s << 8, foot = t.tiles[t.h - 1], mids = [...new Set([Math.floor((t.w - 1) / 2), Math.ceil((t.w - 1) / 2)])];
     for (let cy = 0; cy < h; cy++) for (let x0 = 1 - t.w; x0 < w; x0++) {
       const m = mids.find(c => x0 + c >= 0 && x0 + c < w && tile(x0 + c, cy) === base + foot[c] && !used.has(`${x0 + c},${cy}`));
@@ -86,6 +97,32 @@ export function findTrees(names, w, h, tile, free, walked = () => false) {
   }
   for (let s = 0; s < 4; s++) for (const o of WOODS[names?.[5 + s]] || []) fillWood(o, s << 8, found, used, w, h, tile, (x, y) => free(x, y) && !walked(x, y));
   return found;
+}
+
+// These pairs repeat down the edge of the snowy woods. Find each drawn
+// half by its source coordinates. A cropped pair still has at most two
+// trunks. A dark patch high up in a crown is never a new planting site.
+function winterFirs(t, base, found, w, h, tile, free, walked) {
+  const groups = new Map(), frames = new Set(t.tiles.flat());
+  const trunk = t.w === 4 ? 2 : 4;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const frame = tile(x, y) - base;
+    if (!frames.has(frame)) continue;
+    const cx = x - frame % 8 + trunk, cy = y - (frame >> 3) + 7;
+    const id = cx + ',' + cy;
+    if (!groups.has(id)) groups.set(id, { cx, cy, own: [] });
+    groups.get(id).own.push([x, y]);
+  }
+  for (const { cx, cy, own } of groups.values()) {
+    if (own.length < 3) continue;
+    const points = own.filter(([x, y]) => free(x, y) && !walked(x, y));
+    const d = ([x, y]) => Math.abs(cx - x) + (cy - y) * 2;
+    const foot = points.sort((a, b) => d(a) - d(b))[0];
+    if (!foot) continue;
+    const [x, y] = foot;
+    const rows = rowsOf([trunk - 1, 1, 3, 7]).reverse().map(row => row.map(v => base + v));
+    found.push({ kind: 'fir', x0: x - 1, w: 3, h: rows.length, cy: y, rows, own, trunk: [x] });
+  }
 }
 // a wood's trees: as close as they can stand, those at its rim first; each has the cells nearest to it
 function fillWood({ kind, like, ...o }, base, found, used, w, h, tile, free) {

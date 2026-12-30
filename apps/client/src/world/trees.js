@@ -133,6 +133,17 @@ export function growTree(look, seed, { cards = GROVE.leaves, fine = 1 } = {}) {
     for (let i = 0; i <= steps; i++) { const k = last * (i / steps) ** 1.25; line.push([...stem(k), slim(k) * (i === 0 ? 1.45 : 1)]); }
     line[0][1] = -0.08;
     limb(wood, line, sides, bark, { sway: lift, flare: 0.55, turn });
+    // Keep the roots in the trunk mesh so they disappear with its support.
+    if (fine > 0.6 && H > 2.5 && kind !== 'palm') {
+      const root = bark.clone().multiplyScalar(0.74), r = Math.min(0.31, thick);
+      for (let i = 0; i < 5; i++) {
+        const a = turn + i * TAU / 5, dx = Math.cos(a), dz = Math.sin(a);
+        const reach = r * (2.7 + 0.65 * Math.sin(3 * a));
+        limb(wood, [[dx * r * 0.5, r * 2, dz * r * 0.5, r * 0.34],
+          [dx * r * 1.42, r * 0.46, dz * r * 1.42, r * 0.56],
+          [dx * reach - dz * r * 0.38, -0.09, dz * reach + dx * r * 0.38, r * 0.22]], 4, root);
+      }
+    }
   }
 
   if (kind === 'fir') {
@@ -209,7 +220,7 @@ export function growTree(look, seed, { cards = GROVE.leaves, fine = 1 } = {}) {
     // (evenly about: a spiral from the crown's top down to its skirt)
     const f = (i + 0.5) / heads, k = low + (1 - low) * (0.98 - 0.94 * f), a = turn + i * GOLD;
     const round = Math.sqrt(Math.max(0.05, 1 - ((k - low) / (1 - low) * 2 - 0.82) ** 2 / 1.45)), full = R * Math.min(1.1, round * (0.45 + 0.6 * look.out(k)));
-    const r = full * (0.52 + 0.3 * rand()), size = R * (bush ? 0.42 : 0.36) * (0.8 + 0.4 * rand());
+    const r = full * (0.52 + 0.3 * rand()) * (1 + 0.23 * Math.cos(3 * a - turn)), size = R * (bush ? 0.42 : 0.36) * (0.8 + 0.4 * rand());
     tufts.push({ at: [heart[0] + Math.cos(a) * r, Math.max(size * 0.5, H * k - size * 0.55), heart[2] + Math.sin(a) * r], size, k });
   }
   if (!bush) {
@@ -356,16 +367,21 @@ export function treeMaterials() {
     char: windy(new THREE.MeshLambertMaterial({ map: a.bark, vertexColors: true, color: 0x2b2421, side: THREE.DoubleSide }), false) };
 }
 
-// the trees of a map. list: [{ x, y, z (m), id (its drawing), look }] -> { group, at: Map 'x,z' -> { model, turn, size, parts }, dispose }
+// A multi-page prop can stand in front of a different prop at the same
+// position. Its meshes and shadow must all use the same independent key.
+const standKey = t => t.standKey ?? `${t.x},${t.z}`;
 let darkPlane = null;
-export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leaves, GROVE.all / Math.max(1, list.length))), P = 1.5 } = {}) {
+export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leaves, GROVE.all / Math.max(1, list.length))), P = 1.5, pictures = new Map() } = {}) {
   const group = new THREE.Group(), mats = { ...treeMaterials(), ...Object.fromEntries(Object.entries(propMaterials()).map(([k, m]) => [`p-${k}`, m])), dark: footDark() }, models = new Map(), patches = new Map(), at = new Map();
   group.name = 'trees';
+  for (const [name, map] of pictures) mats[`p-${name}`] = worldFx(new THREE.MeshLambertMaterial({
+    map, vertexColors: true, side: THREE.DoubleSide,
+  }), 'map');
   const atlas = groveAtlas(list);
   if (atlas) mats.distant = atlas.material;
   const spot = (x, z, k) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
   list.forEach(t => {
-    const kind = Math.floor(spot(t.x, t.z, 1) * GROVE.kinds), key = `${t.id}#${kind}`;
+    const kind = t.look.fixed ? 0 : Math.floor(spot(t.x, t.z, 1) * GROVE.kinds), key = `${t.id}#${kind}`;
     if (!models.has(key)) {
       const seed = models.size * 13 + kind + 1;
       const thing = t.look.kind === 'prop' ? propModel(t.look, seed) : null;
@@ -386,22 +402,33 @@ export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leave
     lod.position.copy(mid);
     for (const [key, trees] of kinds) {
       const model = models.get(key);
-      trees.forEach(t => at.set(`${t.x},${t.z}`, { look: t.look, foot: t.y, model: model.near, turn: t.look.kind === 'prop' ? turnOf(t.look.model, spot(t.x, t.z, 2)) : spot(t.x, t.z, 2) * TAU, size: t.look.kind === 'prop' ? 0.95 + 0.1 * spot(t.x, t.z, 3) : 0.88 + 0.26 * spot(t.x, t.z, 3), parts: [], mats }));
+      trees.forEach(t => {
+        const prop = t.look.kind === 'prop', angle = spot(t.x, t.z, 2), age = spot(t.x, t.z, 3);
+        const size = t.look.fixed ? 1 : prop ? 0.95 + 0.1 * age : t.look.high > 2.5 && t.look.high < 8 ? 0.81 + 0.47 * age : 0.88 + 0.26 * age;
+        const turn = t.look.fixed ? 0 : prop ? turnOf(t.look.model, angle) : angle * TAU;
+        at.set(standKey(t), { look: t.look, foot: t.y, model: model.near, turn, size, parts: [], mats });
+      });
       [model.near, model.far].forEach((g, level) => {
         for (const [geometry, mat, leaves] of [[g.wood, g.skin ? mats[`p-${g.skin}`] : mats.wood, false], [g.leaves, ['fir', 'palm'].includes(g.kind) ? mats.needles : mats.leaves, true]]) {
           if (!geometry) continue;
           // Only intact planks/fruit are closed solids. A broken prop still
           // uses the original two-sided skin for open ends and slice faces.
           let skin = mat;
+          if (model.look.style === 'mistBank') {
+            skin = mats.mist ||= worldFx(new THREE.MeshBasicMaterial({
+              vertexColors: true, transparent: true, opacity: 0.49, depthWrite: false,
+            }), 'map');
+          }
           if (['crate', 'darkcrate', 'bin', 'emptybin'].includes(model.look.model)) {
             skin = mats.planks ||= worldFx(new THREE.MeshLambertMaterial({
               map: mat.map, vertexColors: true, side: THREE.FrontSide,
             }), 'map');
           }
           const mesh = new THREE.InstancedMesh(geometry, skin, trees.length);
+          if (model.look.style === 'mistBank') mesh.userData.noShadow = true;
           mesh.name = 'tree'; mesh.userData.seats = `tree${seat++}`;
           trees.forEach((t, i) => {
-            const one = at.get(`${t.x},${t.z}`), v = spot(t.x, t.z, 4);
+            const one = at.get(standKey(t)), v = spot(t.x, t.z, 4);
             m.compose(pos.set(t.x, t.y, t.z).sub(mid), q.setFromAxisAngle(up, one.turn), scale.setScalar(one.size));
             mesh.setMatrixAt(i, m);
             if (leaves) mesh.setColorAt(i, tint.setRGB(0.86 + 0.26 * v, 0.88 + 0.2 * spot(t.x, t.z, 5), 0.84 + 0.2 * v));
@@ -413,11 +440,11 @@ export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leave
       });
     }
     // (and the dark under the things among them)
-    const things = [...kinds.values()].flat().filter(t => t.look.kind === 'prop');
+    const things = [...kinds.values()].flat().filter(t => t.look.kind === 'prop' && t.look.style !== 'mistBank');
     if (things.length) {
       const mesh = new THREE.InstancedMesh(darkPlane ||= new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), mats.dark, things.length);
       mesh.name = 'tree'; mesh.userData.seats = `tree${seat++}`; mesh.userData.noShadow = true;
-      things.forEach((t, i) => { mesh.setMatrixAt(i, m.compose(pos.set(t.x, t.y + 0.012, t.z).sub(mid), q.identity(), scale.setScalar(t.look.wide * 1.3))); at.get(`${t.x},${t.z}`).parts.push({ seat: mesh, i }); });
+      things.forEach((t, i) => { mesh.setMatrixAt(i, m.compose(pos.set(t.x, t.y + 0.012, t.z).sub(mid), q.identity(), scale.setScalar(t.look.wide * 1.3))); at.get(standKey(t)).parts.push({ seat: mesh, i }); });
       mesh.computeBoundingSphere();
       levels[0].add(mesh);
     }
@@ -431,5 +458,9 @@ export function plant(list, { cards = Math.max(GROVE.least, Math.min(GROVE.leave
   }
   // (they stand where they stand)
   group.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
-  return { group, at, models, mats, dispose() { atlas?.material.map.dispose(); for (const x of Object.values(mats)) x.dispose(); } };
+  return { group, at, models, mats, dispose() {
+    atlas?.material.map.dispose();
+    for (const map of pictures.values()) map.dispose();
+    for (const x of Object.values(mats)) x.dispose();
+  } };
 }

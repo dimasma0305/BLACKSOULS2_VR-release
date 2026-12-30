@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { worldFx } from './worldfx.js';
 import { sunDirection } from './skylook.js';
+import { skyline } from './skyline.js';
 
 const R = 200;
 const N = 128;
@@ -47,16 +48,12 @@ uniform vec4 lsSplit;    // clouds driven apart along a way (x, z), w: how wide
 uniform vec4 lsAmount;   // cover, stars, glow, how high the hills rise
 uniform float lsTime, lsNight;
 uniform sampler2D lsNoise;
+uniform sampler2D lsSkyline;
 varying vec3 vLsDir;
 float lsFbm(vec2 p) {
   return texture2D(lsNoise, p).r * 0.62 + texture2D(lsNoise, p * 2.7 + vec2(0.31, 0.17)).g * 0.27 + texture2D(lsNoise, p * 7.1 + vec2(0.7, 0.4)).r * 0.11;
 }
 float lsHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
-float lsHill(float a, float seed, float rough) {
-  float round = 6.2831853;
-  vec2 c = vec2(cos(a), sin(a));                      // (on a circle through the noise: it meets itself behind)
-  return texture2D(lsNoise, c * 0.19 + seed).r * 0.75 + texture2D(lsNoise, c * rough + seed * 1.7).g * 0.25;
-}
 vec3 livingSky(vec3 d) {
   float up = max(d.y, 0.0);
   float toSun = max(dot(d, lsSunAt), 0.0);
@@ -91,13 +88,14 @@ vec3 livingSky(vec3 d) {
     cloud += lsSun * pow(toSun, 10.0) * (1.0 - body) * 0.45;
     c = mix(c, mix(lsHorizon, cloud, smoothstep(0.0, 0.3, up)), body * smoothstep(0.012, 0.16, d.y) * 0.94);
   }
-  if (lsAmount.w > 0.0) {                              // hills far off, the farther the paler
-    float a = atan(d.z, d.x);
-    for (int i = 0; i < 3; i++) {
-      float k = float(i), top = (0.15 - 0.045 * k) * lsAmount.w * lsHill(a, 0.13 + 0.29 * k, 0.55 + 0.5 * k) - 0.012 * k;
-      vec3 hill = mix(lsRidge, lsHorizon, 0.72 - 0.24 * k);
-      c = mix(c, mix(hill, lsHorizon, 0.55 * smoothstep(top, 0.0, d.y)), smoothstep(top + 0.0022, top - 0.0022, d.y));
-    }
+  if (lsAmount.w > 0.0 && d.y < 0.28 * lsAmount.w && d.y > 0.0) {
+    float h = d.y / (0.28 * lsAmount.w);
+    vec4 land = texture2D(lsSkyline, vec2(atan(d.z, d.x) / 6.2831853, h));
+    float veil = 0.71 + 0.29 * smoothstep(0.02, 0.32, h);
+    vec3 crag = mix(lsHorizon, lsRidge * 0.49, land.r * veil);
+    crag += lsSun * land.g * mix(0.48, 0.06, lsNight);
+    crag += vec3(1.0, 0.49, 0.14) * land.b * (0.035 + 0.72 * lsNight);
+    c = mix(c, crag, smoothstep(0.0, 0.065, h) * land.a);
   }
   return mix(c, lsHorizon, smoothstep(0.0, -0.05, d.y));
 }
@@ -107,14 +105,17 @@ const linear = hex => new THREE.Color(hex);
 
 export function makeLivingSky(look) {
   const at = sunDirection(look);
+  const vista = skyline(look);
   const uniforms = {
     lsZenith: { value: linear(look.zenith) }, lsHorizon: { value: linear(look.horizon) }, lsSun: { value: linear(look.sun) },
     lsSunAt: { value: new THREE.Vector3(at.x, at.y, at.z) }, lsCloud: { value: linear(look.cloud) }, lsShade: { value: linear(look.shade) },
     lsRidge: { value: linear(look.ridge) }, lsAmount: { value: new THREE.Vector4(look.cover, look.stars, look.glow, look.tall) },
     lsTime: { value: 0 }, lsNight: { value: look.night ? 1 : 0 }, lsNoise: { value: noiseTexture() },
+    lsSkyline: { value: vista || noiseTexture() },
     lsSplit: { value: new THREE.Vector4(1, 0, 0, 0) },
   };
   const mat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
+  if (vista) mat.addEventListener('dispose', () => vista.dispose());
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLsDir;')

@@ -90,6 +90,14 @@ function place(t, rows, { events = [], settings = {} } = {}) {
 }
 const RIVER = ['.....', '~~~~~', '~~~~~', '.....'], ROUND = ['.....', '.~~~~', '.~~~~', '.....'];
 
+test('a rendered garden pond does not create a new swimming route', t => {
+  const { swim, be } = place(t, RIVER);
+  G.view.mesh.waters[2].noSwim = true;
+  be(2, 0);
+  assert.equal(swim.edge(2, 0, 2), null);
+  assert.equal(swim.edge(1, 0, 2), true);
+});
+
 test('one goes into deep water, and out only where one could have walked to', t => {
   const { swim, map, be } = place(t, RIVER);
   be(2, 0);

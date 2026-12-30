@@ -12,7 +12,7 @@ const DAY = {
 };
 const PLACES = {
   town: {},
-  forest: { zenith: 0x4a92c8, horizon: 0xd8ead2, sun: 0xffeab8, up: 42, cover: 0.44, ridge: 0x6d9583, tall: 1.2 },
+  forest: { zenith: 0x396fa1, horizon: 0xe8dec3, sun: 0xffe2ae, up: 34, cover: 0.53, ridge: 0x486477, tall: 1.2 },
   'spore-forest': { zenith: 0x35788e, horizon: 0xdde6b6, sun: 0xfff0b0, up: 40, cloud: 0xfbfbe2, shade: 0x8fae9e, cover: 0.52, ridge: 0x7c9a7c, tall: 1.1 },
   'fuming-forest': { zenith: 0x5a5088, horizon: 0xf2b083, sun: 0xffc188, up: 24, cloud: 0xffd9b8, shade: 0x8d6f8f, cover: 0.55, ridge: 0x7f6379, tall: 1.2 },
   snow: { zenith: 0x7fa6cd, horizon: 0xe6edf4, sun: 0xfff6e6, up: 36, cloud: 0xffffff, shade: 0xb4c3d4, cover: 0.58, ridge: 0xa9bccd, tall: 1.6, light: 1.35 },

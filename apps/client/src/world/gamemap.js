@@ -7,6 +7,8 @@ import { GameEvent, GameCharacter, commonEventList } from '../entities/character
 import { Interpreter } from '../game/interpreter.js';
 import { fallRouteOf, liftRoute, throughRock, SWITCH_PASS, PLAYER_BLOCK_REGIONS, EVENT_PASS_REGIONS } from './mapanalysis.js';
 import { pieceTile } from './mapbuild.js';
+import { tileBarrier } from '../entities/event-scenery.js';
+import { structureFrame } from './event-structures.js';
 
 // The first-person player seen through the RPG Maker character interface
 export class PlayerChar extends GameCharacter {
@@ -141,7 +143,12 @@ export class GameMap {
     // (the rest of a thing the map draws above it - 동화 창고's bookshelves, their bottoms changing as the books are put back: the
     // 3D view is built again with its new tile - mapbuild.js eventPieces)
     const p = this.pieceTile(ev);
-    if (p !== (ev.piece || 0)) { ev.piece = p; G.onMapTilesChanged?.(); }
+    // Even the same tile can move from an inert structure to a scripted
+    // page. Re-evaluate the whole group and its page-specific damage key.
+    if (p !== (ev.piece || 0) || (previousPage !== ev.page && structureFrame(this.grid?.tileset?.tileset_names, p))) {
+      ev.piece = p;
+      G.onMapTilesChanged?.();
+    }
   }
   pieceTile(ev) { return ev.page && !ev.erased && this.grid ? pieceTile(this.grid, ev.x, ev.y, ev.page, this.sceneActors?.has(ev.id)) : 0; }
   // the tile an event lays on its page that lets one by its cell where the map's own tiles do not (Game_Map#all_tiles), or 0
@@ -223,15 +230,19 @@ export class GameMap {
   // RPG Maker counts an event drawn with a tile "below characters" (and not passing through) as part of
   // the map there (Game_Map#all_tiles): a church window or a statue put together from such events blocks
   // the way like the tiles it shows
-  tilesAt(x, y) {
+  tilesAt(x, y, liveCollision = false) {
     let ids = null;
     for (const ev of this.eventList) {
-      if (ev.x === x && ev.y === y && ev.tileId > 0 && ev.priorityType === 0 && !ev.through && ev.page && !ev.erased) (ids = ids || []).push(ev.tileId);
+      if (ev.x !== x || ev.y !== y || !(ev.tileId > 0) || ev.priorityType !== 0 || ev.through || !ev.page || ev.erased) continue;
+      // Leave the original tiles in place for scripted event movement and
+      // never remove a walkable surface just because its decoration broke.
+      if (liveCollision && G.breach?.chaos?.hides(ev) && tileBarrier(ev, this.grid)) continue;
+      (ids = ids || []).push(ev.tileId);
     }
     return ids;
   }
   // tile passability for a character, including region rules
-  passableFor(ch, x, y, d) {
+  passableFor(ch, x, y, d, liveCollision = ch.isPlayer) {
     const set = G.terrain?.setAt(x, y);          // (a stage set lying there: its ground - stageset.js)
     if (set) return set.passable(x, y, d);
     const g = this.grid;
@@ -245,7 +256,7 @@ export class GameMap {
       if (PLAYER_BLOCK_REGIONS.includes(r)) return false;
       if (SWITCH_PASS[r] && G.state.sw(SWITCH_PASS[r])) return true;
     } else if (EVENT_PASS_REGIONS.includes(r)) return true;
-    return g.passable(x, y, d, this.tilesAt(x, y));
+    return g.passable(x, y, d, this.tilesAt(x, y, liveCollision));
   }
   // can one stand on this cell (the dark or a way a boss arena opened counts, what it shut does not - arena.js)
   walkable(x, y) {
@@ -276,8 +287,8 @@ export class GameMap {
     const r1 = g.region(x, y), r2 = g.region(x2, y2);
     if (PLAYER_BLOCK_REGIONS.includes(r2)) return false;
     if (SWITCH_PASS[r2] && G.state.sw(SWITCH_PASS[r2])) return true;
-    if (SWITCH_PASS[r1] && G.state.sw(SWITCH_PASS[r1]) && g.passable(x2, y2, 10 - d, this.tilesAt(x2, y2))) return true;
-    return g.passable(x, y, d, this.tilesAt(x, y)) && g.passable(x2, y2, 10 - d, this.tilesAt(x2, y2));
+    if (SWITCH_PASS[r1] && G.state.sw(SWITCH_PASS[r1]) && g.passable(x2, y2, 10 - d, this.tilesAt(x2, y2, true))) return true;
+    return g.passable(x, y, d, this.tilesAt(x, y, true)) && g.passable(x2, y2, 10 - d, this.tilesAt(x2, y2, true));
   }
 
   // ---- event starting / interpreter ----
@@ -374,6 +385,7 @@ export class GameMap {
     let started = false;
     for (const ev of this.eventsXy(x, y)) {
       if (G.arena?.blocksTrigger(ev)) continue;          // a boss arena: only the fight's own event
+      if (G.breach?.chaos?.hides?.(ev)) continue;       // a broken decoration cannot eat an action meant for the next tile
       const underfoot = !normal && G.breach?.chaos?.passes(ev);
       if (ev.triggerIn(triggers) && (ev.normalPriority() === normal || underfoot) && ev.start()) started = true;
     }

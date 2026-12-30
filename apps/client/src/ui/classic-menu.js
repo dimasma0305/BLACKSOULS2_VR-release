@@ -1,17 +1,21 @@
+import { serif, gold as brass, ivory, muted } from './gilded.js';
+
 // The original pause-menu arrangement: commands/economy at left, real party
 // members at right. The caller owns command drawing, asset loading and selection.
 export function paintClassicMenu({ overview, commandPanel, leader, members, gold, sen, menuVar, currencyUnit,
   effects = [], faceCanvas, helpers }) {
-  const { windowBg, drawIcon, textColor, fitLabel, stripEscapes, tr, FONT } = helpers;
+  const { windowBg, drawIcon, textColor, fitLabel, stripEscapes, tr } = helpers;
+  const FONT = serif(helpers.FONT);
   const number = value => (Number.isFinite(Number(value)) ? Number(value) : 0).toLocaleString();
   const write = (ctx, text, x, y, room, size = 30, align = 'left', color = textColor(0), shorten = true) => {
     text = String(text); ctx.font = `${size}px ${FONT}`;
     const measured = ctx.measureText(text).width;
     if (!shorten && measured > room) ctx.font = `${Math.max(16, Math.floor(size * room / measured))}px ${FONT}`;
-    ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+    ctx.fillStyle = color === textColor(16) ? brass : color === textColor(0) ? ivory : color;
+    ctx.textAlign = align; ctx.textBaseline = 'middle';
     const label = shorten ? fitLabel(ctx, text, room) : text;
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.92)'; ctx.lineJoin = 'round'; ctx.strokeText(label, x, y);
-    ctx.fillText(label, x, y);
+    ctx.fillText(label, x, y, room);
   };
   const frame = (ctx, x, y, w, h) => {
     ctx.fillStyle = 'rgba(8,9,12,0.12)'; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
@@ -25,9 +29,10 @@ export function paintClassicMenu({ overview, commandPanel, leader, members, gold
   const gauge = (label, current, maximum, y, colors) => {
     const x = W - 336, right = W - 32, value = Number(current), max = Number(maximum);
     const ratio = Number.isFinite(value) && max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
-    write(c, label, x, y, 60, 28, 'left', textColor(colors[1]));
+    write(c, label, x, y, 60, 28, 'left', label === 'HP' ? '#ed9981' : '#98cde8');
     write(c, `${number(current)} / ${number(maximum)}`, right, y, right - x - 68, 28, 'right', textColor(0), false);
-    c.fillStyle = textColor(19); c.fillRect(x, y + 22, right - x, 12);
+    c.fillStyle = '#887449'; c.fillRect(x - 2, y + 20, right - x + 4, 16);
+    c.fillStyle = '#151310'; c.fillRect(x, y + 22, right - x, 12);
     const gradient = c.createLinearGradient(x, y + 22, right, y + 22);
     gradient.addColorStop(0, textColor(colors[0])); gradient.addColorStop(1, textColor(colors[1]));
     c.fillStyle = gradient; c.fillRect(x, y + 22, (right - x) * ratio, 12);
@@ -39,6 +44,7 @@ export function paintClassicMenu({ overview, commandPanel, leader, members, gold
       : actor.faceName && actor.faceName === leader?.faceName ? faceCanvas : null;
     const faceIndex = Math.max(0, Math.trunc(actor.faceIndex || 0)), sx = faceIndex % 4 * 96, sy = Math.floor(faceIndex / 4) * 96;
     if (sheet?.width >= sx + 96 && sheet?.height >= sy + 96) {
+      c.fillStyle = '#b1955d'; c.fillRect(29, y(32) - 3, 176 * rowScale + 6, 176 * rowScale + 6);
       c.imageSmoothingEnabled = false; c.drawImage(sheet, sx, sy, 96, 96, 32, y(32), 176 * rowScale, 176 * rowScale);
     }
     write(c, stripEscapes(actor.name || tr('플레이어')), 240, y(48), W - 610, 36);
@@ -61,16 +67,25 @@ export function paintClassicMenu({ overview, commandPanel, leader, members, gold
   // Optional original equipment data can fill the otherwise unused area for a
   // single real actor; absent data never produces synthetic party placeholders.
   if (party.length === 1 && helpers.itemData) {
-    const equipment = (party[0].equips || []).map(entry => helpers.itemData(entry.kind, entry.id)).filter(Boolean);
-    if (equipment.length) {
-      c.globalAlpha = 0.3; c.fillStyle = textColor(21); c.fillRect(32, 272, W - 64, 1); c.globalAlpha = 1;
-      write(c, tr('장비'), 32, 310, W - 64, 30, 'left', textColor(16));
-      equipment.slice(0, 12).forEach((item, index) => {
-        const x = 32 + index % 2 * (W / 2), y = 348 + Math.floor(index / 2) * 64;
-        drawIcon(c, item.icon_index || 0, x, y, 36);
-        write(c, stripEscapes(item.name), x + 48, y + 18, W / 2 - 96, 30);
-      });
-    }
+    const equipment = (party[0].equips || []).filter(Boolean).map(entry => helpers.itemData(entry.kind, entry.id)).filter(Boolean);
+    c.fillStyle = '#64563b'; c.fillRect(32, 244, W - 64, 2);
+    write(c, tr('상태 보기'), 32, 284, W - 64, 32, 'left', brass);
+    const col = (W - 32) / 3;
+    helpers.attributes?.forEach(({ label, value }, i) => {
+      const x = 32 + i % 3 * col, y = 340 + Math.floor(i / 3) * 58;
+      c.fillStyle = 'rgba(210,188,139,0.065)'; c.fillRect(x, y - 24, col - 32, 48);
+      write(c, label, x + 12, y, col * 0.41, 26, 'left', muted);
+      write(c, number(value), x + col - 44, y, col * 0.43, 29, 'right', ivory, false);
+    });
+    c.fillStyle = '#64563b'; c.fillRect(32, 452, W - 64, 2);
+    write(c, tr('장비'), 32, 492, W - 64, 32, 'left', brass);
+    if (!equipment.length) write(c, tr('(없음)'), 32, 552, W - 64, 28, 'left', muted);
+    const step = Math.min(52, 208 / Math.max(1, Math.ceil(equipment.length / 2)));
+    equipment.forEach((item, index) => {
+      const x = 32 + index % 2 * (W / 2), y = 520 + Math.floor(index / 2) * step;
+      drawIcon(c, item.icon_index || 0, x, y, Math.min(36, step - 2));
+      write(c, stripEscapes(item.name), x + 48, y + 18, W / 2 - 96, 28);
+    });
   }
   const toolBounds = { x: 640, y: 860, width: 280, height: 60 };
   frame(c, toolBounds.x, toolBounds.y, toolBounds.width, toolBounds.height);

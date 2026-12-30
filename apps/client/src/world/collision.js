@@ -23,7 +23,9 @@ function edgeOpen(x, y, d) {
   const bare = G.cleared?.edge(x, y, x2, y2) ?? null;         // (where something stood that is gone - breakables.js)
   if (bare !== null) return bare;
   const fake = { isPlayer: false };
-  return m.passableFor(fake, x, y, d) && m.passableFor(fake, x2, y2, 10 - d);
+  // Shots and combat movement use the same shattered scenery as the player.
+  // Scripted event routes still read the original tile flags.
+  return m.passableFor(fake, x, y, d, true) && m.passableFor(fake, x2, y2, 10 - d, true);
 }
 
 const edgeCache = new Map();

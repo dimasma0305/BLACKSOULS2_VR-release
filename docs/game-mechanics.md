@@ -4,7 +4,17 @@
 
 This guide describes the current client. Source paths below are relative to `apps/client/src/`. The balance guide gives suggested experiments and acceptance checks.
 
+## Navigating menus
+
+On the title screen, use **↑ / ↓** to highlight a command and **Enter** to confirm, or click the command directly. Read the explanation below the list before choosing a save type. Gold marks the selection and dim text marks unavailable commands. Clicking the artwork or help text leaves the selection alone.
+
+Press **Tab** during desktop play to open the main menu. When traveling alone you can check all six combat stats, equipment and location beside the commands. With companions, the panel shows the party instead. Use **Esc** or the visible **Back** button to return from a submenu. In Items, move up from the first row to change tabs. Press **R** in play to browse skills and spells and check a cast's cost before preparing it.
+
+In **R**, the list shows a two-line preview. The details panel starts with the selected skill's description or casting instructions. Longer descriptions continue before the active effects. Use **Page Down** and **Page Up**, scroll over the details panel or select the page arrows to read more. Selecting a different skill returns to its first page.
+
 ## Reading the HUD
+
+The HUD and menus use artwork from your BLACK SOULS II installation. A pale blue diamond marks a prepared shortcut and a red diamond warns when a shortcut is unavailable. The gold highlight, prices and cooldowns remain visible even if the game lacks the optional artwork.
 
 On desktop, check the upper left for HP, MP, stamina and active effects. The health bar has quarter marks. At 25% HP or less, the border turns red. Aiming at an enemy brings up its stats at the top. The compass and map stay on the right.
 
@@ -153,6 +163,8 @@ Large groups of visual debris can keep using GPU culling during Time on WebGPU. 
 [Destruction and rewind calculations](developer-notes.md#rust-destruction-and-rewind) use Rust WebAssembly where available. The same hit order, foundation checks, blade planes, movement and rewind limits apply on all paths. A late mesh or physics reply belongs to the world that requested it. A new cast after a rewind starts from the surviving pieces and the restored ground.
 
 A lake strike applies its impulse before the terrain queue can yield. Large marks can finish over several frames. Detached masonry uses the same cut surfaces for its mesh and collision shapes. Rewinding past the break discards pending shapes so an old worker reply cannot put the obstacle back. These scheduling changes leave damage, reach, MP and travel permissions unchanged.
+
+When Gather throws debris past a map edge, it can only reach water on the opposite side if that axis wraps. Inside the map, fragments still land on the dug bed in shallow water. Rewinding the strike restores the old bed.
 
 An overlapping blast digs into the surface left by the previous hit. Protected foundations and slopes still apply. A whole building that disappears leaves no standing collider. If only part falls, each surviving section still needs a path to support. Piles supported only by each other can fall together. Rewinding across a hit restores its terrain and masonry. On release, debris samples the restored ground again before reusing any floor height.
 
@@ -329,6 +341,8 @@ The map supplies the facade and roof textures. Hidden sides and the cut faces ar
 
 Cleave can also split buildings, loose pieces and defeated enemies. Its final appearance follows the drawn planes. Enemy HP and death checks decide whether a body separates. Damage and rewards must never be inferred from how many fragments appear.
 
+Cutting or shattering an enemy fragment again releases up to nine droplets from the same shared pool. It makes no stone chips or stone impact sound. Rewind clears these drops along with the initial spray.
+
 ### When a spell breaks the world
 
 When you hold Time, each fragment disappears as you reach the moment it broke free. Releasing and casting again creates a new history from that point. Overlapping hits add to the displaced lakebed in cast order. Rewinding or healing one hit restores only the remaining cuts, and the waterline is recalculated from the connected basin.
@@ -425,7 +439,169 @@ Each new attack uses the enemy's current stats. For each relevant stat, intensit
 - AGI raises recovery pace by up to 45% in addition to its existing movement, combo and windup effects. Extra-action traits still apply.
 - Enemy blasts and projectile impacts use the attacker's stats for destruction. Damaging heavy physical attacks can break masonry from 100 ATK. Enemy demolition leaves invisible edges and event tiles alone. Rubble from an enemy's wall collapse never deals a player spell hit.
 
+### Solid scenery and interactive props
+
+Painted blood and spills in the Isolation Room and Stomach lie on the surface. The stain itself does not block an ordinary dry floor. Underlying obstacles, region restrictions and event collision still apply. When an attack removes the floor, it takes the painted stain with it. Temporary blood from combat checks its support while time runs and clears when the ground moves out from under it.
+
+With solid artwork enabled, identified wooden walls have recessed plank joints. Four points of accumulated wall wear still break a section. Timber gives off splinters and brick gives off stone chips. A door can remain in the opening when its event controls travel. Rewind restores the boards with the wall.
+
+With solid artwork enabled, matching beds, cabinets, bookcases, ironwork, lamps, crystals, ore piles and other freestanding props have shaped 3D bodies. A complete multi-tile drawing breaks as one object. Adjacent sections of a railing or wall can be cut individually. A hit uses the usual skill cost and destruction power. A treasure pile drawn into the scenery pays out no currency.
+
+Inert cannons, snowmen and barred gates can break on eligible solo maps. Time can restore their appearance and collision. A chest lid or lever moves with its original event. Use the normal interaction to collect treasure or operate the mechanism. Hitting its model cannot grant loot or change the switch. Living actors keep their original artwork.
+
+Aim at the stem of a giant mushroom, the trunk of a lemon tree or the base of a tea set. These objects, the ruined well, the station signal, stationary winter lights and the Slaughterhouse worktops use the event cell for damage. The whole prop on that cell breaks together. A projecting cap or saucer adds no invisible barrier on a neighboring tile. Rewinding restores the same page and its collision. Winter chests and metal chests keep their original opening sequence. A mimic or moving trap still runs its encounter.
+
+At Sick Clock Tower, aim at the wheel's hub. Its support disappears with it and rewind brings both back. A turning wheel still occupies its original cell. A traveling saw remains a live hazard until its event stops it. Once stopped, the blade can break. A wheel rim over the path adds no collision.
+
+In Queen’s Castle, each throne takes damage separately. Aim at either arm or the cushion. A completed family portrait, university gate, telescope or hanging cage breaks as one piece. The cage includes its chain. The nearby cauldron and lectern are independent targets. Rewind restores the active drawing. A quest can still replace a drawing or open a passage through its original event.
+
+At White Castletown, aim above the passage to hit the wooden span. A low swing underneath should miss it. Breaking a stored cot leaves the cabinet and wall behind it. The beds in the dark part of the graveyard do not create a new floor. At the forest ponds the painted surface lies beneath the reeds and lily pads. Original movement limits still apply. These scenery changes add no skill costs or rewards.
+
+The striped tent and the hoist behind it can be hit separately. Aim at the winch or the hanging load to break the hoist. In the Ship Graveyard the posts belong to the edge of the pier. The centre lane stays open. On HMS Erebus the mast, braces and planked base break together. The aisle in front remains walkable. At the Pumpkin Base the inkwell, letter and desk break together, while the next counter section has its own target. Floor cushions allow passage.
+
+In Queensland a high cut can remove the trim over the notices. The two posts still offer the original dialogue. The speaking tree and the choice to fell a tree still use their original events. Breaking nearby scenery cannot make that choice for you.
+
+Beds, tubs, shelves and tools follow their original footprints. A two-tile bath breaks as one piece. Each shelf carries its own contents. A switch, a readable notice or a scripted jail lock still requires its original interaction. The house in the Backyard is part of an encounter. Its roof and doorway move together. Neither part gives scenery damage a way to skip the fight.
+
+At Ripon Grand Cathedral, a statue and its pedestal break together. The log chapel in Mushroom Village, graveyard mirrors, palace lattice and snow gate also take damage as whole objects. Aim at an exposed section of iron fence or a single grave marker to make a narrower cut. A cart in front can still take the hit. Rewind restores the cut pieces and their original blocking events. A story switch can replace a statue, clear a mirror or raise a gate. Only the active event pages control those changes. Cutting a gate gives no quest credit.
+
+In Winterbell, a stationary bell falls out of view with its supporting courtyard wall and returns when you rewind the break. Each flowering hedge has its own target. The stone frame around a tunnel can break while its original entrance still handles travel.
+
+In Fuming Forest, each leaf pile breaks as a single heap. You can cut one strip of stone steps without removing the next. Breaking a bank leaves the original lava bed in place. The green pool remains shallow and the cave still uses its original entrance. Rewinding past a water impact clears that hit's spray and cancels its remaining steam.
+
+On HMS Erebus, cannons, shot racks, tables, bunks and cargo break separately from the hull. Table settings go with their table. Cutting a furnishing exposes deck boards. Breaking the hull over water leaves the sea underneath. Ladder damage belongs to the head of the ladder. Its approach and the original transfer events keep their movement rules. Decorative chests give no extra loot.
+
+At the Ship Graveyard, a prow and its rigging break together. Aim at a support or the high fold of a hanging sail. A low strike between the posts can pass underneath. Adjacent rail sections and banks of stranded fish have independent damage. Wheel stands can break separately from cargo. Wheels, lamps and pulleys mounted on a wall go with that section of wall. Breaking the scenery gives no extra loot or permission to travel.
+
+In Billingsgate, the produce counter, posts and canopy break together. The merchant keeps the original dialogue and trade conditions. In the dungeon markets, chests remain separate from the stall. A low strike through the centre lane can miss the canopy. In Mushroom Village aim high to cut the laundry or hit a post. You can still walk under the washing.
+
+At the Pond of Blood Tears each short section of the stone lip breaks separately. A cut leaves the drop between pools in place. Rewind restores the broken sections. The small island under the character keeps its original approach directions.
+
+In the Crypt and Deep Sea, aim at a pier or raise your swing to hit the arch above the opening. A low attack through the gap can reach the other side. Each complete arch breaks as one object. At the Pond of Bloody Tears the stone crown sits above a separate event gate. Breaking it leaves the gate's original requirements in place.
+
+Loose papers, tracks and coils sit close to the floor. Walkable boards keep their original route. Broken timbers stranded on land can take a hit as a single wreck. A bookcase set into masonry breaks with its wall, while a freestanding shelf can break on its own. Breaking a decorative treasure pile awards no currency.
+
+In the Mental Ward the benches support the seated characters. Breaking a bench lowers its occupant to the floor. Rewind brings the bench and its occupant back to the original height. The character keeps the same event, position on the map and dialogue. The long red seats keep their original approach directions.
+
+In the Witch's House, adjacent barrels and crates can break separately. A sink or stove breaks with its own cabinet. Tea sets and dishes on a counter can break separately from the counter. Mounted equipment goes with its wall. The display pieces give no extra loot.
+
+In Upper Lutwidge Town, aim high for a bracket lamp or knock down the wall holding it. The bridge rails break in sections. A blow to the boards can splinter and dent the deck while leaving a route across. Rewind restores the damaged sections. Breaking a door frame leaves its original event in charge of entry.
+
+Field tents have one breakable frame. You can walk through the opening or strike the canvas above it. Shrubs and supplies break separately from the bank beneath them. Climbing plants on a cliff come down with that wall. Log crossings and ladder landings take shallow damage up to 0.28 units where terrain damage is allowed. The original event and slope restrictions still apply. Rewind puts the scenery and damaged surface back.
+
+At Liddell Cemetery, you can cut a side roof separately from the cathedral tower. The original door still controls entry. A high strike in Lutwidge or Red Castle Frissel can bring down a raised iron grate. A low strike passes under it and can hit the stonework beyond. In the narrow Lutwidge alley the tiled awning is a separate target above the path. Rewind restores the damaged sections. These targets use the usual skill costs.
+
+In the Crimean Nursing Graveyard you can break a single bay of wire fencing or hit a trolley without breaking the shelves behind it. Aim high for wall racks and low for the cartons on the floor. The boxes on a rack break with it. Wall trim comes down with its section of wall. Petals on the ground stay flat. Rewind restores damaged objects. The original events still control doors and travel.
+
+In White Castletown you can strike a bridge rail separately from the paving. The street below passes under an overhead span. On the upper route the paving takes up to 0.28 units of damage where digging is allowed. A raised gate leaves clearance down the middle. Aim at its bars or side posts to break it. Market goods break with their stall, while the neighbouring counters and signs take separate hits. Rewind restores the damaged scenery. The original events still control travel.
+
+In Little Girl’s Nightmare, a hit can break the rooted amber crystal or the stone table without removing the wall behind it. The raised webbing across the passages can tear under a hit. Each section has a damage limit of 0.28 units so the crossing stays usable. The gate and its destination still belong to the original event. At the edges of Love, pods can be hit even where the map only shows part of their shell. Passable edges stay open.
+
+In the Slaughterhouse, one tank includes its feet and fittings. Adjacent tanks, worktables and supplies can take separate hits. At the nursing graveyard the basin and its mirror break together. Loose papers, cracks and stains lie on the surface beneath them.
+
 ## World state and quest boundaries
+
+In the mansion, aim low to cut a web on the floor. Its entire pattern breaks together and the path stays open. Webs on a wall, window frames and garden arches follow damage to the wall beneath them. A cut through a hanging sack takes its wooden support with it. Adjacent racks are separate targets.
+
+In the garden dungeons each lily cluster can be hit separately. The pond remains when you cut a flower. Its water uses the same finite supply as other lakes. A painted garden pool gives no new swimming route. The original events still decide which portals work. Rewind brings back damaged scenery without changing the cost or power of a skill.
+
+In the crypts, either end of a coffin hits the same casket. Aim low to break a single one. The gold arch has two solid feet and a high span. Walking through the middle leaves it intact. Treasure mounds sit on their original blocked row and scattered minerals on a path stay walkable. Breaking scenery grants no extra treasure or quest credit.
+
+At Ship Graveyard the sails and mast share a damage target. Aim above the deck to cut the cloth or hit the mast at its foot. Rails, cargo, gratings and hull sections can break independently. The overhead canvas leaves the deck lanes open.
+
+In the Chaos Dungeon pasture the low wooden fence breaks one section at a time. The gate still uses its original event. Pails and tubs can break separately from the fence and from each other. Their contents do not refill the surrounding terrain.
+
+In Mushroom Village the walls own their pitched roof sections. The racks, counters, fences and small markers have separate targets. In Winterbell a parasol, its table and the seats under it break together. The supporting terrace has its own damage state. Breaking any of these objects leaves event checks, dialogue and travel permissions with the original map.
+
+Each carved grave, flower marker or wooden cross has its own damage state. A precise hit lets you remove one monument without clearing the entire row. In Little Girl’s Nightmare a root mound takes hits across its footprint as one object. Breaking a mask pillar, bone pile or equipment stand leaves the masonry behind it in place. A wall carving or raised eye belongs to its wall section. Rewind restores that section and its attached relief together.
+
+The frames along the high ledges leave the passages below open. Destroying scenery never substitutes for a transfer, a dialogue or a puzzle answer. These changes use existing damage, material and skill rules.
+
+At Red Castle, aim at a suit of armor to break it separately from the wall. Each half of a curtained arch has its own support. The lane in front stays open. A section of palace railing belongs to its ledge. At the Pond of Bloody Tears, a single hit can target a pillar or section of masonry without claiming the doorway.
+
+In the Crimean wards, the IV trolley and the adjacent cot can break separately. Bookcases and medicine cabinets stand on the floor. Cartons on wall brackets break with their wall section. A patient, pickup or encounter at the bedside still follows the original event. These objects use existing material damage, attack costs and rewind rules.
+
+In the forest, follow the gap through a hedge or spend an attack on a section of the bank. The roots, trunk and leafy edge break together. A newly exposed tree belongs to the next intact section. Rewind closes the breach and restores the original edge. A field scarecrow and an ivy-covered stump each take one place in the damage system, even when their drawings span several tiles. These changes leave skill costs and quest conditions alone.
+
+At Hanover, walk between the supports of a web or vine arch. A low swing through the open lane can miss. Aim high at the span or hit a support to break the whole frame. A wagon carries its load with it. Separate trees, bales and pumpkins can take individual hits. On HMS Erebus, breaking cargo or cabin furniture exposes the deck. The original event still controls any pickup or interaction.
+
+At Ox Ward University, Winterbell and aboard ship, raised trim belongs to its wall section. A breach removes that section's details and rewind brings them back. Striking the decoration gives no extra damage, rewards or quest credit.
+
+On the long timber bridge, a narrow hit can break one rope section or end post. A stronger area hit can damage several sections and splinter the deck. The edge of a damaged plank stays connected to its neighbours so the crossing remains usable. Lake mist disperses on a positive hit and leaves the water, chests and encounters beneath it alone. Rewind brings the mist back. No extra MP charge applies to scenery.
+
+In the forest, aim at a palm's trunk or crown. A complete flytrap patch shares one damage target. A ground carrion flower can break separately, while flowers growing on a wall come down with the masonry. Small wildflowers follow the meadow's scorch, terrain and rewind effects. Fallen leaves and scattered pebbles stay on the ground. The sweet shop distinguishes loose sweets from wall decorations. Gullet ladders keep the original climb and event rules.
+
+In the miniature town, houses, hedges and the windmill can be broken separately. A large keep breaks as one building. Real castle walls and their mounted panels still share damage. Breaking a panel does not open a story door. In Queensland, aim low to hit a cabinet or a ride support and high to hit suspended seats or fabric. The open lanes and tent entrance stay clear. A broken counter does not change the original talk-across flag. Deep Sea picks have a narrow handle and a wider head. Removing a pick leaves its rocky support intact. These objects use the usual attack costs, damage and rewind rules.
+
+In the gardens, a flower box or letter box breaks with its section of railing. You can cut a single section without spending MP on a wider blast. A gap in the rail can still have a wall or drop behind it. In the castle and university, each complete stone pier or bookcase takes one hit per impact, even where the original drawing spans several rows. Drapes, ledges and wall fittings come down with the wall. Rewind restores them. Damage, MP, passage and quest rules stay the same.
+
+On the Winterbell coast, a windmill and its moving sails take damage together. Aim at the tower or the area swept by the sails. Bare towers have no sail target. Each jetty rail section can break separately from the walking lane. A low strike can pass through an arch while a high strike hits the stone above it. These targets use the usual damage and MP rules. Breaking them grants no quest progress.
+
+In White Castletown the cart, wheels, cargo and attached handle break together. Nearby pottery, wooden racks and planters have separate targets. A wall can shield them, so try the open side. Inside the igloo, ice blocks break by wall section. On Brothel Street the upper windows and pitched roofs belong to their supporting wall sections. The original doors still control entry.
+
+At White Gate, aim high to cut the bell directly or break both ends of its support. One surviving tower can hold it. The roadway and its story events stay separate. In White Castletown you can aim through the arch, cut the stone overhead or hit a lamp on its own.
+
+On White Beach each section of the snow bank breaks separately. Breaking the lip leaves the water beneath it. In the woods, snow figures, ice sculptures, the igloo, tents and decorated fir are individual targets. A painted group of snowmen falls together. Rewind restores the group and its scenery collision. Characters and animated effects keep their own behavior.
+
+In Lutwidge Town and Rabbit Kingdom you can break a lamp separately from the building behind it. Pitched roofs come away with the wall section you hit. Doors and transfers keep their event conditions. In the nightmare maps, intact pods, cracked shells and stone slabs each have their own target. The skulls and the bears lining the maze are part of the wall. Rewinding a broken section brings its surface back with it.
+
+Winterbell's striped shades hang above the street. Aim high for the canvas or cut an edge post. Swinging through the open space beneath the fabric leaves the shade intact. Dropping it cannot open the building behind it. Chairs, lamp stands, beds and round tables in the blue dining rooms and wards break separately. You can still walk across the painted shadows at the foot of the beds.
+
+Iron pickets, their stone end posts and grave markers take separate hits. A recessed grille belongs to its section of masonry. Parked wagons and parasols with no scripted interaction can break and rewind. Regular and gilded loot chests keep their original opening sequence and reward conditions. Breaking nearby scenery cannot collect or reset a chest.
+
+With solid artwork enabled, Billingsgate's market stalls break and return as complete structures. Separate crates, barrels and boats remain individual targets. The original map controls the paths between stalls and the shop interactions. A prop standing in shallow water keeps the water level even with the street.
+
+Aim high to cut a furled sail or low to hit a cannon. The gangway stays open at its painted end. Fish bins, grills, ice blocks and stacks of books break separately from their neighbors. Books on a table follow its height. The bonfire and hanging animals retain their original animation, and scattered bones lie on the floor.
+
+At Carroll River, the intact crossings meet the banks at deck height. You can break a rail without breaking the boards beside it. Rewind returns the rail and leaves any gaps present on arrival in place. Breaking scenery never grants a ferry ride or completes a crossing event.
+
+On Dodgson and Tenniel bridges the stone sides stand 1.02 m above the deck. You can aim over them or spend an attack opening a section. The coping, stonework and any pier beneath that section break and rewind together. These solid sections use the wall threshold of 4 accumulated wear. The stonework on either side and the walking lane have separate damage. A broken edge over empty space does not create a new crossing.
+
+At Red Castle Frissel each hooded statue is a separate target. A tower roof or battlement belongs to the wall section below it. Breaking the facade leaves the original door event in charge of entry.
+
+Billingsgate's seafood displays break with their supporting counter. You can smash one display without clearing the one beside it. Baskets, barrels, oar chests and freestanding cargo have their own damage. Loose fish, bones, shells and rope drawn on the walking surface stay flat and do not add collision. In the Chaos Dungeon, neighbouring stone figures can be struck separately. Combat costs and the conditions for travel are unchanged.
+
+At Billingsgate, cut the wall behind a mounted fishing rod or harpoon to break that section of the rack. Wall-mounted anchors, life rings, repair boards, pipe valves, window frames and vines follow the same rule. The fitting and the wall share the wall's 4 wear. Rewind restores them together. A hit on a sloping ladder can strip a section of its rungs at 1 wear. The climb still works, including on routes to a quest exit.
+
+At a town arch, aim at either stone pier or the arch above the lane. A low shot down the centre can pass through to a target beyond. Breaking the stonework leaves the gate event in control of passage. The gallows platform, post and rope share a damage target. Each pillory and planter is separate. Chapel windows, balcony rails and smithy trim break and rewind with the wall section behind them.
+
+The enclosed wooden passage above the Lutwidge street can break from a direct hit or when the last of its four supporting wall sections falls. The lane underneath stays open. Rewind restores the passage and its supports.
+
+In White Castletown, aim high to hit the snow bridge from the street. From the upper route, the rails and walking boards have separate targets. A broken wall takes its window, sill and flower box with it. In the Mountains of Madness, break a frozen column or the rock at the edge of a tunnel. The path through the tunnel and the original cave transfers keep their own rules. Rewind can restore an overhead span while you stand beneath it. A solid object at your feet waits until you step clear.
+
+In Lutwidge Town, walk under the roofed timber passages or aim above the lane to break the gallery. A wall section carries its windows and eaves with it. The tackle stand in Chaos Dungeon can break separately from the roof under it.
+
+In the Garden of the Heart, hit a trunk or its crown to break one tree. Hitting a playing-card ornament leaves the hedge standing. Breaking its supporting hedge section takes the ornament down too. Rewind restores the scenery. Card Knights still use combat rules, and small mushrooms painted on the path stay underfoot.
+
+On the Suspension Bridge, aim high at a trestle, along the side at a cable section or down at the planks. Each side section breaks separately. At 1 wear the deck splinters, with a maximum dent of 0.28 metres. The edges stay level so you can still cross. Hits on the boards leave the water below alone. Occupied event and exit squares are protected from deck dents. Rewind restores the planks and walking height together.
+
+On the Slaughterhouse catwalks, a hit on the rail takes its steel leg with it. A hit on the grate bends the centre at 1 wear, up to 0.28 metres. The edge stays level. Rewind restores the grate and its walking surface. On ship decks, rail sections and individual cargo boxes can break independently. Destroying a lookout over a gap leaves the gap in place. The sea visible between the Ship Graveyard wrecks is background scenery.
+
+In the Ship Graveyard, cut through one section of the stern or aim higher for a mast. The spars and shaft break together. The crow’s nest has its own support, and a porthole comes away with its wall. A stacked crate breaks as one load. The rails at the lip of a wall leave the approach open. In Oysters’ Rotted Sea, coral, driftwood, pots and barred gates can take a hit. A hollow in the seabed remains scenery. Breaking its rim grants no new route or quest progress. These changes use the usual attack costs and rewind rules.
+
+In Spore Forest, aim high for a broad cap or low for its stem. Both damage the same mushroom. A shoot underneath can break separately. Tiny growths leave the path open. Shelf fungi, mine braces and nightmare eyes come away with the wall that supports them. Wells, crystals and flasks break individually. Breaking a well leaves the pool underneath in place. Rewind restores the scenery with its original footing.
+
+In the Torture Chambers, each iron maiden or suit of armour can break on its own. The flagstones underneath stay in place. Free-standing statues are separate targets. Mounted figures, bars, window frames and planters break with the wall section holding them. At White Gate, the booth roof follows its walls and the recessed entrance stays open.
+
+In the Snowfield, a stone bank between two walkable tiles can break at 1.2 wear. You can cross the damaged section where ordinary travel rules permit it. Rewind restores the edge once the crossing is clear. Hitting a bank leaves the rest of the ledge intact.
+
+In Queensland, the carousel and its horses break together. The cups, teapot, carts, parasols, turrets and benches are separate targets. Aim at a post or high at the garland of an arch. A low shot through the open lane can reach a target beyond it. The original moving balloons keep their animation. Breaking a stationary balloon over a drop never creates a shortcut.
+
+The paved crossing in the Atrium follows the same wear, depth and passage rules. Stone chips away with the edge of the paving. The route stays open over the gap. Aim at a railing in Jubjub’s Nest or the Sick Clock Tower to break that section. On a high parapet the railing belongs to the wall below it. In White Castletown each section of a snow roof breaks with the supporting wall. Flowerpots and shrubs are separate targets. Rewind restores each damaged section and its original movement rules.
+
+White Castletown uses the same damage rules on its walkable winter boards. You can cut the snow-covered rail on either side separately. Where a bridge crosses a street, its overhead span and the masonry supporting it stay above the lower route. The original map decides which approaches are open.
+
+In the Crimean Nursing Graveyard, a low cut can hit a folding chair or a pallet stack. Stone posts and iron fence sections are separate targets. Grilles, locker doors and boards mounted on masonry break and rewind with their wall section. A freestanding screen has its own damage state.
+
+At the Pond of Bloody Tears and in Winterbell, you can break individual railing sections. The original drop or one-way edge still governs movement. Stone heaps break separately from the ledges or walls beneath them. These targets use the usual skill costs and stat scaling.
+
+In Oysters’ Rotted Sea you can break a coral fan, a cluster of plate coral or an oyster separately from the seabed. Breaking one leaves the underlying ledge in place. Scattered skeletons and freestanding stone pillars also break as individual objects. Columns built into a wall follow that wall. On wooden decks, aim at the boards to damage the surface or at the railing to open the side. Ground flowers, grass and kelp react to terrain damage and rewind without blocking your path or taking a separate hit.
+
+You can shoot through the open space under a wide awning or aim higher to cut the canvas. The posts and cloth break together. Overturned boats rest on their hulls and can be cut separately. On buildings with connected shingles, each roof section, its wall and the attached trim break and rewind together. These targets use the usual damage, reach and MP rules.
+
+Aim Cleave through the hull of a map boat, a crate or a wooden wall. The blade can split several objects along the same stroke. Timber walls break by section. Removing the last piece can reopen an existing flooded street. Deep water, empty space, roofs and quest boundaries keep their own collision rules.
+
+Boats that move or take you somewhere use the original event square. Strike the hull at that square. Decorative boats disappear in splinters once their accumulated wear reaches 1.2. A ferry leaves a broken keel at the boarding point. Use the same action there to travel. Breaking the boat never runs the transfer. Rewind restores the hull on the same event page. These changes use existing attack strength, reach and costs.
 
 The installed game's new-game event runs on Map 185 and transfers to Map 7 at (10, 9). The opening garden has a grass base and a weathered stone ring under the character choices. Its grass, paving and broken turf use the player's own tileset. Map 185 has no walkable floor.
 
@@ -435,9 +611,11 @@ The installed game's new-game event runs on Map 185 and transfers to Map 7 at (1
 | --- | --- |
 | Supported solo maps and sandbox | Chaos is permanent. It starts automatically on arrival and after rest, and resumes when solo play is available again. Old off settings are ignored. Open **R → Cheat magic** for the solo spell list. |
 | Fallback terrain where Chaos is unavailable | Normal wall breaches and cleared props use the existing two-way route checks. A visibly damaged wall can remain impassable. |
+| Timber and iron rails, unmarked directional blocks | A crossing between ordinary dry cells takes 1.2 accumulated wear from either side. Breaking one span leaves the adjacent spans intact. A height difference above 0.8 m, a switch, an exit or a protected event can still prevent passage. |
+| Stationary scenery events | Eligible tile decorations and recognized physical props with no commands take 1.2 wear. A destroyed overlay stops blocking player movement and shots. Any underlying wall, event or gate still applies. Changing the page or moving the event cancels its old damage. |
 | Scripted invisible barrier | Damage belongs to one event, page and position. Breaking collision preserves interaction, touch, battle and transfer logic. If a two-way route around the gate cannot be confirmed, only the approach side can open where the ground permits it. |
 | Water | In solo play with the water simulation active, a blast or blade can carve a lakebed up to 6.5 m deep. In walkable water the extra depth is capped at 0.65 m. The water fills the cut and keeps its original travel rules. |
-| Stairs and slopes | A strike can break the surface down to rubble. The depression follows the original incline, reaches at most 28 cm and tapers to zero at all four edges. Steeper slopes take a smaller cut. |
+| Stairs and slopes | With solid artwork enabled, recognized flights have individual steps textured with the map artwork. You walk smoothly up the incline, including on sideways flights. A strike breaks the steps in the affected tile into rubble. The cut follows the incline, reaches at most 28 cm and tapers to zero at all four edges. Steeper slopes take a smaller cut. Time restores the steps. Landing heights, passage rules and transfer events still control the route. |
 | Drops, exits, switches and arena fog | Their passage rules still apply. Shattering a barrier above water does not build a bridge. Boss boundaries stay enforced. |
 | Looping map | Copies share the same damaged surface. A cumulative impact of 1 opens a 22 cm dent. Strong hits and repeated strikes deepen it up to 6.5 m where there is room to walk out. Connected cuts share a rim across the seam. Exits and active event tiles stay out of deep excavation. |
 | Sandbox | Uses isolated state. Free Magic is available. Story saves, achievements and co-op stay out of the sandbox. |
@@ -447,4 +625,8 @@ Fire can spread, frost can extinguish it and lightning can conduct through water
 
 A demolished cell is temporary. Saving in it uses a safe return point. Rewinding destruction does not rewind HP, loot, switches or quests. A barrier hit alone must never start dialogue or award a battle result. Crossing or interacting with the original trigger can still do so.
 
-See `combat/chaos.js`, `combat/breach.js`, `combat/breakables.js`, `combat/ground-magic.js`, `world/gamemap.js`, `world/clearings.js` and `game/sandbox.js`.
+Aim at the section you want to cross. Cleave can open a narrow route and a blast can take out several spans. A solid building wall still takes 4 wear even when it produces wooden splinters. A single stroke counts once per section. Rewind restores previous wear on a crossing or scenery event. A rail waits to reappear while a player or living enemy occupies the gap.
+
+On outdoor maps with a generated sky, distant ridges, woods and towers are scenery beyond the playable boundary. The original map connections and authored panoramas remain in place. Near the player, wildflowers, broad leaves and reeds share the grass response to wind, burns, frost and excavated ground.
+
+See `combat/chaos.js`, `combat/breach.js`, `combat/breakables.js`, `world/rail-damage.js`, `entities/event-scenery.js`, `combat/ground-magic.js`, `world/gamemap.js`, `world/clearings.js` and `game/sandbox.js`.

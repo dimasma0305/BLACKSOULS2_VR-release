@@ -8,12 +8,13 @@
   html, body { margin: 0; height: 100%; background: #030305; color: #d8d0c0; font: 14px "Malgun Gothic", sans-serif; overflow: hidden; }
   #app { position: fixed; inset: 0; }
   #hud { position: fixed; left: 12px; top: 10px; right: 12px; display: flex; gap: 14px; align-items: flex-start; pointer-events: none; z-index: 2; }
-  #status { background: rgba(0,0,0,.55); padding: 6px 10px; border-radius: 6px; }
+  #status { background: linear-gradient(90deg,rgba(9,11,10,.92),rgba(9,11,10,.68),transparent); padding: 7px 36px 7px 12px;
+    border-left: 2px solid #b99a5c; font: 16px Georgia, "Malgun Gothic", serif; color: #ede1c5; text-shadow: 0 1px 3px #000; }
   #status:empty { display: none; }
   #vrbtn { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3;
     display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 24px); }
-  #vrbtn #VRButton { width: 100px; padding: 12px 6px; border: 1px solid #fff; border-radius: 4px; background: rgba(0,0,0,.1);
-    color: #fff; font: 13px sans-serif; text-align: center; opacity: .5; outline: none; cursor: pointer; }
+  #vrbtn #VRButton { width: 100px; padding: 10px 6px; border: 1px solid #89794f; background: rgba(13,16,14,.82);
+    color: #efdbab; font: 13px Georgia, serif; text-align: center; opacity: .5; cursor: pointer; }
   #vrbtn #VRButton:hover:enabled { opacity: 1; }
   #vrbtn #VRButton:disabled { cursor: auto; }
   #vrbtn #VRButton.wide { width: 150px; }

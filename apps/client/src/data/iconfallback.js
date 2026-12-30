@@ -26,7 +26,7 @@ export async function archivedIconCanvas() {
 // A loose sheet can have transparent holes inside its valid bounds. Sample each
 // immutable loaded canvas/cell once; existing artwork always keeps priority.
 const iconAlpha = new WeakMap();
-function cellHasPixels(sheet, index) {
+export function cellHasPixels(sheet, index) {
   let cells = iconAlpha.get(sheet);
   if (!cells) { cells = new Map(); iconAlpha.set(sheet, cells); }
   if (cells.has(index)) return cells.get(index);

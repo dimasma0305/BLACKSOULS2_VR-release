@@ -52,6 +52,7 @@ import { withActorEquipment } from '../game/actor-equipment.js';
 import { menuSkills, menuWeaponCandidates, menuKnowsSkill } from './menu-weapon-skills.js';
 import { battlerEffects, effectsKey, fitLabel } from '../ui/battler-status.js';
 import { enemyLevelLabel, separateNameplates } from '../ui/enemy-profile.js';
+import { enemyGauge } from '../ui/game-trim.js';
 import { duelCountdown } from '../ui/duel-countdown.js';
 import { builtinRules, openFights } from '../world/maphints.js';
 import { personalPage } from '../network/coopworld.js';
@@ -736,7 +737,9 @@ export class ActionEnemy {
       const width = 488 - inset;
       ctx.fillText(fitLabel(ctx, name, level ? width * 1.2 : width), 256 + inset / 2, 25, width);
     }
-    ctx.fillStyle = '#301010'; ctx.fillRect(10, 50, 492, 20);
+    if (!enemyGauge(ctx, 2, 45, 508)) {
+      ctx.fillStyle = '#301010'; ctx.fillRect(10, 50, 492, 20);
+    }
     ctx.fillStyle = this.state === 'stagger' ? '#ffd040' : '#c02424';
     ctx.fillRect(12, 52, 488 * Math.max(0, Math.min(1, this.b.hp / this.b.mhp)), 16);
     // the groggy gauge (what is left of it), for an enemy that has one
@@ -4511,6 +4514,16 @@ export class CombatSystem {
     m.lookAt(to);
     this.root.add(m);
     this.fx.push({ obj: m, t: 0, life: 0.16, tracer: true });
+  }
+  rewindWaterFx(since) {
+    if (!this.glows || !this.fx.some(f => f.obj.waterBorn >= since)) return;
+    this.fx = this.fx.filter(f => {
+      if (!(f.obj.waterBorn >= since)) return true;
+      this.glows.remove(f.obj);
+      return false;
+    });
+    // A held time stop skips updateFx, so publish the shortened batch now.
+    this.glows.write(G.three?.camera ? G.three.camera.getWorldPosition(glowEye) : null);
   }
   updateFx(dt) {
     if (!this.fx.length) { this.glows?.write(null); return; }

@@ -23,12 +23,14 @@ export function visiblePanelBounds(root) {
   return bounds;
 }
 
-export function placeDesktopRoot(root, camera, viewport, { vertical = 'center' } = {}) {
+export function placeDesktopRoot(root, camera, viewport, { vertical = 'center', leftColumn = false } = {}) {
   const bounds = visiblePanelBounds(root), pixels = pixelScale(camera, viewport);
   const size = bounds.isEmpty() ? new THREE.Vector3(1, 1, 0) : bounds.getSize(new THREE.Vector3());
   const centre = bounds.isEmpty() ? new THREE.Vector3() : bounds.getCenter(new THREE.Vector3());
   const marginX = Math.min(32, viewport.width / 8), marginY = Math.min(40, viewport.height / 8);
-  const availableWidth = Math.min(1000, viewport.width - 2 * marginX), availableHeight = viewport.height - 2 * marginY;
+  const column = leftColumn && camera.aspect >= 1.2;
+  const availableWidth = Math.min(column ? viewport.width * 0.39 : 1000, viewport.width - 2 * marginX);
+  const availableHeight = viewport.height - 2 * marginY;
   const desired = Math.min(900 * pixels.y, availableWidth * pixels.x / Math.max(0.01, size.x),
     availableHeight * pixels.y / Math.max(0.01, size.y));
   // Panels at positive local Z (choices/toasts) are closer than the root plane.
@@ -44,7 +46,9 @@ export function placeDesktopRoot(root, camera, viewport, { vertical = 'center' }
     const offsets = [bounds.min.z, bounds.max.z].map(z => edge * (1 - scale * z) - localY * scale);
     anchorY = vertical === 'bottom' ? Math.max(...offsets) : Math.min(...offsets);
   }
-  root.position.set(-centre.x * scale, anchorY, -1).applyQuaternion(q).add(head);
+  const offset = column ? Math.max(-0.29 * viewport.width * pixels.x,
+    (marginX - viewport.width / 2) * pixels.x + size.x * scale / 2) : 0;
+  root.position.set(offset - centre.x * scale, anchorY, -1).applyQuaternion(q).add(head);
   root.updateMatrixWorld(true);
 }
 

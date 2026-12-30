@@ -44,9 +44,11 @@ Turn off **Free magic** to test the MP costs.
 - **Spend a Bonus Action.** In solo combat, press **Y** to turn stored charges into [Time Fracture](docs/game-mechanics.md#bonus-actions-and-time-fracture). Each charge buys two seconds and one action, up to eight seconds. In VR, hold the left grip and click the right stick.
 - **Choose what to undo.** The separate **Time** spell costs 25 MP plus 6 MP per second at base rates. It can rewind debris, water and recent movement. HP, loot, completed kills and quest progress stay as they are.
 
-> **New in [v0.2.62](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.62) · Scout an enemy and choose your spell**
+> **New in [v0.2.63](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.63) · Bring down the roof**
 >
-> Aim at an enemy to inspect its stats. **Lv ≈30** estimates its strength compared with other enemies. Press **R** to find normal skills and all 49 solo spells in one menu. Choose **Cheat magic** to filter the list. The [new HUD](docs/game-mechanics.md#reading-the-hud) previews the MP cost and groups your loot after the fight.
+> In Lutwidge Town, cut the tiled awning above the alley or knock out its last support. Use **Time** to watch the roof go back up. At Billingsgate Fish Market, try slicing a boat beside a stall without damaging the stall itself. The original quest and travel rules still apply.
+
+Aim at an enemy to inspect its stats. **Lv ≈30** estimates its strength compared with other enemies. Press **R** to find normal skills and all 49 solo spells in one menu. The [details panel](docs/game-mechanics.md#navigating-menus) now shows casting instructions or the skill description before your active effects.
 
 Open a fight from range, then watch the enemy's warning. If it turns pale and pauses, the boss is [feinting](docs/game-mechanics.md#boss-feints). Wait for the fill to move again. Dodge in the last 150 ms, then land a basic weapon hit while your weapon glows cyan for a [Dodge Counter](docs/game-mechanics.md#perfect-dodge-and-dodge-counter).
 

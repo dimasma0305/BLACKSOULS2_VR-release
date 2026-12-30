@@ -229,6 +229,32 @@ const thickness = (p, how, step, as) => {
   if (how === 'plate') return Float32Array.from(c.on, v => v * Math.max(1, 1.5 / step));
   return thickOf(c, how === 'lying' ? { share: 0.2, most: 6 / step, form: false } : { most: Math.max(16, p.w * 0.5) / step, as });
 };
+// Only the two matching, stationary halves get a common trunk. Keep
+// the speaking tree's expression on the front and sample bark at the
+// sides. A missing half must still use the ordinary event renderer.
+export function trunkSection(names, lower, upper, k, size) {
+  if (upper !== lower - 8 || lower >= 1024) return null;
+  const sheet = names?.[5 + (lower >> 8)], frame = lower & 255;
+  const face = sheet === '名無しの森 (2)' && frame === 183;
+  if (!face && !(sheet === '名無しの森' && frame === 163)) return null;
+  const radius = face ? 0.49 : 0.326;
+  const geo = new THREE.CylinderGeometry((k ? radius * 0.94 : radius) * size,
+    (k ? radius : radius * 1.25) * size, size, 24, 4, false, -Math.PI);
+  const { uv, position } = geo.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    if (Math.abs(geo.attributes.normal.getY(i)) > 0.99) {
+      uv.setXY(i, 0.4 + u * 0.2, 0.59 + v * 0.14);
+      continue;
+    }
+    const side = Math.abs(u - 0.5), d = side < 0.2084 ? side * 2.25 : 0.467 - 0.107 * Math.abs(Math.sin(side * 24));
+    const x = face ? 0.5 + Math.sign(u - 0.5) * d : 0.5 + Math.sin((u - 0.5) * 3 * Math.PI) * 0.214;
+    uv.setXY(i, x, face ? v : k ? v * 0.76 : 0.124 + v * 0.876);
+  }
+  geo.computeVertexNormals();
+  return geo.translate(0, size / 2, face ? 0.16 : 0);
+}
+
 // one tile's part of a picture put together from several (n across, tall up), as thick as the whole says it is there
 export function pieceBody(tiles, n, tall, c, k, size, ts) {
   const w = n * ts, h = tall * ts, px = new Uint8ClampedArray(w * h * 4);

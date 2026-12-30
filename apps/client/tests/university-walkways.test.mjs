@@ -93,6 +93,8 @@ test('the complete three-wide flight continuously joins both landings and retain
 test('rendered wall triangles never span the central stair while the side walls remain closed', async t => {
   await environment(t); const fixture = university(), { mesh } = await view(fixture);
   t.after(() => mesh.dispose()); const cx = 31.5 * T;
+  const flight = Array.from({ length: 8 }, (_, j) => mesh.floorParts(31, 14 + j)).flat();
+  let risers = 0;
   for (const child of mesh.group.children) {
     const geometry = child.geometry, positions = geometry?.getAttribute('position');
     if (!positions) continue;
@@ -102,9 +104,13 @@ test('rendered wall triangles never span the central stair while the side walls 
       const xs = ids.map(i => positions.getX(i)), ys = ids.map(i => positions.getY(i)), zs = ids.map(i => positions.getZ(i));
       if (Math.max(...xs) <= cx || Math.min(...xs) >= cx || Math.max(...ys) - Math.min(...ys) < 0.1) continue;
       if (Math.max(...zs) - Math.min(...zs) > 1e-5 || zs[0] <= 14 * T || zs[0] >= 22 * T) continue;
-      assert.fail('an upright wall triangle crosses the original walkable stair');
+      if (flight.some(p => p.geometry === geometry && k >= p.start && k < p.start + p.count)) {
+        assert.ok(Math.max(...ys) - Math.min(...ys) <= 0.18, 'a stair riser is too tall');
+        risers++;
+      } else assert.fail('an upright wall triangle crosses the original walkable stair');
     }
   }
+  assert.ok(risers > 0);
   assert.equal(mesh.isSolid(29, 17), true); assert.equal(mesh.isSolid(33, 17), true);
   assert.equal(fixture.grid.anyPassable(29, 17), false); assert.equal(fixture.grid.anyPassable(33, 17), false);
 });

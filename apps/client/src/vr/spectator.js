@@ -84,6 +84,25 @@ export class Spectator {
     if (this.preparing) return this.preparing.then(() => this.resumePreparation());
     return this.prepare();
   }
+  // The WebGL compileAsync timer expects every material to keep its program
+  // until compilation finishes. Destruction and transfers can dispose it in
+  // between polls. Check live programs at idle, abandoning obsolete scenes.
+  async preparePrograms(revision) {
+    const r = this.renderer;
+    if (!r.compile || !r.properties?.get) return r.compileAsync(this.scene, this.cam);
+    const pending = r.compile(this.scene, this.cam);
+    while (pending.size && revision === this.revision && !this.main.xr.isPresenting && G.settings.spectator !== false) {
+      for (const material of pending) {
+        const programs = r.properties.get(material).programs;
+        let ready = true;
+        for (const p of programs?.values() || []) {
+          if (p && !p.isReady()) { ready = false; break; }
+        }
+        if (ready) pending.delete(material);
+      }
+      if (pending.size) await idle();
+    }
+  }
   async prepareLatest() {
     try {
       for (;;) {
@@ -96,7 +115,7 @@ export class Spectator {
         this.resize();
         this.updateCamera();
         this.copyRendererSettings();
-        await this.renderer.compileAsync(this.scene, this.cam);
+        await this.preparePrograms(revision);
         if (G.settings.spectator === false) return false;
         if (this.main.xr.isPresenting) return this.deferPreparation();
         if (revision !== this.revision) continue;
@@ -104,7 +123,7 @@ export class Spectator {
         if (G.settings.spectator === false) return false;
         if (this.main.xr.isPresenting) return this.deferPreparation();
         if (revision !== this.revision) continue;
-        // compileAsync prepares programs, but not geometry/texture uploads.
+        // Program compilation does not upload geometry and textures.
         // Warm those with the canvas still hidden before exposing this view.
         this.updateCamera();
         this.copyRendererSettings();

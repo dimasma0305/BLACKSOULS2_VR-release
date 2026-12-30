@@ -10,6 +10,8 @@ import { Debris, blocksOf, stumpPixels } from '../src/world/debris.js';
 import { fracture } from '../src/world/chunks.js';
 import { BloodSpray } from '../src/combat/enemy-death.js';
 import { ordinaryGeometryChunks } from '../src/world/map-geometry.js';
+import { plankFace, wallBoards } from '../src/world/timber-walls.js';
+import { excavation, excavationHeight, ruinGeometry } from '../src/world/ruins.js';
 
 globalThis.addEventListener ||= () => {};
 const { Breakables } = await import('../src/combat/breakables.js');
@@ -19,36 +21,125 @@ const { MapGrid, T, buildMapMesh } = await import('../src/world/mapmesh.js');
 
 const names = ['', '', '', '', '', 'Inside_B', 'Inside_C', 'VXTileD', 'RoyalTileset-TileB'];
 const FLOOR = 2816, CRATE = 224, CHAIR = 578, TABLE = 96, POT = 300, COUNTER = 3200;
+
+test('clearing an event figure touches only its surviving matched pages and leaves scenery underneath', () => {
+  const hit = [];
+  const chaos = {
+    on: true, sealed: x => x === 3, inert: e => e.id !== 4,
+    events: x => [{ id: 101, tileId: 12 }, { id: x, tileId: x === 2 ? 13 : 12 }],
+    strike: ([e]) => hit.push(e.id),
+  };
+  const b = new Breakables({ breach: { chaos } });
+  const eventTiles = [1, 2, 3, 4].map(id => ({ x: id, y: 3, id, tile: 12 }));
+  b.vacate({ eventTiles, overheadOnly: true });
+  assert.deepEqual(hit, [1]);
+  const pages = [{}, {}], changed = { id: 1, tileId: 12, page: pages[1], event: { pages } };
+  chaos.events = () => [changed];
+  b.vacate({ eventTiles: [{ ...eventTiles[0], pageIndex: 0 }], overheadOnly: true });
+  assert.deepEqual(hit, [1], 'same tile and id on a replacement page cannot inherit a delayed break');
+  b.vacate({ eventTiles: [{ ...eventTiles[0], pageIndex: 1 }], overheadOnly: true });
+  assert.deepEqual(hit, [1, 1]);
+});
+
+test('rewind restores a span over the player but waits for blocking feet to clear', () => {
+  const b = new Breakables({ breach: { chaos: { on: true, occupied: () => true } } });
+  const span = { hung: true, overheadOnly: true, feet: [[1, 1]], eventTiles: [{ priority: 2 }, { priority: 2 }] };
+  assert.equal(b.held(span), false);
+  assert.equal(b.held({ ...span, clearBelow: true, eventTiles: undefined }), false);
+  assert.equal(b.held({ ...span, clearBelow: true, eventTiles: [{ priority: 1 }] }), true);
+  assert.equal(b.held({ ...span, clearBelow: true, eventTiles: undefined, block: true }), true);
+  assert.equal(b.held({ ...span, block: true }), true);
+  assert.equal(b.held({ ...span, eventTiles: [...span.eventTiles, { priority: 1 }] }), true);
+  assert.equal(b.held({ ...span, overheadOnly: false }), true);
+});
+
+test('a mist bank disperses once without occupying the lake or throwing solid debris', () => {
+  let hidden = 0, flashes = 0;
+  const b = new Breakables({ breach: { chaos: { on: true } }, spawnGlow: () => flashes++ });
+  const prop = { disperses: true, hung: true, overheadOnly: true, clearBelow: true,
+    kind: 'stand', feet: [[3, 2]], cols: [[246, 238]], base: 0 };
+  b.middle = () => new THREE.Vector3();
+  b.hide = () => hidden++;
+  b.look = () => ({ material: 'other', drawn: 12 });
+  b.sound = b.vacate = () => assert.fail('mist cannot drop rubble or change passage');
+  const hit = power => b.strike(prop, power, { x: 0, z: 0 }, null, 2, undefined, true, true);
+  assert.equal(hit(0), false);
+  assert.equal(hit(0.01), true);
+  assert.equal(hit(600), false);
+  assert.deepEqual([hidden, flashes], [1, 1]);
+  assert.equal(b.held(prop), false);
+});
+
+test('a suspended bell loses its last anchor once, without dealing a new attack', () => {
+  const removed = new Set([3]);
+  const b = new Breakables({ breach: { chaos: { on: true, removed: x => removed.has(x) } } });
+  const prop = { kind: 'stand', hung: true, base: 0, feet: [[4, 9]], supports: [[3, 9], [8, 9]] };
+  b.bySupport = new Map([['3,9', [prop]], ['8,9', [prop]]]);
+  b.allowed = () => true;
+  b.middle = () => new THREE.Vector3();
+  let count = 0;
+  b.smash = st => { st.broken = true; count++; };
+  b.lostSupport(3, 9);
+  assert.equal(count, 0);
+  removed.add(8);
+  b.lostSupport(8, 9);
+  b.lostSupport(3, 9);
+  assert.equal(count, 1);
+});
 const art = (w = 32, h = 32, rgb = [150, 100, 50]) => {
   const px = new Uint8ClampedArray(w * h * 4);
   for (let y = 4; y < h; y++) for (let x = 5; x < w - 5; x++) px.set([...rgb, 255], (y * w + x) * 4);
   return px;
 };
 // a drawn room: c crate, h chair, t table, b counter (of the ground's tiles), p pot, # nowhere to walk, . floor
-async function room(t, rows, { events = [], loop = false } = {}) {
+async function room(t, rows, { events = [], loop = false, joined = false, solidArt = false, tiles = names } = {}) {
   const old = { ...G }, doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   t.after(() => {
     for (const k of Object.keys(G)) if (!(k in old)) delete G[k];
     Object.assign(G, old);
     if (doc) Object.defineProperty(globalThis, 'document', doc); else delete globalThis.document;
   });
-  const context = new Proxy({ createImageData: (w, h) => ({ data: art(w, h) }), getImageData: (_x, _y, w, h) => ({ data: art(w, h) }) }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+  const gradient = () => ({ addColorStop() {} });
+  const context = new Proxy({
+    createLinearGradient: gradient, createRadialGradient: gradient,
+    createImageData: (w, h) => ({ data: art(w, h) }),
+    getImageData: (_x, _y, w, h) => ({ data: joined && w === 2 ? new Uint8ClampedArray(w * h * 4).fill(255) : art(w, h) }),
+  }, { get: (o, k) => (k in o ? o[k] : () => {}) });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ width: 32, height: 32, getContext: () => context }) } });
   t.mock.method(globalThis, 'fetch', async () => Response.json({ files: [] }));
   await initAssets();
   const w = rows[0].length, h = rows.length, data = new Int16Array(w * h * 4), flags = new Int16Array(8192);
   data.fill(FLOOR, 0, w * h);
   flags[0] = 16;
-  for (const id of [CRATE, CHAIR, TABLE, POT, 2864]) flags[id] = 15;
+  for (const id of [CRATE, CHAIR, TABLE, POT, 2864, 284, 975]) flags[id] = 15;
   flags[COUNTER] = 15 | 0x80;
   rows.forEach((r, y) => [...r].forEach((c, x) => {
     if (c === 'b') data[x + y * w + w * h] = COUNTER;
     if (c === '#') data[x + y * w] = 2864;
+    if (c === 'w') { data[x + y * w] = 4736; flags[4736] = 15; } // A3 wall side
+    if (tiles[5] === 'InsideBhai2a2' && c === 'w') data[x + y * w + 2 * w * h] = 224;
+    if (tiles[5] === 'Inside_C' && c === 'm') {
+      flags[113] = 15;
+      data[x + y * w] = 0;
+      data[x + y * w + 2 * w * h] = 113;
+    }
+    if (tiles[5] === '地中海Tile_D' && '1234'.includes(c)) {
+      const tile = [37, 38, 53, 54][Number(c) - 1];
+      flags[tile] = 16;
+      data[x + y * w + 2 * w * h] = tile;
+    }
     if (c === '|') { data[x + y * w] = 2912; flags[2912] = 4; }
-    const id = { c: CRATE, h: CHAIR, t: TABLE, p: POT }[c];
+    if (c === '-') { data[x + y * w] = 2960; flags[2960] = 1; }
+    if (c === 'r') data[x + y * w + 3 * w * h] = 50 << 8;
+    const id = { c: CRATE, h: CHAIR, t: TABLE, p: POT, '%': 284, '&': 975 }[c];
     if (id) data[x + y * w + 2 * w * h] = id;
+    if (tiles[5] === 'VXTileB' && '1234'.includes(c)) {
+      const tile = [128, 129, 136, 137][Number(c) - 1];
+      flags[tile] = 15;
+      data[x + y * w + 2 * w * h] = tile;
+    }
   }));
-  const grid = new MapGrid({ width: w, height: h, data: { data } }, { tileset_names: names, flags: { data: flags } });
+  const grid = new MapGrid({ width: w, height: h, data: { data } }, { tileset_names: tiles, flags: { data: flags } });
   const wrap = (v, n) => (loop ? ((v % n) + n) % n : v), near = (v, r, n) => (loop ? v + n * Math.round((r - v) / n) : v);
   const at = { fx: 0, fy: 0 }, sounds = [];
   Object.assign(G, {
@@ -58,7 +149,7 @@ async function room(t, rows, { events = [], loop = false } = {}) {
     floorAt: () => 0, solidTopAt: () => -Infinity, seAt: name => ({ name }), audio: { playSe: s => sounds.push(s.name) }, input: { haptic() {} },
     player: { headWorld: out => out.set((at.fx + 0.5) * T, 1.6, (at.fy + 0.5) * T) },
   });
-  const mesh = await buildMapMesh(grid);
+  const mesh = await buildMapMesh(grid, { solidArt });
   t.after(() => mesh.dispose());
   G.view = { mesh, loop: null };
   const combat = { root: new THREE.Group(), spawnGlow() {}, groundMagic: null };
@@ -429,17 +520,333 @@ test('setBlock only ever takes away what is a block of its own', async t => {
   r.mesh.setBlock(2, 1, true); assert.equal(r.mesh.isSolid(2, 1), true);
 });
 
-async function chaosRoom(t, rows) {
-  const r = await room(t, rows);
+async function chaosRoom(t, rows, opts) {
+  const r = await room(t, rows, opts);
   const breach = r.combat.breach = G.breach = new Breach(r.combat, { palette: () => [[145, 140, 120]] });
   Object.setPrototypeOf(G.map, GameMap.prototype);
   G.map.tilesAt = () => undefined;
   G.solidTopAt = (x, y) => breach.cell(x, y) ? -Infinity : r.mesh.solidTopAt(x, y);
   G.floorAt = (x, y) => breach.floorAt(x, y) ?? r.mesh.floorAt(x, y) * T;
+  r.combat.breakables = r.b;
   breach.startChaos(); r.b.sync();
   t.after(() => breach.clear());
   return { ...r, breach, c: breach.chaos };
 }
+
+test('removing a cargo prop can clear a flooded street but never deep water or an occupied tile', async t => {
+  const { b, prop, grid } = await chaosRoom(t, ['.......', '.c.c.c.', '.......']);
+  for (const x of [1, 3, 5]) {
+    const p = prop(x, 1);
+    p.model = { look: { fixed: true } };
+    grid.data[grid.w + x] = x === 3 ? 2048 : 2432;
+    grid.flags[2048] = 15;
+    b.state.set(b.key(p), { prop: p, broken: true, at: 1 });
+  }
+  G.map.tilesAt = x => x === 5 ? [73] : null;
+  for (const x of [1, 3, 5]) b.vacate(prop(x, 1));
+  assert.deepEqual(b.ways.waiting, [[1, 1]]);
+  b.restore(-Infinity);
+  assert.deepEqual(b.ways.waiting, []);
+});
+
+test('projectiles pass under a wide awning but can hit the cloth far from its posts', async t => {
+  const { b, prop } = await chaosRoom(t, ['.........', '....c....', '.........']);
+  const p = prop(4, 1);
+  p.targets = [...p.feet, [1, 1, 2.42, 3.16]];
+  p.x = 2.5;
+  p.w = 4;
+  b.mesh = null;
+  assert.ok(b.near(1, 1, 1).has(p));
+  assert.ok(!b.byCell.has('1,1'));
+  const strike = t.mock.method(b, 'strike', () => true);
+  const shot = { owner: 'player', mesh: { position: new THREE.Vector3(1.5 * T, 1, 1.5 * T) } };
+  b.shot(shot);
+  assert.equal(strike.mock.callCount(), 0);
+  shot.mesh.position.y = 2.7;
+  b.shot(shot);
+  b.shot(shot);
+  assert.equal(strike.mock.callCount(), 1);
+  assert.equal(strike.mock.calls[0].arguments[0], p);
+});
+
+test('a vertical Cleave down the centre seam cuts a two-tile crate exactly once', async t => {
+  const tiles = names.slice();
+  tiles[5] = 'VXTileB';
+  const { b, broken, prop } = await chaosRoom(t, ['......', '.12...', '.34...', '......'], { solidArt: true, tiles });
+  assert.equal(prop(1, 1), prop(2, 2));
+  assert.equal(prop(1, 1).model.look.style, 'crate');
+  const slice = { x: 2 * T, y: 0.6, z: 3.5 * T, d: [0, 0, -1], n: [1, 0, 0], u: [0, 1, 0], from: 0, to: 5, half: 1 };
+  assert.equal(b.blade(slice, 10), 1);
+  assert.ok(broken(1, 1));
+  b.restore(-Infinity);
+  assert.ok(!broken(2, 2));
+});
+
+test('solid fence caps and exposed ends belong to the section that breaks', async t => {
+  const { mesh, b, hit } = await chaosRoom(t, ['........', '.cccccc.', '........'], { joined: true, solidArt: true });
+  const areas = () => Array.from({ length: 6 }, (_, i) => drawnOver(mesh, i + 1, 1));
+  const before = areas();
+  assert.ok(before.every(a => a > 0));
+  assert.ok(hit(3, 1, 6));
+  assert.deepEqual(areas(), [...before.slice(0, 2), 0, 0, ...before.slice(4)]);
+  b.restore(-Infinity);
+  assert.deepEqual(areas(), before);
+});
+
+test('both faces of a long fence break over the same opening and rewind in place', async t => {
+  const { mesh, b, prop, hit, c } = await chaosRoom(t, ['........', '.cccccc.', '........'], { joined: true });
+  assert.deepEqual(prop(1, 1).feet, [[1, 1], [2, 1]]);
+  const areas = () => Array.from({ length: 6 }, (_, i) => drawnOver(mesh, i + 1, 1));
+  const before = areas();
+  assert.ok(before.every(a => a > 0));
+  assert.ok(hit(1, 1, 6));
+  assert.deepEqual(areas(), [0, 0, ...before.slice(2)]);
+  assert.ok(c.cell(1, 1) && c.cell(2, 1));
+  assert.equal(c.cell(3, 1), null);
+  b.restore(-Infinity);
+  assert.deepEqual(areas(), before);
+});
+
+test('a wide blast reaches timber beyond eight cells and leaves the next prop untouched', async t => {
+  const { b, broken, prop } = await chaosRoom(t, ['...............', '..........c.c..', '...............']);
+  b.body = () => assert.fail('distant pulverized timber uses visual splinters');
+  b.blast(new THREE.Vector3(0.5 * T, 1, 1.5 * T), 10.5 * T, 8);
+  assert.equal(broken(10, 1), true);
+  assert.equal(broken(12, 1), false);
+  assert.equal(b.looks.has(prop(12, 1)), false, 'no pixel read for a missed target');
+  b.restore(-Infinity);
+  assert.equal(broken(10, 1), false);
+});
+
+test('a wide fence is hit on its exposed end if the first post is sheltered', async t => {
+  const { b, broken } = await chaosRoom(t, ['........', '.cccccc.', '........'], { joined: true });
+  b.walled = (_, end) => end.x < 2 * T;
+  b.blast(new THREE.Vector3(1.5 * T, 1, 2.5 * T), 1.5 * T, 6);
+  assert.ok(broken(1, 1));
+  assert.equal(broken(3, 1), false);
+});
+
+test('a broad horizontal slash reaches the corners of its sheet without cutting past the end', async t => {
+  const { b, broken } = await chaosRoom(t, ['...............', '..........c.c..', '...............']);
+  const plane = { x: 0.5 * T, y: 0.7, z: 2.5 * T, d: [0, 0, -1], n: [0, 1, 0], u: [1, 0, 0], from: 0, to: 3, half: 10.5 * T };
+  assert.equal(b.blade(plane, 6), 1);
+  assert.ok(broken(10, 1));
+  assert.equal(broken(12, 1), false);
+});
+
+test('painted spills stay with dry floors and preserve events, marked regions and lower barriers', async t => {
+  const tiles = names.slice();
+  tiles[8] = 'FW_Horror_Tile-C';
+  const { mesh, grid, prop } = await room(t, ['.....', '.%&..', '.....'], { tiles, solidArt: true });
+  for (const x of [1, 2]) {
+    assert.equal(prop(x, 1), undefined);
+    assert.equal(mesh.isSolid(x, 1), false);
+    assert.equal(grid.anyPassable(x, 1), true);
+    assert.equal(grid.passable(x, 1, 2, [CRATE]), false);
+    assert.equal(grid.passable(x, 1, 2, [grid.tile(x, 1, 2)]), false);
+    grid.data[x + grid.w + 3 * grid.w * grid.h] = 50 << 8;
+    assert.equal(grid.anyPassable(x, 1), false);
+    grid.data[x + grid.w + 3 * grid.w * grid.h] = 0;
+    grid.data[x + grid.w] = 2864;
+    assert.equal(grid.anyPassable(x, 1), false);
+  }
+});
+
+test('wood joints follow the visible crop in either orientation and do not project beyond the wall', () => {
+  assert.equal(wallBoards(['', '', 'VXTileA3', 'VXTileA4'], 107), 0);
+  assert.equal(wallBoards(['', '', 'VXTileA3', 'VXTileA4'], 105), 3);
+  assert.equal(wallBoards(['', '', 'VXTileA3', 'VXTileA4'], 73), -3);
+  for (const n of [3, -3]) {
+    const points = [], quads = [];
+    const buf = { quad(p, uv, shades, normal) {
+      points.push(...p); quads.push(uv);
+      assert.ok(shades.every(Number.isFinite));
+      assert.ok(Math.abs(Math.hypot(...normal) - 1) < 1e-6);
+    } };
+    plankFace(buf, [[0, 1.2, 0], [0, 0.3, 0], [1.5, 0.3, 0], [1.5, 1.2, 0]], [0, 0.8, 1, 0.2], 1, 0.6, [0, 0, 1], n, 0.2, 0.8, T);
+    assert.equal(quads.length, 7);
+    assert.ok(points.some(p => p[2] < -0.02));
+    assert.ok(points.every(([x, y, z]) => x >= 0 && x <= T && y >= 0.299 && y <= 1.2 && z <= 0));
+    assert.ok(quads.every(([u, v, r, b]) => u < r && v > b && b > 0.199 && v <= 0.8));
+  }
+});
+
+test('broken tread fragments follow the cut, stay inside the tile and rebuild identically', () => {
+  for (const across of [true, false]) {
+    const cell = { x: 1, y: 2, ramp: true, across, steps: true, crushed: true, floor: 3, depth: 0.28,
+      rise: across ? 0.75 : -0.75, colours: [[0, 0, 0]] };
+    cell.surface = excavation(cell);
+    const mesh = ruinGeometry([cell]), again = ruinGeometry([cell]);
+    const p = mesh.attributes.position;
+    assert.deepEqual(p.array, again.attributes.position.array);
+    assert.ok(p.count > 16 * 6);
+    for (let i = 16 * 6; i < p.count; i++) {
+      const u = p.getX(i) / T - 1.5, v = p.getZ(i) / T - 2.5;
+      assert.ok(Math.abs(u) < 0.5 && Math.abs(v) < 0.5);
+      const height = p.getY(i) - excavationHeight(cell.surface, u, v);
+      assert.ok(height >= -1e-5 && height < 0.066);
+    }
+    mesh.dispose(); again.dispose();
+  }
+});
+
+test('opening a forest reveals a leafy cut edge and removing the neighbour removes that relief', () => {
+  const cell = { x: 1, y: 1, floor: 0, colours: [[120, 120, 120]], surface: 'wood' };
+  const g = ruinGeometry([cell], x => x === 2 ? 3 : 0, x => x === 2 && 'forest');
+  const p = g.attributes.position, c = g.attributes.color;
+  const open = ruinGeometry([cell], () => 0, () => false);
+  let bark = 0, leaves = 0;
+  for (let i = open.attributes.position.count; i < p.count; i++) {
+    assert.ok(p.getX(i) >= 2 * T - 0.33 && p.getX(i) <= 2 * T + 0.02);
+    if (c.getX(i) > c.getY(i)) bark++;
+    if (p.getY(i) > 2.4 && c.getY(i) > c.getX(i)) leaves++;
+  }
+  assert.ok(bark && leaves);
+  g.dispose();
+  open.dispose();
+});
+
+test('an opening between wood and masonry exposes only the surviving timber side as boards', () => {
+  const cell = { x: 1, y: 1, floor: 0, colours: [[120, 120, 120]], surface: 'stone' };
+  const g = ruinGeometry([cell], (x, y) => y === 1 ? 2 : 0, x => x === 2);
+  const p = g.attributes.position, c = g.attributes.color;
+  let red = 0, grey = 0;
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) < 0.1) continue;
+    if (p.getX(i) > 1.5 * T) { assert.ok(c.getX(i) > c.getY(i)); red++; }
+    else { assert.equal(c.getX(i), c.getY(i)); grey++; }
+  }
+  assert.ok(red && grey);
+  g.dispose();
+});
+
+test('a high cut takes the whole shade, a low cut passes under it and neither digs the pavement', async t => {
+  const tiles = names.slice();
+  tiles[5] = '地中海Tile_D';
+  const { b, grid, prop, combat } = await chaosRoom(t, ['.....', '.12..', '.34..', '.....'], { solidArt: true, tiles });
+  const object = b.overheads[0];
+  assert.equal(object.model.look.style, 'shadeLeft');
+  assert.equal(prop(1, 2), undefined);
+  combat.solids = { dig: () => assert.fail('cutting canvas cannot open a route'), remove() {} };
+  const slice = { x: 2 * T, z: 3.5 * T, y: 1, d: [0, 0, -1], n: [0, 1, 0], u: [1, 0, 0],
+    from: 0, to: 4, half: 0.62, stroke: Symbol() };
+  assert.equal(b.blade(slice, 10), 0);
+  assert.equal(b.blade({ ...slice, y: 2.85 }, 10), 1);
+  assert.ok(b.state.get(b.key(object)).broken);
+  assert.ok(object.parts.some(p => p.saved));
+  b.restore(-Infinity);
+  assert.ok(!object.parts.some(p => p.saved));
+  assert.equal(grid.tile(1, 1, 2), 37);
+  assert.equal(b.blade({ ...slice, x: T + 0.12, stroke: Symbol() }, 10), 1);
+  assert.ok(b.state.get(b.key(object)).broken);
+  b.restore(-Infinity);
+});
+
+test('the raised bear motif on a maze mass breaks as one wall and rewinds on both exposed sides', async t => {
+  const { c, mesh } = await chaosRoom(t, ['.mmmm.', '.mmmm.', '.mmmm.', '.mmmm.', '......'],
+    { solidArt: true, tiles: ['','','','','','Inside_C'] });
+  const parts = mesh.wallParts(1, 3);
+  const indices = () => parts.flatMap(p => Array.from(p.geometry.index.array.slice(p.start, p.start + p.count)));
+  const before = indices();
+  assert.ok(before.length > 36 * 6 * 2);
+  assert.ok(c.clearTile(1, 3, {}, { power: 10 }));
+  c.flush();
+  assert.notDeepEqual(indices(), before);
+  c.undo(-Infinity);
+  assert.deepEqual(indices(), before);
+});
+
+test('a barred wall keeps the metal frame and masonry in the same rewind record', async t => {
+  const tiles = names.slice();
+  tiles[5] = 'InsideBhai2a2';
+  const { c, mesh } = await chaosRoom(t, ['wwwwww', '......', '......'], { solidArt: true, tiles });
+  assert.equal(mesh.wallSurface(2, 0), 'metal');
+  const area = x => drawnOver(mesh, x, 0);
+  const original = [area(2), area(3)];
+  assert.ok(mesh.wallParts(2, 0).reduce((n, p) => n + p.count, 0) >= 6 * 40);
+  assert.ok(c.clearTile(2, 0, { x: 3.75, z: 2.25 }, { power: 4 }));
+  c.flush();
+  assert.deepEqual([area(2), area(3)], [0, original[1]]);
+  c.undo(-Infinity);
+  assert.deepEqual([area(2), area(3)], original);
+});
+
+test('the bevels of a timber wall disappear and rewind with their own section', async t => {
+  const tiles = names.slice();
+  tiles[2] = 'VXTileA3';
+  const { c, mesh } = await chaosRoom(t, ['wwwwww', '......', '......'], { solidArt: true, tiles });
+  const parts = mesh.wallParts(2, 0);
+  assert.ok(parts.reduce((n, p) => n + p.count, 0) > 6 * 9);
+  const area = x => drawnOver(mesh, x, 0);
+  const original = [area(2), area(3)];
+  assert.ok(c.clearTile(2, 0, { x: 3.75, z: 2.25 }, { power: 4 }));
+  c.flush();
+  assert.deepEqual([area(2), area(3)], [0, original[1]]);
+  c.undo(-Infinity);
+  assert.deepEqual([area(2), area(3)], original);
+});
+
+test('timber facades throw splinters at the same wear threshold as stone', async t => {
+  const { c, mesh, breach } = await chaosRoom(t, ['wwwwww', '......', '......']);
+  assert.equal(mesh.wallSurface(2, 0), 'wood');
+  const chips = [];
+  breach.makeDebris = () => ({ throwBlock: (...args) => chips.push(args[5]), dispose() {} });
+  const from = { x: 3.75, z: 2.25 };
+  assert.ok(c.clearTile(2, 0, from, { power: 3.9 }));
+  assert.equal(c.removed(2, 0), null);
+  assert.ok(c.clearTile(2, 0, from, { power: 0.1 }));
+  assert.ok(c.cell(2, 0));
+  assert.ok(chips.length > 0 && chips.every(k => k === 'splinter'));
+});
+
+test('a region fence uses its timber finish and clears the enclosing rails with the blocked cell', async t => {
+  const { c, mesh, breach } = await chaosRoom(t, ['.....', '..r..', '.....']);
+  const before = drawnOver(mesh, 2, 1, 0.55);
+  assert.ok(before > 0);
+  const chips = [];
+  breach.makeDebris = () => ({ throwBlock: (...args) => chips.push(args[5]), dispose() {} });
+  assert.ok(c.clearTile(2, 1, { x: 0, z: T }, { power: 1.2 }));
+  assert.ok(chips.length > 0 && chips.every(k => k === 'splinter'));
+  assert.equal(drawnOver(mesh, 2, 1, 0.55), 0);
+  breach.clear({ step: true });
+  assert.equal(drawnOver(mesh, 2, 1, 0.55), before);
+});
+
+test('edge rails have thickness, outward normals and one restorable span in both directions', async t => {
+  const { mesh } = await room(t, ['........', '.|...-..', '........']);
+  for (const [x, z, a, b] of [[1, 1, 2, 1], [5, 1, 5, 2]]) {
+    const parts = mesh.railParts(x, z, a, b);
+    assert.ok(parts.length);
+    assert.equal(mesh.railFinish(a, b, x, z).surface, 'wood');
+    const normal = new THREE.Vector3(), edge = new THREE.Vector3();
+    const offsets = [];
+    for (const p of parts) {
+      const { position, normal: normals } = p.geometry.attributes;
+      const idx = p.geometry.index.array;
+      for (let i = p.start; i < p.start + p.count; i += 3) {
+        const [u, v, w] = [0, 1, 2].map(j => new THREE.Vector3().fromBufferAttribute(position, idx[i + j]));
+        offsets.push(x === a ? u.z : u.x);
+        assert.ok(edge.subVectors(v, u).cross(w.sub(u)).dot(normal.fromBufferAttribute(normals, idx[i])) > 0);
+      }
+      const before = idx.slice(p.start, p.start + p.count);
+      hidePart(p);
+      assert.ok(idx.subarray(p.start, p.start + p.count).every(k => k === before[0]));
+      showPart(p);
+      assert.deepEqual(idx.subarray(p.start, p.start + p.count), before);
+    }
+    assert.ok(Math.max(...offsets) - Math.min(...offsets) > 0.1);
+  }
+});
+
+test('overlapping parts of one blade stroke apply wear once to the same wood', async t => {
+  const { b, prop, broken } = await chaosRoom(t, ['.....', '.c...', '.....']);
+  const plane = { x: 1.5 * T, y: 0.7, z: 2.5 * T, d: [0, 0, -1], n: [0, 1, 0], u: [1, 0, 0], stroke: Symbol(), from: 0, to: 3, half: 2 };
+  assert.equal(b.blade(plane, 1), 1);
+  assert.equal(b.blade({ ...plane, from: 1 }, 1), 0);
+  assert.equal(b.state.get(b.key(prop(1, 1))).wear, 1);
+  assert.equal(b.blade({ ...plane, stroke: Symbol() }, 1), 1);
+  assert.ok(broken(1, 1));
+});
 
 test('Chaos removes only the struck wall indices, then restores the original geometry', async t => {
   const { mesh, c, breach } = await chaosRoom(t, ['#######', '#.....#', '#.....#', '#######']);
@@ -560,8 +967,16 @@ test('Cleave splits a turned, hovering enemy on both drawn planes and the pieces
   const c = b.chunks.all[0], skin = c.own;
   assert.equal(b.slice(c, flat), false);
   const next = { ...flat, drawing: Symbol(), d: [0, 0, 1], u: [1, 0, 0], half: 5, from: -5, to: 5, gap: 0.3, y: c.p.y };
+  b.sound = b.spray = () => assert.fail('no stone impact on a repeated enemy cut');
   assert.ok(b.slice(c, next, b.chunks, c.p));
   assert.equal(skin.n, 5);
+  assert.ok(b.chunks.all.every(part => part.kind === 'flesh'));
+  const drops = b.blood.mesh.count;
+  assert.ok(drops > 0 && drops <= 9);
+  b.chunks.shatter(b.chunks.all[0], 2);
+  assert.ok(b.blood.mesh.count > drops && b.blood.mesh.count <= drops + 9);
+  b.restore(-Infinity);
+  assert.equal(b.blood.mesh.count, 0);
   b.chunks.clear();
   assert.equal(skin.n, 0);
 });

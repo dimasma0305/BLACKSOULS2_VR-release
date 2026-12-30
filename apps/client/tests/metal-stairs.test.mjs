@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { initAssets } from '../src/data/assets.js';
 import { MapGrid, buildMapMesh } from '../src/world/mapmesh.js';
 import { meshHintOptions } from '../src/world/mapbuild.js';
+import { hidePart, showPart } from '../src/world/breakables.js';
 
 async function environment(t) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -33,6 +34,44 @@ function stairs() {
   return { grid, data, flags, lowerRoom: [77, 32, 87, 33, -2, -2] };
 }
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} != ${b}`);
+
+test('the flight owns its treads, risers and sides separately from the landing and next lane', async t => {
+  await environment(t);
+  const { grid, lowerRoom } = stairs(), hints = meshHintOptions(313);
+  for (const solidArt of [true, false]) {
+    const mesh = await buildMapMesh(grid, { ...hints, floorHints: [...hints.floorHints, lowerRoom], solidArt });
+    t.after(() => mesh.dispose());
+    near(mesh.floorAt(82, 31), -1.5);
+    assert.equal(mesh.isSlope(82, 30), false);
+    assert.deepEqual(mesh.floorParts(82, 30), []);
+    const parts = mesh.floorParts(82, 31), lane = mesh.floorParts(81, 31);
+    const indices = list => list.map(p => p.geometry.index.array.slice(p.start, p.start + p.count));
+    const original = indices(parts), other = indices(lane);
+    assert.equal(parts.reduce((n, p) => n + p.count / 6, 0), solidArt ? 39 : 1);
+    for (const p of parts) hidePart(p);
+    assert.ok(indices(parts).every(a => new Set(a).size === 1));
+    assert.deepEqual(indices(lane), other);
+    for (const p of parts) showPart(p);
+    assert.deepEqual(indices(parts), original);
+  }
+});
+
+test('side stairs meet both landings in either direction without promoting forest or river inclines', async t => {
+  await environment(t);
+  const { grid, data } = stairs();
+  data.fill(0); data.fill(2816, 0, grid.w * grid.h);
+  const mesh = await buildMapMesh(grid, { ...meshHintOptions(165), solidArt: true });
+  t.after(() => mesh.dispose());
+  for (const x of [12, 14, 15, 23, 26]) {
+    assert.ok(mesh.isCrossStair(x, 9) && mesh.isSlope(x, 9));
+    assert.equal(mesh.floorParts(x, 9).reduce((n, p) => n + p.count / 6, 0), 19);
+    for (const edge of [x - 0.5, x + 0.5]) near(mesh.floorAt(edge - 1e-6, 9), mesh.floorAt(edge + 1e-6, 9));
+  }
+  near(mesh.floorAt(14, 9), 0.75); near(mesh.floorAt(24, 9), 0.75);
+  near(mesh.floorAt(13.5, 9), 1); near(mesh.floorAt(24.5, 9), 1);
+  assert.deepEqual(meshHintOptions(161).stairFloors, []);
+  assert.ok(meshHintOptions(31).stairFloors.every(([x]) => x === 89));
+});
 
 test('a transfer-door stair without an upper room joins both flights and its middle landing continuously', async t => {
   await environment(t); const { grid, data, flags, lowerRoom } = stairs(), beforeData = data.slice(), beforeFlags = flags.slice();

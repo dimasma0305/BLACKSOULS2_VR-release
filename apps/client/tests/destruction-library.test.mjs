@@ -157,6 +157,24 @@ test('wall stains release with their wall, and overlapping wet drops form one po
   spray.dispose();
 });
 
+test('a settled blood pool loses support after excavation, including when the pooled instance is idle', () => {
+  const spray = new BloodSpray(new THREE.Group());
+  spray.emit(V(1, 1, 1), 1, null, 2, new THREE.Quaternion());
+  spray.drops.forEach((drop, i) => { drop.p.set(1 + i, 0.01, 1); drop.v.set(0, -1, 0); });
+  spray.update(0.04, () => 0);
+  for (let i = 0; i < 12; i++) spray.update(0.02, () => 0);
+  assert.equal(spray.mesh.count, 2);
+  const crater = x => x < 1.5 ? -1 : 0;
+  spray.update(0, crater);
+  assert.equal(spray.mesh.count, 2);
+  spray.update(0.13, crater);
+  assert.equal(spray.mesh.count, 1);
+  assert.equal(spray.drops[0].p.x, 2);
+  spray.update(0.13, () => 1);
+  assert.equal(spray.mesh.count, 0);
+  spray.dispose();
+});
+
 test('Cleave marks and short movement trails stay inside the blood pool and clear on death or reset', () => {
   const spray = new BloodSpray(new THREE.Group());
   const e = { alive: true, mesh: new THREE.Mesh(), h: 2, x: 0, worldPos: p => p.set(e.x, 0, 1) };

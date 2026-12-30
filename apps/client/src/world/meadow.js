@@ -7,11 +7,18 @@ import { DUG, DUG_PARS } from './land.js';
 import { MARKS, MOST as MOST_MARKS } from './scars.js';
 import { worldFx } from './worldfx.js';
 import { TS, isVisible } from './tiles.js';
+import { wildPlant } from './understory.js';
 
 const T = 1.5;                                        // metres a tile (mapmesh.js)
 
 export const MEADOW = { perTile: 32, patch: 8, far: 27, maxTufts: 120000, thin: 0.55, flowers: 0.03, pushers: 6 };
-const FLOWERS = [0xf4f1e4, 0xf2d35c, 0xe58aa6, 0x9fb2f0, 0xd8584e];
+const FLOWERS = [0xfff3dc, 0xffd171, 0xe48596, 0xb5bfff, 0xdb5544];
+const BLOOMS = {
+  cemetery: [0xe9deff, 0x9779be, 0xf6ebdc],
+  'spore-forest': [0xf8ec88, 0xaef6dc, 0xd8e692],
+  'fuming-forest': [0xf49a46, 0xda4430, 0xffcf89],
+  coast: [0xfff7e5, 0x8eacf6], snow: [0xedf6ff, 0xb6b3ef],
+};
 
 // a steady number 0-1 for a place: the same grass each time a map is entered
 export function dice(x, y, k) {
@@ -35,26 +42,52 @@ export function grassPixel(r, g, b, tagged = false) {
 
 // the tufts of a map: [{ x, y, h, r, g, b, tall, turn, flower }] (x, y in tiles from the map's corner, h in tiles)
 // pixels(x, y): the ground's drawing there (RGBA, TS x TS) or null; open(x, y): grass may stand there
-export function sow({ w, h, pixels, open, tagged = () => false, floorAt, perTile = MEADOW.perTile, max = MEADOW.maxTufts, flowers = MEADOW.flowers }) {
-  const out = [];
+export function sow({ w, h, pixels, open, tagged = () => false, floorAt, perTile = MEADOW.perTile, max = MEADOW.maxTufts, flowers = MEADOW.flowers, kind }) {
+  const out = [], palette = BLOOMS[kind] || FLOWERS;
+  if (max <= 0) return out;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (!open(x, y)) continue;
     const px = pixels(x, y);
     if (!px) continue;
-    const tag = tagged(x, y);
+    const tag = tagged(x, y), drift = lush(x + 83, y - 27);
     for (let k = 0; k < perTile; k++) {
       const u = dice(x, y, k * 4), v = dice(x, y, k * 4 + 1), i = ((v * TS | 0) * TS + (u * TS | 0)) * 4;
       if (px[i + 3] < 200 || !grassPixel(px[i], px[i + 1], px[i + 2], tag)) continue;
       const s = dice(x, y, k * 4 + 2), thick = lush(x + u, y + v);
       if (k > perTile * (0.35 + 0.75 * thick)) continue;
+      // Neighbouring plants share a colour. Substitute for grass so even
+      // the densest drift respects the same total instance budget.
+      const bloom = s < flowers * (0.3 + 5 * drift ** 3);
+      const flower = bloom ? palette[Math.floor(lush(x + u + 37, y + v) * palette.length)] : 0;
       out.push({ x: x + u, y: y + v, h: floorAt(x + u - 0.5, y + v - 0.5), r: px[i], g: px[i + 1], b: px[i + 2],
-        tall: 0.55 + 0.45 * s + 0.65 * thick, turn: dice(x, y, k * 4 + 3) * Math.PI * 2, flower: s < flowers ? FLOWERS[Math.floor(s / flowers * FLOWERS.length)] : 0 });
+        tall: bloom ? 1.1 + 0.53 * thick : 0.41 + 0.47 * s + 0.68 * thick, turn: dice(x, y, k * 4 + 3) * Math.PI * 2, flower });
     }
   }
   // (a huge field: thinned evenly, never cut off)
   if (out.length <= max) return out;
   const step = out.length / max;
   return Array.from({ length: max }, (_, i) => out[Math.floor(i * step)]);
+}
+
+// Keep local beds independent of random grass density. Reserve their
+// instances before thinning the ambient field and sample each root in
+// map-centre coordinates, as for ordinary grass.
+export function sowBeds(beds, floorAt) {
+  const out = [];
+  for (const { x, y, bed } of beds) {
+    const turn = dice(x, y, 60) * Math.PI * 2;
+    const bloom = bed.species === 'poppy' || bed.species === 'daisy';
+    for (let i = 0; i < bed.count; i++) {
+      const theta = turn + i * 2.4, d = bed.spread * Math.sqrt((i + 0.25) / bed.count);
+      const u = x + d * Math.cos(theta), v = y + d * Math.sin(theta);
+      const h = floorAt(u, v);
+      out.push({ x: u + 0.5, y: v + 0.5, h, species: bed.species, tint: bed.color,
+        tall: bed.height * (0.84 + 0.32 * dice(x, y, 72 + i)), turn: theta });
+      if (bloom && !(i % 2)) out.push({ x: u + 0.5, y: v + 0.5, h,
+        species: 'rosette', tint: bed.leaves, tall: 0.63, turn: theta + 0.5 });
+    }
+  }
+  return out;
 }
 
 // one tuft: seven bent blades (attribute color: how light, and in w whether it takes the tuft's colour or a stalk's green)
@@ -68,17 +101,6 @@ function tuftShape() {
       cx + dx * lean, tall, cz + dz * lean);
     shade.push(0.42, 1, 0.42, 1, 0.85, 1, 0.85, 1, 1.35, 1);
     idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2, n + 2, n + 3, n + 4);
-  }
-  return { pos, shade, idx };
-}
-// one flower: a stalk and five petals round its top
-function flowerShape() {
-  const pos = [-0.006, 0, 0, 0.006, 0, 0, 0, 0.27, 0], shade = [0.7, 0, 0.7, 0, 1, 0], idx = [0, 1, 2];
-  for (let i = 0; i < 5; i++) {
-    const n = pos.length / 3, a = i * Math.PI * 2 / 5, b = a + 0.5, c = a - 0.5;
-    pos.push(0, 0.262, 0, Math.cos(b) * 0.034, 0.285, Math.sin(b) * 0.034, Math.cos(a) * 0.055, 0.28, Math.sin(a) * 0.055, Math.cos(c) * 0.034, 0.285, Math.sin(c) * 0.034);
-    shade.push(0.75, 1, 1, 1, 1.1, 1, 1, 1);
-    idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
   return { pos, shade, idx };
 }
@@ -139,7 +161,8 @@ function meadowMaterial(field, size) {
       transformed.xz += lean * bend;
       transformed.y -= dot(lean, lean) * bend * 0.9;
       transformed += base;
-      vMeadow = mix(vec3(0.03, 0.09, 0.02), look.rgb, shade.y) * shade.x;
+      vec3 pigment = shade.y > 2.5 ? vec3(0.21, 0.073, 0.024) : vec3(0.98, 0.49, 0.048);
+      vMeadow = (shade.y > 1.5 ? pigment : mix(vec3(0.03, 0.09, 0.02), look.rgb, shade.y)) * shade.x;
       vMeadow = mix(vMeadow, vec3(0.018, 0.013, 0.011), burnt * 0.9);
       vMeadow = mix(vMeadow, vec3(0.62, 0.78, 0.92), frost * 0.7);`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMeadow;')
@@ -167,23 +190,35 @@ export class Meadow {
     this.shapes = []; this.patches = [];
     const patches = new Map(), S = MEADOW.patch;
     for (const t of tufts) {
-      const k = `${Math.floor(t.x / S)},${Math.floor(t.y / S)},${t.flower ? 1 : 0}`;
+      const family = t.species || (t.rush ? 'rush' : t.flower ? 'bloom' : 'grass');
+      const k = `${Math.floor(t.x / S)},${Math.floor(t.y / S)},${family}`;
       (patches.get(k) || patches.set(k, []).get(k)).push(t);
     }
-    const color = new THREE.Color();
+    const color = new THREE.Color(), grass = tuftShape();
+    const shapes = { grass, poppy: wildPlant('poppy'), daisy: wildPlant('daisy'), rosette: wildPlant('rosette'), rush: wildPlant('rush'), frond: wildPlant('frond') };
     for (const [k, list] of patches) {
       // (in no order: the last of them are left out far off, see `rank`)
       for (const t of list) t.lot = dice(Math.round(t.x * 97), Math.round(t.y * 97), 5);
       list.sort((a, b) => a.lot - b.lot);
-      const flower = k.endsWith(',1'), shape = flower ? flowerShape() : tuftShape();
+      const [x, y, family] = k.split(','), roll = dice(+x, +y, 31);
+      const species = family === 'bloom' ? (roll < 0.3 ? 'rosette' : roll < 0.65 ? 'poppy' : 'daisy') : family;
+      const shape = shapes[species];
       const g = new THREE.InstancedBufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(shape.pos, 3));
       g.setAttribute('shade', new THREE.Float32BufferAttribute(shape.shade, 2));
       g.setIndex(shape.idx);
       const at = new Float32Array(list.length * 4), look = new Float32Array(list.length * 4), box = new THREE.Box3();
+      let tallest = 0;
       list.forEach((t, i) => {
+        tallest = Math.max(tallest, t.tall);
         at.set([t.x * T, t.h * T, t.y * T, t.turn], i * 4);
-        if (t.flower) color.setHex(t.flower); else color.setRGB(t.r / 255, t.g / 255, t.b / 255, THREE.SRGBColorSpace);
+        if (t.tint) color.setHex(t.tint);
+        else if (species === 'rosette') color.setRGB(t.r / 375, t.g / 315, t.b / 212, THREE.SRGBColorSpace);
+        else if (t.flower) color.setHex(t.flower);
+        else {
+          const light = 0.68 + t.lot * 0.24;
+          color.setRGB(t.r * light / 255, t.g * light / 255, t.b / 255, THREE.SRGBColorSpace);
+        }
         look.set([color.r, color.g, color.b, t.tall], i * 4);
         box.expandByPoint(new THREE.Vector3(t.x * T, t.h * T, t.y * T));
       });
@@ -192,8 +227,16 @@ export class Meadow {
       g.setAttribute('rank', new THREE.InstancedBufferAttribute(Float32Array.from(list, (_, i) => i / list.length), 1));
       g.instanceCount = list.length;
       const mid = box.getCenter(new THREE.Vector3());
-      g.boundingSphere = new THREE.Sphere(mid.clone(), box.getSize(new THREE.Vector3()).length() / 2 + 0.6);
-      this.patches.push({ list, look: g.attributes.look, whole: look.slice(), singed: false, mid, r: g.boundingSphere.radius });
+      // Both kinds of reed (grass and cattail) can be taller than the old
+      // grass bounds. Match the vertex shader's height and bend per patch.
+      let tip = 0;
+      for (let j = 1; j < shape.pos.length; j += 3) tip = Math.max(tip, shape.pos[j]);
+      g.userData.meadowHeight = tip * tallest;
+      g.userData.meadowBend = tip * tip * 11 * tallest;
+      const padding = Math.max(0.8, g.userData.meadowHeight + 0.35);
+      g.boundingSphere = new THREE.Sphere(mid.clone(), box.getSize(new THREE.Vector3()).length() / 2 + padding);
+      this.patches.push({ list, species, look: g.attributes.look, whole: look.slice(), singed: false,
+        x: +x * S, y: +y * S, mid, r: g.boundingSphere.radius });
       const mesh = new THREE.Mesh(g, this.material);
       mesh.receiveShadow = true;
       // (a tuft is gone at `far` less its rank's share: those that cannot be seen from here are not drawn at all)
@@ -211,6 +254,29 @@ export class Meadow {
       this.group.add(lod);
       lod.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });
       this.shapes.push(g);
+    }
+  }
+  // Wrapping maps replace individual floor cells instead of sampling the
+  // continuous height texture. All copies share the instance attributes.
+  // Cache uncut heights so rewind can retain an earlier lightning scorch.
+  syncDents(dirty, dug) {
+    for (const p of this.patches) {
+      if (!dirty(p.x, p.y, MEADOW.patch)) continue;
+      const a = p.look.array;
+      let changed = false;
+      for (let i = 0; i < p.list.length; i++) {
+        const t = p.list[i], j = i * 4 + 3;
+        const hide = dug(Math.floor(t.x), Math.floor(t.y));
+        if (hide && a[j]) {
+          (p.buried ??= new Map()).set(j, a[j]);
+          a[j] = 0;
+        } else if (!hide && p.buried?.has(j)) {
+          a[j] = p.buried.get(j);
+          p.buried.delete(j);
+        } else continue;
+        changed = true;
+      }
+      if (changed) p.look.needsUpdate = true;
     }
   }
   // where magic marked the ground: burnt (scorched, burning) and frosted cells
@@ -234,6 +300,10 @@ export class Meadow {
         const a = p.look.array, o = i * 4, dark = Math.min(1, k * 2.2);
         a[o] += (0.022 - a[o]) * dark; a[o + 1] += (0.016 - a[o + 1]) * dark; a[o + 2] += (0.012 - a[o + 2]) * dark; a[o + 3] *= 1 - 0.85 * Math.min(1, k * 1.5);
       });
+      if (p.buried) for (const j of p.buried.keys()) {
+        p.buried.set(j, p.look.array[j]);
+        p.look.array[j] = 0;
+      }
       p.look.needsUpdate = true;
     }
   }

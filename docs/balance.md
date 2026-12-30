@@ -6,7 +6,157 @@
 
 The following are design goals and evaluation methods. The [mechanics guide](game-mechanics.md) records the rules currently in the game.
 
+## Cathedral and gatehouses
+
+In Liddell Cemetery, break a section of the outer roof and check the central windows and doorway. Rewind and approach the door again. At each raised gate, aim below the bars, then at the bars, then at one pier. Compare a precise cut with a blast at the same stats. Leave one support intact, then break it and rewind from the lane below. Check both sides of the arch and the original interaction. In Lutwidge, also check the brackets under the projecting roof and the path beneath it. Repeat in VR using the same MP and equipment.
+
+## Crimean Nursing Graveyard
+
+Cut one wire bay and walk through the gap. Check the neighbouring bay and the gate event. Inside the ward, aim below a mounted rack at the controls, then hit the rack itself. Compare with a blast near a row of loose shelves. Rewind each time and check the floor, bed, controls and passage. In the flooded room, follow the low mossy bank around the statue. Repeat with the same stats and MP costs on desktop and in VR.
+
+## White Castletown
+
+Cross the narrow bridge, strike one rail and look back from the far bank. Check the opposite rail and the paving independently. Compare the lane under the west bridge with the upper crossing. Walk through the raised gate before and after a strike to the bars. Rewind and check the opening again. At the market, aim between two stalls, then hit just one counter. Check that the flame event and the next interaction still work. Use normal skill costs for this check.
+
+## Nightmare passages
+
+Aim at the crystal from the side and check that a single hit reaches the whole model. Break the stone table separately. Walk across the webbing after striking its centre, then rewind and inspect both ends. Repeat on a looping and a non-looping map. A stronger strike can tear the surface sooner but must leave a way across. Check the original portal and conversation before and after the strikes.
+
+## Outdoor camps and crossings
+
+Walk through a tent entrance, then aim above the opening and break the frame. Check that the roof comes down with both sides and that rewind restores the opening. On a riverbank, cut a shrub and check that the ground stays in place. Hit a log span and a ladder landing, then cross each one in both directions before and after rewind. Repeat with an event on the target tile and check that damage never bypasses the event. Use the same character and spell on both sides of the comparison.
+
+## Town bridges and machinery
+
+Walk both directions across the two long timber bridges in Upper Lutwidge Town. Look down through the rail openings at each end. Break a rail, dent the boards beside it, cross again and rewind. Check the shorter landing as well. Swing under a bracket lamp before aiming up at the lamp or breaking its supporting wall.
+
+In the Slaughterhouse, hit one worktable and check that the next one remains intact. Test the same cut on the pressure vessel and on its feet. The gauge and pipe should fall with the tank. At the university, check that the low striped plates leave the path clear. Verify that the door beside the benches still requires its original event.
+
+## Furniture and crowded storerooms
+
+Stand in the aisle in the Witch's House. Aim a single hit at the nearest barrel, then compare it with a wide cut through the row. Check that a single strike on a cabinet removes its sink or stove and leaves its neighbours standing. At the Mental Ward, talk to an occupant, break the bench and rewind. Check their height and dialogue at each step. Try entering the long seats from both directions. At the tea table, target a cup, then hit the supporting counter and rewind both hits.
+
+## Dungeon openings and salvage
+
+In the Crypt, compare a low swing through an opening, a hit on a post and a high cut across the span. Only the last two should strike the arch. Repeat from the opposite side and rewind. At the Temple of Depths, check the memorial separately from the arch behind it. At the pond, verify the event gate still responds to its original conditions.
+
+Walk across the mine tracks, cut a wreck in Deep Sea and test an intact bridge beside a broken rail. Check that rewind restores the right supports and leaves nearby passages, treasure events and transfers alone. Repeat with desktop and VR controls.
+
+## Outdoor markets and pond edges
+
+At Billingsgate, approach the merchant across the counter before and after breaking the canopy. In the dungeon check the chests in the middle row. Compare a low swing under the laundry in Mushroom Village with a raised cut and a strike at a post. Rewind each hit and repeat from the other side. Check the same reach on desktop and in VR. The prop should give no rewards or quest progress.
+
+At the Pond of Blood Tears, look down from the upper pool, then walk the lower boards. Break one stone at a time near the waterfall. Check the drop, the adjacent stone, the turf landing and the event after rewind.
+
+## Ship Graveyard and Billingsgate
+
+Use the same stats and equipment for each cut. At the Ship Graveyard compare a low swing through the space between the sail posts with a hit on either post. Break a bank of fish near the prow and check the neighbouring mast and water. Rewind and check the contacts again. At the wharf, cut the middle of a rail and check both adjoining sections from the deck and water.
+
+In the hotel, check the two banisters independently and walk between them. Compare the existing sloped steps in the dungeon with the low treads on flat decking. Try the original transfer before and after rewind. Repeat with a headset to check low strikes. The hazard of a blocked route and the price of a spell should stay the same.
+
+## HMS Erebus
+
+On map 14, aim at a cannon from the centre aisle. A narrow cut should leave its neighbouring ammunition rack intact. Compare a wider blast at the same stats and MP settings. Break a mess table, cross the exposed boards and rewind after moving clear. Check the chart desk and stool separately. Approach the ladder from the south and check its side restrictions before and after damage.
+
+On map 15, check the dark hull from inside and from the water. Cut one section and check the water through the gap. Rewind and check both the hull and the adjoining cargo. The coil should never block the aisle. A prop hit must not start a transfer, award treasure or change an enemy page.
+
+## Scenery and interaction checks
+
+On 47 cross the forest steps in both directions, cut one strip, rewind and repeat. Check that the cave still works after breaking its roots. On 133 strike only one of the two leaf drifts. On 182 check that removing a bank leaves the lava bed. Compare the dry drop on 127 with the shallows on 128. Walk along the reflected waterline and look for grass, gaps or bright strips. Recheck after a crater and rewind.
+
+In Winterbell on 360, strike one bell support and check the other bell. Rewind and compare both brackets. Cut a hedge near the open arch and walk through the middle. At the tunnel, test each jamb and the crown separately, then use the entrance. On 353 check the raised street above the retaining wall before and after rewind. On 356 check that a broken wall takes its shutters and vines with it.
+
+On 75 cut a corner of a wide floor web and walk the same line after rewind. On 105 aim between two hanging sacks, then at the supporting beam of one. Check that only the intended rack breaks. At the gardens on 232, 234 and 235, compare a low hit on a flower with a hit on an arch. Check the waterline, the path across the island and the original portal interaction. Inspect the dry holes on 256 separately. They should be flush with the ground and stay dry.
+
+Try a low strike at each end of a coffin on map 255 and a wider cut across the row on 406. Check the next coffin after a single hit. On 289 walk between the columns before and after breaking the arch. On 284 follow the clear row beside a large treasure heap. Rewind each test and check the same route again. The art changes leave MP costs and damage scaling unchanged.
+
+On the ship, compare a low strike at a crate with an aimed cut through the sail. Check both edges of the deck and the floor beneath the mast after rewind. In Mushroom Village try one fruit rack, then a wide hit across several. Check the recessed entrance to the hall and the path beside the stable after each hit. At Winterbell try the raised table and then the beach tables. A broken umbrella must leave its supporting wall intact. These are placement and ownership checks with unchanged damage and MP rules.
+
+At Liddell Cemetery strike one flower marker and inspect its neighbours. In the Graveyard aim down a row at the transfer flame, then try a wider blast. Rewind and check that the path stays usable. Compare a hit on the edge of a root mound with a hit at its centre. Each should reach the same object.
+
+In Little Girl’s Nightmare check both halves of a large wall eye separately, with the other half still present. Compare the puzzle letters before and after rewind. In the Chaos Dungeon look through the broken ice from both sides and check the water after shattering it. The gap in the ice is visual. The original tile still controls passage.
+
+Try a single strike on a guard beside a castle wall, then a wider blast. Check the wall survives a direct guard hit, the curtain lane remains open and the stair gap has no railing. Rewind and repeat from the opposite side. At the pond, approach the doorway between intact piers and after breaking one. Confirm its event still controls travel.
+
+In the ward, compare targeting the trolley with hitting both pieces of equipment. Walk past the foot of a cot, interact with a nearby event, then check that a rewind restores both models without replaying the event. Inspect the flooded ward for a continuous surface around the wheels.
+
+On a fresh arrival in Chaos Dungeon 285, breach the wooded lane near (27, 13). Inspect the first exposed floor, cut one more section, then rewind and compare both rows. Check for empty ground during shader preparation and repeated rewards from a single prop. At Hanover, follow the slope through (30, 36) and try the vine at (100, 80) before breaking either side. The hedge should be optional cover. The open lane and the vine must remain usable without an attack.
+
+Compare a low swing through the clear middle of a Hanover trellis with a high strike and a hit to either post. Check the passage and the other trellises after rewind. In the hold on HMS Erebus, break one cask, inspect the deck from above and confirm that the nearby event can still run. Cut the wall beside the university gate or the Winterbell bell passage. Check the trim from both directions, then rewind. Use the same character, MP and skill for each comparison.
+
+Compare a single cut through a rope with a blast on the timber bridge. Cross all three lanes, check the event in the middle, rewind and repeat from the other end. Deep damage to a bridge plank stops at 0.28 m, below the 0.30 m loss of ground support. A rail can break independently. At the lake, walk through a cloud and hit it with a weak attack. Check for a single puff, no solid debris and no forced chest interaction. Rewind and approach again.
+
+On the checkerboard, clear a sweet and walk across its original square. Compare with a biscuit mounted on a solid wall. The loose sweet should leave level ground. The wall should still require damage to the structure. Check the top and foot of the Gullet ladders after a hit and after rewind.
+
+Walk through the Queensland tent entrance and beneath a ride before attacking. Check the swing seats with a raised strike and the column with a low one. Break one counter segment, talk to the same shopkeeper, then rewind. Check an isolated pick and one on a ledge in Deep Sea. In the miniature town a short attack should clear one obstacle, while a wider cast can clear several. Verify that a castle panel and a free-standing house do not grant access to an otherwise locked event. Direct test strikes at power 600 verify ownership and rewind only. Use normal stats and MP for combat tuning.
+
+At the Witch's House, aim a narrow cut at a flower box and check that the next railing survives. Compare with a wider hit at the same stats. Check both ends of the path before and after rewind. In the Queen's Chamber, hit the base and shaft of the same pier in one stroke and check that it only takes damage once. In the Dean's Room, break the bookcase and check the ornaments, wall behind it and exit. In the dungeon cellar, rewind a broken wall while the bottles are hopping. The shelf should hold still and only the bottles should move.
+
+At the Winterbell jetty, cut one rail section from the middle lane. Check the neighbouring rail, shore exit and water after striking and rewinding. Aim a high strike at a moving sail, then repeat beside a bare tower at the same reach. Rewind and check the sails return to their own tower. Approach the coastal arches from both sides and try a low attack through the opening before spending MP on a wider hit. Recheck stair landings and door interactions after a blast.
+
+Test the White Castletown crossing twice, from the street and from the walkway. Aim at the underside from below, then at a single rail from above. Rewind while standing under the bridge and compare with rewinding on a broken cask. The cask should return only after you move clear. In the Mountains of Madness, break the icy bank, a frozen post and a kelp bed. Check the shore, tunnel floor and both cave entrances before and after rewind. Compare a narrow cut with a wide blast at the same stats. Keep the original MP costs, transfer events and water passage. Repeat on desktop and in VR.
+
+In Lutwidge Town, check the line of sight beneath both covered walks, cut across the roof and rewind. Try the same strike against a single window bay beside a door. The neighbouring bay and the door event should survive. In the Garden of the Heart, compare a narrow hit on a card with a wider blast into its hedge. Rewind each from clear ground. Check the path between trees in Red Castle Frissel and a tree cropped by the edge of Chaos Dungeon. Repeat with a desktop click and a VR stroke. Keep the same MP costs, combat rewards and story conditions.
+
+In the Ship Graveyard, compare a narrow cut through one hull section with a blast across several sections. Check the nearby deck route before impact, after impact and after rewind. In Chaos Dungeon, cut the cropped crow’s nest and check that the roof remains. In Oysters’ Rotted Sea, aim at the two ends of a spar, then try the coral and bars below. A hit on a railing must leave the underlying wall intact. Check that the lift floor grating stays flat and that the gate still needs its original event. Repeat on desktop and in VR with ordinary story stats. These scenery changes have no separate damage, MP or loot multipliers.
+
+In Spore Forest, line up a large cap above a smaller mushroom. Aim a narrow attack at each in turn. A low shot past the stem should pass under the canopy. A wide blast can catch both. Rewind each hit and check the lane underneath. Repeat near the wells in Chaos Dungeon and verify that hitting a rim leaves the pool blocked. At Caterpillar’s Spot, remove a shelf-bearing wall and check that the shelves disappear and return with that section. Keep the same MP costs and damage thresholds throughout.
+
+In the Torture Chambers, break a middle iron maiden, step onto the flagstones and rewind after moving clear. Check that the neighbouring cabinets and wall survive. Compare a free-standing effigy with one attached to a wall. At White Gate, check the recessed entrance before and after breaking a jamb. In the Snowfield, hit a low stone bank from each side and rewind from a safe distance. Check both directions of the crossing and the adjacent intact section. Repeat with a locked event nearby. Preserve its conditions.
+
+In Queensland, shoot through an arch at chest height, then aim at the arch itself. Check the posts and garland disappear together and rewind with an open lane. Strike the carousel from both sides and check the adjacent rides. On a ship, compare a hit on one crate with a broad strike along the rail. A destroyed lookout should leave open water below and no new walking route. In the Slaughterhouse, damage one support and one grate. Cross the dent, rewind and repeat from the far side. Keep attack prices, story triggers and original ladder routes unchanged.
+
+In the Atrium, strike the middle of the stone crossing and then one outer course. Check the edge breaks with the paving, both landings remain reachable and the walking height returns on rewind. In Jubjub’s Nest, check that the view through the rail is clear and the intact rail still blocks movement. Compare a Blast on a snowy rooftop with a precise hit on a nearby planter. Only a hit reaching the wall should remove its roof section. Check the doorway after rewind.
+
+Walk the snowy boardwalk in both versions of White Castletown. Cut one rail, hit the boards and rewind each hit. Check both ends for extra collision and look up from the street under the raised crossing. In the Crimean Nursing Graveyard, break a chair beside its neighbour, cut one iron section between stone posts and knock out a wall behind a grille. Rewind after each hit and check the gaps, adjacent targets and paths.
+
+In Lutwidge Town, compare a low shot through the arch with a higher shot into the keystone. Check the gate event before damage, after damage and after rewind. Check both torches from the street and the far side. In Rabbit Kingdom, break one pillory in a row, then one wall section beneath a balcony. Rewind each hit and check the neighbouring posts, flowers and doorway. At a shop, confirm that addressing the clerk across the counter still works.
+
+On the Suspension Bridge, compare a precise cut through one hanger with a blast across the boards. Check the gaps between surviving cables from both approaches. Cross the damaged deck, rewind, then walk the same line again. Check that no board disappears over open water and neither approach opens a shortcut. At the Pond of Bloody Tears and in Winterbell, hit one railing section at a time. Check that an untouched corner stays connected. In the Torture Chambers and Deep Sea, break a pile of stone against a wall. Check the ground, the wall behind it and both sides of the pile after rewind.
+
+In Oysters’ Rotted Sea, aim at the seam between the two halves of a plate coral. Check that both halves disappear together and the next cluster survives. Rewind and walk around the ledge from both directions. Compare the height of a broken fan with the restored one and watch for gaps at the base. In White Garden, burn a patch of blue flowers and rewind. Check the roots from the side. At the Pond of Bloody Tears, check the seams from both ends of the wooden deck after a blast. In Red Castle Frissel, break just one column beside the stairs, then check the stairs and the other column.
+
+Compare an aimed cut at one half of the Billingsgate harpoon rack with a blast that reaches both halves. Each damaged section should cost the same wear as the surrounding wall. Follow a pipe through a valve in the Slaughterhouse and break only the section beneath it. Look from the side for floating ends, then rewind. In the Sewer, hit a ladder halfway up and finish climbing in both directions before and after rewind. A stripped section must leave the adjacent rungs intact and keep the exit reachable.
+
+In Billingsgate, aim between the lobster tray and the next counter. Check the table legs, rear board, seafood and walking surface after a hit and after rewind. A loose crate must not take a column out of a complete blue stall. At the frozen market, check the pillar from both sides of the fire. The flame must keep animating independently. In the dungeon gallery, break one hooded figure and check the adjacent statues and wall behind it.
+
+Look along Dodgson Bridge at eye level and aim over the coping. Strike a pier section from the street, check the deck and its two neighbours, then rewind. Repeat from both sides of Tenniel Bridge. The stone side should stop a low shot while a shot above the top passes. Check a partial hit below 4 wear and the hit that brings the total to 4. Keep directional rails at their existing 1.2 wear.
+
+On the Red Castle approach, cut one of the five statues, a turret and a moat wall separately. Check that the remaining statues still stand, the water stays below the wall and only the original door can start the transfer. Rewind and approach the entrance again. Repeat at headset height as well as on desktop.
+
+Stand between the thrones and aim at one cushion. Rewind and repeat on the other one. In the mansion, compare a cut to the cage chain with a swing at the adjacent cauldron. Check the footprint after both attacks and after rewind. Compare the intact and changed family painting in separate quest states. A partially missing drawing or a scripted page must keep the original interaction.
+
+At White Castletown compare a low swing under the crossing with a high strike into the boards. Check both spans, including the narrow one. Return through the same passage after rewinding. At the forest pools check the approach to the bank before and after breaking the lily pad. Breaking a plant must not remove the water or change the route across the pond.
+
+In White Castletown cut one side of the striped tent where it overlaps the hoist. Check that the hoist stands, then rewind and try the hanging basket. Walk across the Ship Graveyard pier in both directions before and after breaking a post. In HMS Erebus aim at the mast from the aisle. Verify the deck beneath the mast and the aisle remain distinct. Rewind the base from outside its footprint. At the Queensland noticeboard, read both notices before and after a high cut across the trim. Test both desktop and headset aiming. Watch for a missing interaction, an orphaned upper tile or a new passage through an unrelated wall.
+
+At Sick Clock Tower, hit a turning wheel, a traveling saw and a stopped saw. The moving trap should keep its route and contact damage. Rewind the wheel and check its support, collision and event page. Under the Crypt switch, look up from the floor and operate it normally. Check the Fairy Jail lock before and after the story event. In the graveyard, strike each end of a long bath in separate runs. One hit should affect the whole fixture at the usual skill cost. Compare the same actions in desktop and headset play.
+
+Try a short Cleave across a single snow-covered grave and a second cut along the entire row. Check which stones fall and which cells reopen after each stroke. Rewind both cuts. Repeat from each side of a market fence with a separate object in front. Keep the intervening wall effective. In Ripon Grand Cathedral cut through a pedestal, then change the statue through the original event. Check that the new form stands intact. At White Castletown try the gate both closed and open, including a low swing through the open centre. No scenery change should add an MP charge, flip a switch or award a second reward.
+
+Walk under a large cap in Mushroom Village. Check that you can pass beside the stem. Hit its base, rewind and repeat with a tea set in Stomach and a lemon tree in Winterbell. Only the original cell should change passage. Try the same hit on a snowy chest, then open it normally. Confirm a single reward and check that the lid still faces the same way. At the Slaughterhouse, hit one section of the worktop and check the other sections independently. The new shapes should cost no extra casts or MP.
+
+On Brothel Street, cut one gable beside an entrance and check the neighboring roof from the alley. Rewind and use the original door. At White Gate walk between the racks, then cut one from the open side. In White Castletown aim at the handle of a loaded cart. Check that its wheels and load disappear with it and a nearby pot survives a narrow hit. Repeat beside a turret, then rewind and check the street under the roof tip. No extra hit or MP charge should be needed for the decorative pieces.
+
+At White Gate, swing across the road at chest height, aim at the bell, then rewind. Try breaking the two inner tower sections separately. The second hit should bring the span down without triggering a transfer. Try both a complete and a cropped snowman in Avalanche Woods. The trees behind them must keep their own collision. In Unicorn’s Forest compare a shot at a tent with one through the star on the decorated tree. Check that scripted effects keep playing and no extra combat rewards appear.
+
+In a town alley, aim at the lamp first, then at one wall under the ridge. Check the neighboring roof and the original door before and after rewind. On the mountain path, look along the wall at a shallow angle for strips of floor on the rock. Check that the bright cave exit still works. In the nightmare rooms, cut across a cracked pod and check the neighboring slab for stray hits. These are placement changes and use the existing skill costs and damage rules.
+
+In Winterbell, compare a chest-height cut down the middle of an awning with the same cut at a supporting post. Raise the next cut to the canvas. Check that the pavement, steps and neighboring stall survive a single targeted strike. Walk the aisles after destroying the furniture and again after rewinding. Check that the chairs face the table and no detached shadows or bed ends remain.
+
+At a fence, aim between two stone posts and rewind the missing section. At a chest, break adjacent props before opening it, after collecting the loot and after rewinding. Confirm its page, opening direction and rewards still follow the event. Include a moving mimic as a separate control.
+
+At the striped awning in Billingsgate, shoot down the aisle at chest height, then aim at the fabric midway between the posts. Only the high shot should hit the canopy. Repeat at a linen awning and rewind. Look at a shingled building from both sides. Break one wall section and check that its roof and trim disappear with it, that the next section stays intact and that restoring the wall leaves the doorway usable. Check an overturned boat separately from the wall behind it.
+
+Walk up and down the university stairs and the side stairs in Queen’s Castle. Check that the view rises smoothly without bobbing at each step. Hit the middle lane, compare the broken section with its untouched neighbors, then rewind. Repeat near the landing on map 313. A strong hit should leave visible rubble while the original door and both approaches remain usable. Try the same route with solid artwork disabled.
+
+In Stomach, walk over a painted spill and try the neighboring bottles separately. In the Isolation Room, check a blood mark near a wall. After a fight, dig through a temporary pool, pause and rewind. Look for suspended blood. At the Beach of Grief, break an ordinary plank wall, then try the wall beside a working door. Verify adjacent boards stay in place and the door still requires its normal interaction.
+
+Compare cutting one section of bars with spending MP on a wider blast. Check the opening on foot and after Time. Target a single bed in a row and check that the next bed stays intact. Repeat from the side and from a raised ledge. At a treasure pile, distinguish debris from pickups. Confirm that a chest can still be opened once and that only operating the lever changes its switch. Repeat with solid artwork disabled to check the fallback.
+
 ## Combat HUD and loot checks
+
+Check the title, inventory, pause menu and skill list over bright scenery and in a dark room. Try a long translated name, a disabled command, an empty slot and a full party. Keep the selected row distinct from availability. Confirm that clicking the title art or an empty inventory cell leaves the game state unchanged. A long shortcut label can use a spare second line, but a price, stack count or cooldown gets priority.
 
 Try finding Cleave through All, Cheat magic and Favorites. The cost, recovery, quick slot and cast should agree across all three. Try a free preparation while short on MP. Verify that releasing the spell still checks the price. With native actions queued, selecting a spell must leave the plan and the remaining Bonus Actions intact. Check co-op and scripted stages for the normal restrictions.
 
@@ -138,6 +288,12 @@ Stand inside a destroyed prop or scripted gate, rewind, then step out. The objec
 
 ## Check jumps and environmental contact
 
+At Billingsgate, approach the gold booth from the open side. Check the aisle before swinging. Aim a narrow cut at one booth in a row, then rewind. Its canvas, posts, stock and shadow should return together. Check the neighboring booth, the waterline and the shop interaction again.
+
+On Carroll River map 31, look south along column 52 from row 34 and cross in both directions. Check that the water stays below the deck. Compare the broken span at (12, 39) and the island beyond it. Try a cut across the rail, then rewind. The island should remain visible and the existing gap should remain blocked. Repeat on a metal catwalk in the Slaughterhouse. Compare cutting an enemy fragment again with cutting a stone fragment. Only stone should scatter masonry. Check that repeating the cut earns no extra souls.
+
+Face south from (8, 59) on map 86. Compare a short stroke through the rowboat with a longer stroke through the planks behind it. Check a vertical cut on the seam of a wide crate. A well-aimed swing should catch the seam without increasing the reach of other attacks. Rewind from outside the footprint and check the intact hull, wall and collision. At Carroll River, hit the ferry from the landing, check its prompt, then board from the same square. Repeat after rewind. A decorative boat can disappear completely, while a travel point must stay easy to find.
+
 Try the same approach walking, jumping once and jumping again near the apex. A crate should need one jump and a 4 m wall should reward timing. Break the support and check the fall, then walk through a doorway below intact overhead stone. Approach a sealed route from both sides. Check the return path, transfer triggers and save position.
 
 Compare walking, wading, floating and crossing ice. Test a current against a solid wall and jump out of the flow. Keep control in a collapse by limiting repeated shoves, with a shorter distance in VR. Repeat with knockback disabled and during rewind. The cost of a missed jump is position and time, with no extra HP or MP charge.
@@ -163,6 +319,10 @@ In sandbox map 9990, open a 28 m radius crater on the lake edge. Stand near grou
 On sandbox map 9990, aim at the sand at tile (13, 23). Compare a small blast, a wide blast and a blade cut along the shore with the same attacks inland. A sandy edge should give way before nearby rock, with the same MP spend and blast reach. Hit the flooded patch again and rewind across both impacts. Check a protected exit and verify the beach never provides a shortcut past a locked route.
 
 ## Check map damage
+
+Keep an aimed cut useful when a blast would remove too much cover. In Fuming Forest (Map 47), face east from (11, 3). Hit one span and check both faces, walk through, then try the next span. Rewind with a body in the gap and step away. The opening should close when clear. Repeat on an unmarked directional block. Two 0.6 wear hits from opposite sides should open one crossing. A solid wall still needs 4 wear. Use the usual skill costs and stats for playtesting. Direct wear injection only tests collision.
+
+In Lutwidge Town, try a stationary prop over a floor tile. Compare a shot and a walking attempt before the hit, after destruction and after rewind. A second blocker underneath must keep working. Test a switch change in the gap as well. Check that an NPC, a chest or a new event page stays visible and usable. On the shore, cut or burn a patch of reeds, rewind and look along the waterline for floating stems.
 
 For terrain changes, walk from the center of the opening ring to every character choice. Break a tree, hit the paving, and check that the crater stays inside the playable area. On a looping map, strike across a seam, cross it and rewind. Check the floor height and the wall from both copies. A damaged floor should change footing while the original rules still decide where the player can go. Keep scripted rooms, hidden paths, backdrops and untiled transition scenes distinct from missing terrain.
 

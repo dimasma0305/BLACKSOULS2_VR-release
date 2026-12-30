@@ -13,7 +13,8 @@ import { Glows } from '../world/glows.js';
 import { VisualDebris } from '../world/visual-debris.js';
 import { BitByBit, whole } from '../core/bit-by-bit.js';
 import { G, magicOn } from '../core/globals.js';
-import { Chaos, invisibleBarrier } from './chaos.js';
+import { Chaos, eventBarrier } from './chaos.js';
+import { ruinGeometry } from '../world/ruins.js';
 import { footprint, destructionOf, LIMITS, SUPPORT_DROP, workSlice } from '../game/destruction-library.js';
 import { TS } from '../world/tiles.js';
 import { worldFx } from '../world/worldfx.js';
@@ -131,11 +132,26 @@ export class Breach {
       return;
     }
     this.pendingChaos = null;
-    if ((G.map.loopX || G.map.loopY) && !G.view.loop?.copies?.length && !G.map.eventList.some(invisibleBarrier)) return;
+    if ((G.map.loopX || G.map.loopY) && !G.view.loop?.copies?.length && !G.map.eventList.some(eventBarrier)) return;
     // Close any fallback routes before recording the safe return tile.
     if (this.holes.length) this.clear({ step: true });
     if (this.combat.breakables?.state?.size) this.combat.breakables.clear();
     this.chaos = new Chaos(this, rubbleStone(true));
+    // Removing any wall reveals a new floor and the sides of its neighbours.
+    // Compile both lighting variants before the first breach can hide the
+    // original geometry, including on ordinary non-looping maps.
+    if (G.shaders && G.three?.scene) {
+      const floor = new THREE.Mesh(ruinGeometry([]), this.chaos.material);
+      G.worldTone?.patch(floor.material);
+      floor.castShadow = floor.receiveShadow = true;
+      floor.userData.blastShadow = floor.userData.reflectBlast = true;
+      G.shaders.ahead(floor, G.three.scene, G.three.camera);
+      if (G.three.renderer?.isWebGPURenderer) {
+        floor.receiveShadow = false;
+        G.shaders.ahead(floor, G.three.scene, G.three.camera);
+      }
+      floor.geometry.dispose();
+    }
   }
 
   // ---- what the rest of the game asks (gamemap.js, collision.js, main.js) ----------------------------------
@@ -160,18 +176,20 @@ export class Breach {
       const water = G.scenery?.water;
       // Exposing an old lake floor changes its support height, never the
       // authored water tiles used for passage and event checks.
-      if (water?.lowered) {
-        const x=(G.map.wrapFX(fx)+.5)*T, z=(G.map.wrapFY(fy)+.5)*T;
-        const tile=water.byCell.get(cellOf(x)+cellOf(z)*water.w);
-        if(tile?.lake && tile.lake.surface<tile.level && !tile.wade) {
-          const bed=water.still(x,z);
-          if(bed) return Math.max(bed.y,bed.level);
-        }
-      }
-      if (water?.shallows) {
+      if (water?.lowered || water?.shallows) {
         const x = (G.map.wrapFX(fx) + 0.5) * T, z = (G.map.wrapFY(fy) + 0.5) * T;
-        const bed = water.hollow.get(cellOf(x) + cellOf(z) * water.w);
-        if (bed?.wade) return water.still(x, z).y;
+        // Debris can fly past a non-looping edge. Check both axes before
+        // flattening, otherwise column w reads column 0 of the next row.
+        const cx = Math.floor(x / T), cy = Math.floor(z / T);
+        if (cx >= 0 && cx < water.w && cy >= 0 && cy < water.h) {
+          const id = cx + cy * water.w;
+          const tile = water.lowered && water.byCell.get(id);
+          const exposed = tile?.lake && !tile.wade && tile.lake.surface < tile.level;
+          if (exposed || (water.shallows && water.hollow.get(id)?.wade)) {
+            const bed = water.still(x, z);
+            if (bed) return exposed ? Math.max(bed.y, bed.level) : bed.y;
+          }
+        }
       }
       if (this.chaos.loop) return null;
     }
@@ -222,7 +240,7 @@ export class Breach {
     };
     const bare = (x, y) => !!this.combat.breakables?.gone?.(x, y) || this.chaos?.cell(x, y)?.wall === false;
     const cell = (x, y, k, under) => m.validW(x, y) && !this.cells.has(k) && (works || !G.sandbox?.works?.field.stands(x, y)) && !kept.has(k) && (m.grid.anyPassable(x, y) || bare(x, y) || under) && !mesh.isSolid(x, y) && !mesh.isPit(x, y) &&
-      !mesh.isSlope?.(x, y) && (!mesh.isStackCell(x, y) || bare(x, y) || under) && !isWater(g.tile(x, y, 0)) && hasGround(x, y);
+      !mesh.isSlope?.(x, y) && !mesh.bridgeSurface?.(x, y) && (!mesh.isStackCell(x, y) || bare(x, y) || under) && !isWater(g.tile(x, y, 0)) && hasGround(x, y);
     // The far side of the bank belongs to the water solver. Mask it
     // locally instead of shrinking a whole blast to fit the strip of sand.
     const lake = (x, y, floor) => {
@@ -311,6 +329,11 @@ export class Breach {
   *digging(at, r, chain, kind, { great = false, deep = 0, quiet = false, caster, type = great ? 2 : 0, shock = false, early = 0, contact = null, scale = footprint(type, caster) } = {}) {
     if ((!this.on && !this.chaos?.on) || !G.view?.mesh || !chain && this.time - this.dugAt < 0.12) return false;
     r *= scale; deep *= scale;
+    // Strike the bridge surface before considering the water or void below.
+    if (this.chaos?.on && G.view.mesh.bridgeSurface?.(cellOf(at.x), cellOf(at.z))) {
+      yield* this.chaos.excavate(at, r, Math.max(deep, r * 0.4));
+      return true;
+    }
     const wet = this.douse(at, r, kind, false, { great, deep, quiet });
     // A lake strike can already have spent the slice on a wave-grid read.
     // Keep the immediate impulse, check the budget before planning the bank.
@@ -501,7 +524,7 @@ export class Breach {
       const scale = Math.sqrt(footprint(spec.type ?? 1));
       const how = { ...spec, half: spec.half * scale, r: (spec.r ?? 0.45) * scale, depth: spec.depth && spec.depth * scale };
       const { way, half, r = 0.45, bow = 0, lean = 0, depth, run = 0.12, whole: full = false } = how, deep = -dip(all, at.x, at.z);
-      if (this.wet(at)) {
+      if (!G.view.mesh.bridgeSurface?.(cellOf(at.x), cellOf(at.z)) && this.wet(at)) {
         this.parts(at, { way, half, r, depth });
         if (!floodedFloor(env, at)) continue;
       }
@@ -765,7 +788,7 @@ export class Breach {
     if (quiet) return true;
     if (great) this.fountain(at, r, w, body, kind);
     if (body < 0.2) return true;
-    const glow = (p, o) => this.combat.spawnGlow?.(p, o), V = (x, y, z) => new THREE.Vector3(x, y, z), R = () => Math.random() - 0.5, big = Math.min(2.4, 0.5 + r);
+    const glow = (p, o) => this.waterGlow(p, o), V = (x, y, z) => new THREE.Vector3(x, y, z), R = () => Math.random() - 0.5, big = Math.min(2.4, 0.5 + r);
     G.scenery?.water?.ripple(at.x, at.z, Math.min(1.6, 0.6 + 0.5 * r)); G.scenery?.water?.ripple(at.x + 0.3 * R(), at.z + 0.3 * R(), 0.6);
     if (!great) G.scenery?.throwUp?.(at.x, at.z, w.level, Math.min(1.7, 0.45 + 0.42 * r), Math.min(1.1, 0.25 + 0.3 * r));
     if (kind === 'fire' || kind === 'holy') for (let i = 0; i < 12; i++) glow(V(at.x + R() * r, w.level + 0.5 * big, at.z + R() * r), { color: 0xe4eaec, size: 0.7 * big, life: 1.4 + Math.random(), grow: 2.4, normal: true, opacity: 0.32, grav: -0.5, vel: V(R() * 0.8, 0.9 + Math.random(), R() * 0.8) });
@@ -782,7 +805,7 @@ export class Breach {
       for (let i = 0; i < 4; i++) { const a = i * 1.571 + r, d = r * 0.45; G.scenery?.throwUp?.(at.x + Math.cos(a) * d, at.z + Math.sin(a) * d, w.level, (0.9 + 1.7 * k) * (0.6 + 0.5 * Math.random()) * body, r * 0.2); }
       for (let i = 0; i < 40 + 44 * k; i++) {
         const a = Math.random() * 6.283, d = Math.random() * r * 0.9, up = 2 + (4 + 7 * k) * Math.random();
-        this.combat.spawnGlow?.(V(at.x + Math.cos(a) * d, w.level + 0.4, at.z + Math.sin(a) * d), { color: kind === 'dark' ? 0x8d93a6 : 0xe2edf1, size: 1.1 + r * 0.32 * Math.random(), life: 1.1 + 1.5 * Math.random(), grow: 1.9, normal: true, opacity: 0.55, grav: 3.4, vel: V(Math.cos(a) * (0.6 + 2 * Math.random()), up, Math.sin(a) * (0.6 + 2 * Math.random())) });
+        this.waterGlow(V(at.x + Math.cos(a) * d, w.level + 0.4, at.z + Math.sin(a) * d), { color: kind === 'dark' ? 0x8d93a6 : 0xe2edf1, size: 1.1 + r * 0.32 * Math.random(), life: 1.1 + 1.5 * Math.random(), grow: 1.9, normal: true, opacity: 0.55, grav: 3.4, vel: V(Math.cos(a) * (0.6 + 2 * Math.random()), up, Math.sin(a) * (0.6 + 2 * Math.random())) });
       }
     }
     this.debris ||= this.makeDebris(this.combat.root);
@@ -790,7 +813,7 @@ export class Breach {
       const a = Math.random() * 6.283, d = Math.random() * r * 0.6, out = 1 + (3 + 3 * k) * Math.random(), m = 0.6 + 0.5 * Math.random(), s = i % 4 ? [86, 72, 54] : [104, 100, 94];
       this.debris.throwBlock(V(at.x + Math.cos(a) * d, w.level + 0.15, at.z + Math.sin(a) * d), V(Math.cos(a) * out, 4 + (4 + 5 * k) * Math.random(), Math.sin(a) * out), 0.06 + 0.42 * Math.random() ** 3, c.setRGB(s[0] / 255 * m, s[1] / 255 * m, s[2] / 255 * m, THREE.SRGBColorSpace), 8, 'rock');
     }
-    if (kind === 'fire' || kind === 'holy') for (let i = 0; i < 26; i++) { const t = 0.25 + i * 0.11; (this.steam ||= []).push({ at: this.time + t, x: at.x + R() * r * 1.5, z: at.z + R() * r * 1.5, y: w.level, s: r }); }
+    if (kind === 'fire' || kind === 'holy') for (let i = 0; i < 26; i++) { const t = 0.25 + i * 0.11; (this.steam ||= []).push({ born: this.time, at: this.time + t, x: at.x + R() * r * 1.5, z: at.z + R() * r * 1.5, y: w.level, s: r }); }
     this.sound(V(at.x, w.level, at.z), 'Dive', 95);
   }
   // ice that burst just now: lumps and splinters of it, which float
@@ -807,11 +830,16 @@ export class Breach {
     }
     this.sound(new THREE.Vector3(at.x, level, at.z), 'Ice4', 90);
   }
+  // Delayed steam follows the impact clock, even after newer hits.
+  waterGlow(pos, options, born = this.time) {
+    const sprite = this.combat.spawnGlow?.(pos, options);
+    if (sprite) sprite.waterBorn = born;
+  }
   // steam off water that something hot went into, for a while
   steaming() {
     this.steam = this.steam.filter(o => {
       if (o.at > this.time) return true;
-      this.combat.spawnGlow?.(new THREE.Vector3(o.x, o.y + 0.3, o.z), { color: 0xe8eef0, size: 1.1 + o.s * 0.22, life: 2.2 + Math.random(), grow: 2.3, normal: true, opacity: 0.3, grav: -0.5, vel: new THREE.Vector3((Math.random() - 0.5) * 0.9, 1.3 + Math.random(), (Math.random() - 0.5) * 0.9) });
+      this.waterGlow(new THREE.Vector3(o.x, o.y + 0.3, o.z), { color: 0xe8eef0, size: 1.1 + o.s * 0.22, life: 2.2 + Math.random(), grow: 2.3, normal: true, opacity: 0.3, grav: -0.5, vel: new THREE.Vector3((Math.random() - 0.5) * 0.9, 1.3 + Math.random(), (Math.random() - 0.5) * 0.9) }, o.born);
       return false;
     });
   }
@@ -1555,14 +1583,14 @@ export class Breach {
     if (!backed) palettes.set(key, result);
     return result;
   }
-  chips(cell, at, [ox, oz], count, force, colours = this.palette(...cell)) {
+  chips(cell, at, [ox, oz], count, force, colours = this.palette(...cell), kind = 'rock') {
     this.debris ||= this.makeDebris(this.combat.root);
     const p = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const side = (Math.random() - 0.5) * 1.3 * force, k = colours[Math.floor(Math.random() * colours.length)];
       p.set(at.x + ox * 0.12 + oz * side, at.y + (Math.random() - 0.5) * 2 * force, at.z + oz * 0.12 + ox * side);
       v.set(ox * (1 + 3 * Math.random()) * force + (Math.random() - 0.5) * 2, 1 + 3 * Math.random() * force, oz * (1 + 3 * Math.random()) * force + (Math.random() - 0.5) * 2);
-      this.debris.throwBlock(p, v, PX * (1.2 + 3.6 * Math.random() * (0.4 + 0.6 * force)), c.setRGB(k[0] / 255, k[1] / 255, k[2] / 255, THREE.SRGBColorSpace));
+      this.debris.throwBlock(p, v, PX * (1.2 + 3.6 * Math.random() * (0.4 + 0.6 * force)), c.setRGB(k[0] / 255, k[1] / 255, k[2] / 255, THREE.SRGBColorSpace), 6, kind);
     }
   }
   unmark(w) { if (w.mark) { w.mark.removeFromParent(); w.mark.geometry.dispose(); w.mark.material.dispose(); w.mark = null; } }
@@ -1628,6 +1656,10 @@ export class Breach {
       this.changed();
     }
     this.heal(b => b.since >= since);
+    if (since < Infinity) {
+      if (this.steam?.length) this.steam = this.steam.filter(o => o.born < since);
+      this.combat.rewindWaterFx?.(since);
+    }
     G.scenery?.water?.mend?.(since, null, 0, playback);
     this.stains = this.stains.filter(s => s.born < since);
     if (playback) return;

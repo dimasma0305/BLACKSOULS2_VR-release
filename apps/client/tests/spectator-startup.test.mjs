@@ -102,6 +102,44 @@ test('stop during preparation does not reopen the monitor and disabled spectator
   assert.equal(e.spectator.ready, true); assert.equal(e.spectator.active, false); assert.equal(e.classes.has('spectating'), false);
 });
 
+test('a scenery material can disappear while the spectator waits for its program', async t => {
+  const e = environment(t), material = e.world.material, live = new Map();
+  let probes = 0;
+  live.set(material, { programs: new Map([['pending', { isReady() { probes++; return false; } }]]) });
+  e.renderer.compile = () => new Set([material]);
+  e.renderer.properties = { get: m => live.get(m) || {} };
+  const ready = e.spectator.prepare();
+  await e.idleStep();
+  assert.equal(probes, 1);
+  e.scene.remove(e.world);
+  live.delete(material);
+  await e.idleStep();
+  assert.equal(e.count('render'), 0);
+  await e.idleStep();
+  assert.equal(await ready, true);
+  assert.equal(probes, 1);
+  assert.equal(e.count('render'), 1);
+});
+
+test('a new map abandons the previous spectator shader wait before uploading', async t => {
+  const e = environment(t);
+  let compiles = 0, probes = 0;
+  e.renderer.compile = () => ++compiles === 1 ? new Set([e.world.material]) : new Set();
+  e.renderer.properties = { get: () => ({ programs: new Map([['old', { isReady() { probes++; return false; } }]]) }) };
+  const ready = e.spectator.prepare();
+  await e.idleStep();
+  assert.equal(probes, 1);
+  assert.equal(e.spectator.prepare(), ready);
+  await e.idleStep();
+  await e.idleStep();
+  assert.equal(probes, 1);
+  assert.equal(compiles, 2);
+  assert.equal(e.count('render'), 0);
+  await e.idleStep();
+  assert.equal(await ready, true);
+  assert.equal(e.count('render'), 1);
+});
+
 test('a failed warm draw restores original culling and stays off the headset draw path until retry', async t => {
   let failure = true;
   const e = environment(t, { render: () => { if (failure) throw new Error('monitor context unavailable'); } });

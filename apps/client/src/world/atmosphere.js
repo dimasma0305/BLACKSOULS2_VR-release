@@ -51,7 +51,7 @@ export class MapAtmosphere {
     }
     // Sky owns its sampled horizon after loading. Its fallback must agree with
     // this area while absent, disabled, failed, or still loading.
-    Promise.resolve(sky?.setMap(map, { background: p.background, fogColor: p.fogColor, fallbackSky: p.fallbackSky, ...(look ? { living: { ...look, name: p.kind } } : {}) }))
+    Promise.resolve(sky?.setMap(map, { background: p.background, fogColor: p.fogColor, fallbackSky: p.fallbackSky, ...(look ? { living: { ...look, name: p.kind, mapId } } : {}) }))
       .catch(error => console.warn('Map sky unavailable', error));
     this.update();
     return p;

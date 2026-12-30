@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { alike, bodyMesh, cellsOf, formOf, fourSided, oneSided, rimOf, sameColours, skinMesh, swell, thickOf } from '../src/world/solidify.js';
 import { evenOf, greenOf, solidPictures, trunkOf } from '../src/world/picture-bodies.js';
-import { shapeOfTile } from '../src/world/shape-list.js';
+import { shapeOfPicture, shapeOfTile } from '../src/world/shape-list.js';
+import { propModel, turnOf } from '../src/world/props.js';
 import { bodyKind, follow, MOST_ASIDE, paintedBody, paintingBody, sheetBody, turned, turnTo, WAY } from '../src/entities/solid-bodies.js';
 import { CharacterSprite } from '../src/entities/sprites.js';
 import { G } from '../src/core/globals.js';
@@ -155,10 +156,11 @@ const sheetEnv = (t, p) => {
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ getContext: () => ctx }) } });
 };
 const buffer = () => ({ pos: [], uv: [], col: [], nrm: [], idx: [], center: [], n: 0 });
-// a picture 2 x 2 tiles about the middle of its foot at (cx, cz), from the sheet's top left
+// A two-row picture about the middle of its foot, from the sheet's top left.
 const place = (b, cx, cz, W, H) => {
-  for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) {
-    const x0 = (c - 1) * T, y0 = (1 - r) * T, u = [c * TS / W, (c + 1) * TS / W], v = [1 - r * TS / H, 1 - (r + 1) * TS / H];
+  const cols = W === TS ? 1 : 2;
+  for (let r = 0; r < 2; r++) for (let c = 0; c < cols; c++) {
+    const x0 = (c - cols / 2) * T, y0 = (1 - r) * T, u = [c * TS / W, (c + 1) * TS / W], v = [1 - r * TS / H, 1 - (r + 1) * TS / H];
     b.pos.push(x0, y0 + T, 0, x0, y0, 0, x0 + T, y0, 0, x0 + T, y0 + T, 0);
     b.uv.push(u[0], v[0], u[0], v[1], u[1], v[1], u[1], v[0]);
     for (let i = 0; i < 4; i++) b.center.push(cx, 0, cz);
@@ -228,6 +230,34 @@ test('a crate is as deep as it is wide, a barrel is round, and an arch stays thi
   assert.ok(sd < sw * 0.5 && sd > 1.2, `${sd} of ${sw}`);
 });
 
+test('only the complete upholstery pair becomes one fixed, open armchair on the floor', t => {
+  const names = [, , , , , 'VXTileD', 'Other', 'VXTileD'];
+  const shape = tiles => shapeOfPicture([{ tiles }], names);
+  assert.equal(shape([76, 68]), 'model:armchair');
+  assert.equal(shape([588, 580]), 'model:armchair');
+  for (const tiles of [[76], [68], [76, 67], [68, 76], [332, 324]]) assert.equal(shape(tiles), null);
+  assert.equal(shapeOfPicture([{ tiles: [76, 68] }, { tiles: [76, 68] }], names), null);
+  const p = picture(32, 64, (x, y) => y < 14 ? null : x > 5 && x < 27 && y > 23 ? BLUE : BROWN);
+  sheetEnv(t, p);
+  const src = buffer(), out = { ...buffer(), trees: [] };
+  place(src, 6, 9, 32, 64);
+  solidPictures(src, { width: 32, height: 64 }, new Set(), out, { T, TS, shapes: new Map([['6,9', shape([588, 580])]]) });
+  assert.equal(out.n, 0, 'no cylinder behind the chair');
+  assert.equal(out.trees.length, 1);
+  const { look, y } = out.trees[0];
+  assert.equal(y, 0); assert.equal(turnOf(look.model, 0.73), 0);
+  assert.deepEqual(look.light, BLUE); assert.deepEqual(look.mid, BROWN);
+  const { wood, high } = propModel(look);
+  assert.ok(high > 1.4 && high < 1.8);
+  const mesh = new THREE.Mesh(wood, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const hit = (x, y, z, dy, dz) => new THREE.Raycaster(new THREE.Vector3(x, y, z), new THREE.Vector3(0, dy, dz)).intersectObject(mesh)[0];
+  assert.ok(!hit(0, 0.2, 1, 0, -1), 'clear between the legs');
+  assert.ok(hit(0, 1, 1, 0, -1).point.z < -0.15, 'backrest sits behind the seat');
+  assert.ok(Math.abs(hit(0, 2, 0, -1, 0).point.y - 0.63) < 0.02, 'horizontal seat cushion');
+  assert.ok(hit(0.46, 2, 0, -1, 0).point.y > 0.8, 'raised armrest');
+  wood.dispose(); mesh.material.dispose();
+});
+
 test('a drawing whose outline misleads has its shape set by hand', t => {
   const p = picture(64, 64, (x, y) => (y >= 32 && x >= 16 && x < 48 && (x < 26 || y > 44) ? RED : null));
   const deep = shape => {
@@ -239,6 +269,7 @@ test('a drawing whose outline misleads has its shape set by hand', t => {
   };
   assert.ok(Math.abs(deep('block') - 26) < 3); assert.ok(deep('board') < 11); assert.ok(deep('box') > 28); assert.ok(deep('round') > 20);
   assert.equal(shapeOfTile(3 * 256 + 108, [, , , , , , , , 'VXTileD']), 'block');
+  assert.ok(deep(shapeOfTile(35, [, , , , , 'VXTileD'])) < 5, 'a window stays thin');
   assert.equal(shapeOfTile(108, [, , , , , 'Another']), null); assert.equal(shapeOfTile(2048, []), null);
 });
 

@@ -3,6 +3,8 @@ import { $data } from '../data/data.js';
 import { tr } from './i18n.js';
 import { entryStatus, initialQuickSlot, QUICK_SLOTS } from './quickslots.js';
 import { hudFont, diamond } from './desktop-hud.js';
+import { inkPanel, focusBand } from './gilded.js';
+import { actorDiamond, slotDigit } from './game-trim.js';
 import { anchorDesktopPanel } from './desktop-layout.js';
 import { fitLabel } from './battler-status.js';
 
@@ -65,24 +67,39 @@ export class QuickHud {
     ctx.textBaseline = 'middle';
     for (const row of rows) {
       const mid = x + cell / 2, gold = row.active ? '#ffe3a7' : '#c8a875';
-      rect(x + 5, 4, cell - 10, 156, row.active ? '#493623' : 'rgba(16,14,11,0.82)');
-      ctx.strokeStyle = row.active ? '#ffe2a1' : '#8e7951'; ctx.lineWidth = row.active ? 5 : 2;
-      ctx.strokeRect(x + 8, 7, cell - 16, 150);
+      inkPanel(ctx, x + 1, 0, cell - 2, 164, row.active ? 0.96 : 0.85);
       if (row.active) {
+        focusBand(ctx, x + 8, 7, cell - 16, 150);
+        ctx.strokeStyle = '#ffe2a1';
         ctx.lineWidth = 1; ctx.strokeRect(x + 14, 13, cell - 28, 138);
         diamond(ctx, mid, 153, 10, gold);
       }
-      rect(x + 14, 16, 35, 36, row.active ? '#f5d399' : '#3c3431');
-      write(String(row.digit), x + 31, 34, 26, row.active ? '#181215' : '#fff3d6', 32);
+      if (row.active) rect(x + 12, 14, 39, 40, '#f5d399');
+      rect(x + 14, 16, 35, 36, row.active ? '#251e15' : '#453c2a');
+      if (!slotDigit(ctx, row.digit, x + 21, 20)) {
+        write(String(row.digit), x + 31, 34, 26, '#fff3d6', 32);
+      }
+      actorDiamond(ctx, mid - 39, 4, 78, row.active, !row.ok);
       ctx.globalAlpha = row.ok ? 1 : 0.5;
-      this.drawIcon(ctx, row.icon, mid - 30, 12, 60);
+      this.drawIcon(ctx, row.icon, mid - 27, 16, 54);
       ctx.globalAlpha = 1;
-      write(row.name, mid, 93, 26, row.ok ? '#fff8ed' : '#cbc4c1', cell - 22);
-      write(row.sub, mid, 132, 26, row.ok ? '#a1d9ff' : '#ff9b8a', cell - 22);
+      const color = row.ok ? '#fff8ed' : '#cbc4c1', width = cell - 22;
+      ctx.font = `600 26px ${font}`;
+      // Use a vacant cost line for a second word, keeping cooldowns and prices visible.
+      const name = row.name || '';
+      let split = 0;
+      if (!row.sub && ctx.measureText(name).width > width) {
+        for (const m of name.matchAll(/\s+/g)) {
+          if (Math.abs(m.index - name.length / 2) < Math.abs(split - name.length / 2)) split = m.index;
+        }
+      }
+      write(split ? name.slice(0, split) : name, mid, 93, split ? 24 : 26, color, width);
+      if (split) write(name.slice(split).trim(), mid, 128, 24, color, width);
+      else if (row.sub) write(row.sub, mid, 132, 26, row.ok ? '#a1d9ff' : '#ff9b8a', width);
       x += cell;
     }
     if (hints) {
-      rect(x + 5, 4, 338, 156, 'rgba(14,12,17,0.86)');
+      inkPanel(ctx, x + 1, 0, 346, 164, 0.85);
       for (const [key, label, y] of [['Q', tr(cancel ? '취소' : '길게 눌러 퀵슬롯'), 48], ['R', tr('스킬과 마법'), 114]]) {
         rect(x + 18, y - 19, 42, 38, '#3c3431');
         write(key, x + 39, y, 26, '#f5d399', 40);

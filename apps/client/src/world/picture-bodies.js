@@ -53,7 +53,8 @@ export function solidPictures(src, atlas, trees, out, { T, TS, budget = BUDGET, 
         : form?.kind === 'round' ? pressed(turnedOn(Float32Array.from({ length: h }, (_, y) => form.radius[y] || 0), new Float32Array(h).fill((form.x0 + form.x1) / 2)), deepest(form) / ((form.x1 - form.x0) / 2))
           : swell(p, slim ? { cells, round: 0.8, most: 0.25 } : tree ? { cells, round: 0.75, most: 0.4 } : { cells, round: 1.15, most: 0.6 });
       // (one that can be told for a tree is grown as one - trees.js; a wood drawn in one piece is not)
-      const thing = made && out.trees && list.length === 1 ? readProp(p, made, T / TS) : null;
+      const complete = made === 'armchair' ? list.length === 2 && w === TS && h === 2 * TS : list.length === 1;
+      const thing = made && out.trees && complete ? readProp(p, made, T / TS) : null;
       const grown = thing || (out.trees && kin ? readTree(p, trunk.mid, leafy, T / TS, kin) : out.trees && !as && w <= 5 * TS && h <= 9 * TS && (tree || greenOf(p) > 0.7 && w <= 2 * TS && h <= 2 * TS && full > 0.45) ? readTree(p, trunk.mid, leafy, T / TS) : null);
       shapes.set(id, { ...p, tree, leafy, trunk, grown, id, light: tree && leafy ? evenLight(p) : null, uses: 0, area: list.length, skin, box });
     }

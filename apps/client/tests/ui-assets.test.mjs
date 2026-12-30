@@ -13,9 +13,10 @@ const { initAssets, loadCanvas } = await import('../src/data/assets.js');
 const { ActionEnemy } = await import('../src/combat/combat.js');
 
 function canvas() {
-  const record = { texts: [], images: [], gradients: 0, fills: 0 };
+  const record = { texts: [], images: [], gradients: 0, fills: 0, bands: [] };
   const ctx = new Proxy({
-    clearRect() { record.texts.length = 0; record.images.length = 0; record.gradients = 0; record.fills = 0; },
+    clearRect() { record.texts.length = 0; record.images.length = 0; record.gradients = 0; record.fills = 0; record.bands.length = 0; },
+    fillRect(x, y, w, h) { record.fills++; if (typeof this.fillStyle === 'object') record.bands.push([x, y, w, h]); },
     fillText(text) { record.texts.push(text); },
     drawImage(...args) { record.images.push(args); },
     fill() { record.fills++; },
@@ -104,17 +105,19 @@ test('game window and cursor preserve source corners when stretched and avoid in
   assert.equal(target.record.images.length, 0, 'undersized or missing skin must allow the UI fallback');
 });
 
-test('player, enemy and Status menu use the exact game icon cells while menus use the original window and cursor', async t => {
+test('player, enemy and Status keep the game icon cells and menus layer a gold selection over the toned skin', async t => {
   const actor = environment(t);
+  const sizes = { BTFR: [640, 480], Actor_bg1: [52, 52], Actor_bg2: [52, 52], Actor_bg3: [52, 52],
+    NumberL: [140, 18], gauge_bg: [28, 10], Window: [128, 128], IconSet: [384, 1440] };
   Object.defineProperty(globalThis, 'Image', { configurable: true, value: class {
     set src(url) {
-      this.width = url.includes('Window') ? 128 : 384;
-      this.height = url.includes('Window') ? 128 : url.includes('local-assets') ? 1600 : 1440;
+      this.sheet = url.split('/').pop().split('.')[0];
+      [this.width, this.height] = url.includes('local-assets') ? [384, 1600] : sizes[this.sheet] || [0, 0];
       queueMicrotask(() => this.onload());
     }
   } });
   t.mock.method(globalThis, 'fetch', async url => {
-    if (url === '/api/manifest') return Response.json({ files: ['Graphics/System/IconSet.png', 'Graphics/System/Window.png'] });
+    if (url === '/api/manifest') return Response.json({ files: Object.keys(sizes).map(name => 'Graphics/System/' + name + '.png') });
     if (url.includes('icons.json')) return Response.json({ game: 'C:\\Game', iconSet: '/local-assets/IconSet.png?revision=' + 'a'.repeat(64) });
     return Response.json({ game: 'c:/game/' });
   });
@@ -130,6 +133,25 @@ test('player, enemy and Status menu use the exact game icon cells while menus us
   assert.equal(sheet.height, 1440, 'the installed game sheet must win over a larger archived sheet when its icon exists');
   const drawnIcon = (record, id) => record.images.some(([source, x, y, w, h]) =>
     source === sheet && x === id % 16 * 24 && y === Math.floor(id / 16) * 24 && w === 24 && h === 24);
+  const uses = (record, name) => record.images.some(([source]) => source.sheet === name);
+  assert.ok(uses(ui.hud.canvas.record, 'BTFR'));
+  assert.ok(uses(ui.hud.canvas.record, 'Actor_bg2'));
+  G.state.quickSlots = [{ kind: 'cheat', id: 'gather' }];
+  G.map.grid = {};
+  ui.quickHud.update(1, 1);
+  const slot = ui.quickHud.panel.canvas.record;
+  assert.ok(uses(slot, 'Actor_bg1'));
+  assert.ok(slot.images.some(([source, x, y, w, h]) => source.sheet === 'NumberL' &&
+    x === 14 && y === 0 && w === 14 && h === 18), 'first slot uses the second digit cell');
+  assert.ok(uses(enemy.barCanvas.record, 'gauge_bg'));
+  assert.ok(!uses(ui.hud.canvas.record, 'gauge_bg'), 'the enemy gauge belongs on enemies');
+  G.state.system = {};
+  ui.showMainMenu();
+  const commands = ui.list.panel.canvas.record;
+  for (const id of [261, 230, 436, 121, 512, 286, 240]) assert.ok(drawnIcon(commands, id), 'menu cell ' + id);
+  assert.ok(uses(commands, 'BTFR'));
+  assert.ok(commands.images.some(([source, x, y]) => source === skin && x === 64 && y === 64), 'selection uses the skin cursor');
+  assert.ok(!commands.images.some(([source, x, y]) => source === skin && x === 80 && y === 0), 'wide panels must not stretch the top trim');
   for (const id of [702, 66]) {
     assert.ok(drawnIcon(ui.statusPanel.canvas.record, id), `player must show game icon ${id}`);
     assert.ok(drawnIcon(enemy.barCanvas.record, id), `enemy must show game icon ${id}`);
@@ -139,7 +161,8 @@ test('player, enemy and Status menu use the exact game icon cells while menus us
   for (const id of [702, 66]) assert.ok(drawnIcon(menu, id), `Status must show game icon ${id}`);
   assert.ok(menu.images.some(([source, x, y, w, h]) => source === skin && x === 64 && y === 0 && w === 16 && h === 16),
     'the actual menu must use Window.png frame corners');
-  assert.ok(menu.images.some(([source, x, y, w, h, , dy]) => source === skin && x === 64 && y === 64 && w === 4 && h === 4 && dy === 100),
-    'the selected menu row must use the game cursor');
-  assert.equal(menu.gradients, 0, 'available game window art must replace the generated menu background');
+  assert.ok(menu.bands.some(([, y, w, h]) => y === ui.list.rowTop && w > 800 && h === ui.list.rowH - 5));
+  ui.list.index = 1; ui.list.draw();
+  assert.ok(menu.bands.some(([, y, w, h]) => y === ui.list.rowTop + ui.list.rowH && w > 800 && h === ui.list.rowH - 5));
+  assert.ok(!menu.bands.some(([, y, w, h]) => y === ui.list.rowTop && w > 800 && h === ui.list.rowH - 5));
 });

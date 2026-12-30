@@ -10,10 +10,15 @@ import { BalloonIcon, BALLOON_SIZE } from '../ui/balloons.js';
 import { tileFurniture, furnitureGeometry, isUprightFurnitureTile } from './furniture.js';
 import { isLyingTile } from './lying.js';
 import { corpseDepth, corpseSides } from './remains.js';
-import { characterPropProfile, characterPropFrame, characterTableGeometry } from './character-props.js';
+import { characterPropProfile, characterPropFrame, characterTableGeometry, eventPropMaterial } from './character-props.js';
+import { placeClockwork } from '../world/clockwork.js';
+import { doorSheet, originalEventRole, originalFrameRole, preserveEventArt, remainsOnFloor, rememberEventMaterial, sceneryBarrier, tilePropProfile } from './event-scenery.js';
+import { boatLook } from '../world/boats.js';
+import { propGrain, propModel } from '../world/props.js';
+import { sceneryLook, scenerySurface } from '../world/scenery-catalog.js';
 import { worldFx } from '../world/worldfx.js';
 import { drawnOnce, fourSides, frontOnly, hasFront } from '../world/face-list.js';
-import { askBody, bodyKind, bodyReady, isPatch, isSmooth, pieceBody, sheetBody, solidArt, turnTo, WAY } from './solid-bodies.js';
+import { askBody, bodyKind, bodyReady, isPatch, isSmooth, pieceBody, sheetBody, solidArt, trunkSection, turnTo, WAY } from './solid-bodies.js';
 // (an event is of the map itself: where a stage set spreads over the map, drawn on the map's side of the circle only -
 // worldfx.js; what else is drawn this way - another player's body - wherever it is)
 const ofMap = (mat, ch) => worldFx(mat, ch?.isEvent ? 'map' : null);
@@ -188,6 +193,7 @@ export class CharacterSprite {
   }
   dispose() {
     this.balloon?.dispose();
+    this.clearBearing();
     this.clearBodySides();
     this.parent.remove(this.group);
     if (this.mesh) { this.mesh.geometry.dispose(); if (this.mesh.material.map !== this.sheetTex) this.mesh.material.map?.dispose(); this.sheetTex?.dispose(); this.mesh.material.dispose(); }
@@ -195,18 +201,43 @@ export class CharacterSprite {
     this.piece?.geometry.dispose(); this.piece = null;
   }
 
+  clearBearing() {
+    if (!this.bearing) return;
+    this.group.remove(this.bearing);
+    this.bearing.geometry.dispose(); // Material shared with the moving part.
+    this.bearing = null;
+  }
+
+  profile() {
+    const c = this.ch;
+    // The other pages on this sheet are animated bells and their shadows.
+    // Keep the live event in charge of visibility and frame selection.
+    if (c.isEvent && c.characterName === '!$地中海ベル01' && !c.tileId && !c.characterIndex &&
+        c.direction === 8 && c.pattern === 2 && c.priorityType === 2 && !c.stepAnime &&
+        !c.moveType && !c.moveRouteForcing && !c.page?.move_type && !c.list?.some(cmd => cmd.code) &&
+        G.view?.mesh?.bellMountAt?.(c.x, c.y)) return { kind: 'model', style: 'cloisterBell' };
+    if (this.ch.isEvent && this.ch.characterName === '!$風車' && this.ch.priorityType === 2 &&
+        G.view?.mesh?.millAt?.(this.ch.x, this.ch.y)) return { kind: 'model', style: 'millSails' };
+    return this.ch.tileId > 0 ? tilePropProfile(this.ch, this.mapInfo.tilesetNames) : characterPropProfile(this.ch);
+  }
   graphicKey() {
     const c = this.ch;
     let g = c.tileId > 0 ? `tile:${c.tileId}` : c.characterName ? `${c.characterName}#${c.characterIndex}` : '';
-    const prop = characterPropProfile(c);
+    const prop = this.profile();
     if (prop?.kind === 'table') g += `/${c.direction}/${c.pattern}`;
+    if (prop?.kind === 'model' && solidArt()) g += `/${prop.style}/${prop.pose || 0}/${prop.yaw || 0}`;
+    if (prop?.kind === 'boat' && G.breach?.chaos?.wreck?.(c)) g += '/wreck';
     // Only scenery and remote players get solid bodies. Decide before requesting a bake.
     if (g && solidArt() && c.blendType !== 1 && (!c.isEvent ||
       (!G.combat?.fieldLook?.(c) && this.isScenery(prop)))) g += '/3d';
-    return g ? `${g}|${this.layMode()}` : '';
+    return g ? `${g}|${this.layMode(prop)}` : '';
   }
   isScenery(prop) {
     const { tileId, characterName: name, characterIndex: index } = this.ch;
+    if (prop?.style === 'cloisterBell') return true;
+    // These animated frames include empty space, smoke or a suspension
+    // chain. Extruding the silhouette turns them into opaque pillars.
+    if (preserveEventArt(name) || originalFrameRole(this.ch) || (!prop && name === '!歯刃' && index === 5)) return false;
     if (tileId > 0 || prop || this.isCorpseGraphic()) return true;
     // Some actors use the RPG Maker object prefix (!) to change foot placement.
     // Their original sheet still takes precedence over a generated model.
@@ -217,15 +248,20 @@ export class CharacterSprite {
   //  'stand' - blocks the way (same priority as the player): upright like a person
   //  'lie'   - can be walked over (below the player, or a pass-through object): flat on the floor, raised a little
   //  'over'  - above the player: upright, hanging above head height
-  layMode() {
+  layMode(profile = this.profile()) {
     const c = this.ch;
     if (!c.isEvent) return 'stand';
     // The death-retrieval flame is a beacon, even on a below-player event page.
     if (c.isSoulEvent?.()) return 'stand';
+    const role = originalEventRole(c.characterName);
+    if (role === 'hanging art' || role === 'battle trap' || role === 'battle actor' ||
+        role === 'moving entrance' || role === 'mirror layer') return 'stand';
+    if (role === 'vase animation') return c.direction === 8 ? 'lie' : 'stand';
     // Corpse artwork is drawn from above. Blocking priority and scene movement
     // affect event logic, but must not turn a body into an upright billboard.
     if (this.isCorpseGraphic()) return 'lie';
-    if (characterPropProfile(c)?.kind === 'table') return 'prop';
+    if (profile?.kind === 'table' || (profile?.kind === 'boat' || profile?.kind === 'model') &&
+      solidArt() && !G.map?.sceneActors?.has(c.id) && !G.combat?.fieldLook?.(c)) return 'prop';
     // a door set into a wall stands on the wall whatever its priority (doors are usually "below characters"),
     // also one in a doorway with the drop behind it (the side-view tower)
     if (this.isDoorGraphic() && (this.mapInfo.isWall(c.x, c.y - 1) || this.mapInfo.isDoorway?.(c.x, c.y))) return 'stand';
@@ -252,12 +288,14 @@ export class CharacterSprite {
     const id = this.ch.tileId, names = this.mapInfo.tilesetNames;
     return tileFurniture(id, names) || (isLyingTile(id, names) ? { kind: 'flat', front: id } : null);
   }
-  isDoorGraphic() { return /door|ドア|扉|門|gate/i.test(this.ch.characterName || ''); }
+  isDoorGraphic() { return doorSheet(this.ch.characterName); }
   // corpses (and the blood / sign pieces on the same sheet, fallen people, a dead dog, a skeleton lying still):
   // the four rows of these sheets are different drawings, not one body seen from four sides, so they keep the
   // row the event sets instead of changing with the side they are seen from
   isCorpseGraphic() {
     const n = this.ch.characterName || '';
+    // Only the bottom row of these slots depicts scattered bones.
+    if (remainsOnFloor(this.ch)) return true;
     return /死体|Damage\d|骸骨擬態/i.test(n) ||
       /(?:^|[!$ _-])(?:corpses?|cadavers?|dead[ _-]?(?:body|dog|person|man|woman))(?=$|[ _-]|\d)/i.test(n) ||
       (/骸骨/.test(n) && this.ch.moveType === 0);
@@ -265,12 +303,15 @@ export class CharacterSprite {
   // doors / gates set into a wall stay flat against it; everything else stands in front of the wall
   isDoorLike() {
     const c = this.ch;
-    if (/door|ドア|扉|門|gate/i.test(c.characterName || '')) return true;
+    if (this.isDoorGraphic()) return true;
     return !!c.list?.some?.(cmd => cmd.code === 201);
   }
 
   async rebuild(key) {
     this.key = key;
+    this.spotX = null;
+    this.clearBearing();
+    if (this.ch.isEvent) rememberEventMaterial(this.ch, null);
     this.tp = null;
     this.clearBodySides();
     if (this.mesh) { this.group.remove(this.mesh); this.mesh.geometry.dispose(); if (this.mesh.material.map !== this.sheetTex) this.mesh.material.map?.dispose(); this.sheetTex?.dispose(); this.mesh.material.dispose(); this.mesh = null; }
@@ -317,10 +358,24 @@ export class CharacterSprite {
     this.bodyDepth = lying && this.isCorpseGraphic() ? corpseDepth(c.characterName, c.characterIndex) : 0;
     this.bodyCanvas = sheetCanvas;
     this.bodySize = [w, h];
-    this.propProfile = characterPropProfile(c);
+    this.propProfile = this.profile();
+    if (c.isEvent && sceneryBarrier(c, G.map?.sceneActors)) {
+      const material = this.propProfile?.kind === 'boat' ? null : eventPropMaterial(c, sheetCanvas || this.tileCanvas, info);
+      rememberEventMaterial(c, info.tile && this.propProfile?.style && material ?
+        { ...material, surface: scenerySurface(this.propProfile.style) } : material);
+    }
     this.propGeometry = false;
     const furniture = this.mode === 'furniture' ? this.furnitureProfile() : null;
-    let geo = this.mode === 'prop' && sheetCanvas ? characterTableGeometry(characterPropFrame(c, sheetCanvas, info), this.propProfile.height, T / TS) : null;
+    let geo = null;
+    if (this.mode === 'prop' && (sheetCanvas || info.tile)) {
+      const { kind, style, pose } = this.propProfile;
+      if (kind === 'boat' || kind === 'model') {
+        const model = propModel(kind === 'boat' ? boatLook(style, key.includes('/wreck')) : sceneryLook(style, T / 2, T / 2, pose));
+        geo = model.wood;
+        geo.userData.skin = propGrain(model.skin);
+        this.translucent = false;
+      } else geo = characterTableGeometry(characterPropFrame(c, sheetCanvas, info), this.propProfile.height, T / TS);
+    }
     this.propGeometry = !!geo;
     geo ||= furniture ? furnitureGeometry(furniture, id => {
       const ctx = this.tileCanvas.getContext('2d', { willReadFrequently: true });
@@ -354,11 +409,17 @@ export class CharacterSprite {
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, this.bodyDepth ? this.bodyDepth + 0.015 : 0.07, 0);
     } else geo.translate(0, h / 2, 0);
+    if (this.propGeometry && geo.userData.skin) tex = geo.userData.skin;
     const paint = !!this.body && (isSmooth(c.characterName, { how: this.body }, c.characterIndex) ||
       this.body === 'thing' && !info.object && !info.tile);
-    const mat = ofMap(paintedArt(new THREE.MeshLambertMaterial({ map: this.isFurniture ? null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: this.body ? THREE.FrontSide : THREE.DoubleSide,
+    const mat = ofMap(paintedArt(new THREE.MeshLambertMaterial({ map: this.isFurniture ? geo.userData.skin || null : tex, vertexColors: this.isFurniture, alphaTest: this.translucent ? 0.02 : 0.4, side: this.body ? THREE.FrontSide : THREE.DoubleSide,
       transparent: this.translucent, depthWrite: !this.translucent }), paint, geo), this.ch);
     this.mesh = new THREE.Mesh(geo, mat);
+    if (this.propGeometry && (this.propProfile?.brace || this.propProfile?.ledge)) {
+      const frame = propModel(sceneryLook(this.propProfile.ledge ? 'cellarLedge' : 'axleStand', T / 2, T / 2, this.propProfile.height));
+      this.bearing = new THREE.Mesh(frame.wood, mat);
+      this.group.add(this.bearing);
+    }
     this.sheetTex = tex;
     this.wear(geo);
     // (facade objects - doors set into a wall - do not rotate; chests etc. stand in front of the wall)
@@ -380,10 +441,14 @@ export class CharacterSprite {
   bodyOf(info, lying) {
     const c = this.ch, cv = this.canvas3d;
     if (!cv || this.translucent) return null;
+    // The eyes are painted all the way to the edge. They still belong
+    // to the adjoining trunk even though this one tile looks opaque.
+    if (info.tile && (c.tileId & 255) === 175 && c.priorityType === 2 &&
+        this.mapInfo.tilesetNames?.[5 + (c.tileId >> 8)] === '名無しの森 (2)') return 'plate';
     if (info.tile) return isPatch(cv, info, 0, 0, 0) ? null : lying ? 'lying' : this.facade ? 'plate' : 'thing';
     const kind = bodyKind(c.characterName, cv, info, c.characterIndex);
     if (!kind) return null;
-    if (lying) return this.isCorpseGraphic() && !corpseDepth(c.characterName, c.characterIndex) || isPatch(cv, info, c.characterIndex, (c.direction - 2) / 2) ? null : 'lying';
+    if (lying) return this.isCorpseGraphic() && (c.characterName === '!Map1_a' || !corpseDepth(c.characterName, c.characterIndex)) || isPatch(cv, info, c.characterIndex, (c.direction - 2) / 2) ? null : 'lying';
     return this.facade ? 'plate' : kind;
   }
   bodyFrame3d(how, row, pattern) {
@@ -469,6 +534,16 @@ export class CharacterSprite {
   pieceOf(tp) {
     if (this.piece?.whole === tp.whole) return this.piece.geometry;
     this.piece?.geometry.dispose();
+    if (tp.n === 1 && tp.whole.length === 2) {
+      const [foot, top] = tp.whole.map(t => t.sprite.ch);
+      const geometry = !foot.moveType && !top.moveType && !foot.stepAnime && !top.stepAnime &&
+        foot.priorityType === 1 && top.priorityType === 2 &&
+        trunkSection(this.mapInfo.tilesetNames, foot.tileId, top.tileId, tp.k, T);
+      if (geometry) {
+        this.piece = { whole: tp.whole, geometry };
+        return geometry;
+      }
+    }
     const tiles = tp.whole.filter(t => t.sprite.tileCanvas).map(t => ({ canvas: t.sprite.tileCanvas, c: t.c, k: t.k }));
     this.piece = { whole: tp.whole, geometry: pieceBody(tiles, tp.n, Math.max(...tiles.map(t => t.k)) + 1, tp.c, tp.k, T, TS) };
     return this.piece.geometry;
@@ -575,7 +650,14 @@ export class CharacterSprite {
     // (out of sight - characterHidden: a co-op phantom's copy of the host's world as the host's is)
     // (a tile the map's 3D view builds as the rest of a thing it draws - mapbuild.js eventPieces: 동화 창고's bookshelves - is
     // drawn there, not again here)
-    const hidden = !this.mesh || characterHidden(c) ||
+    const sconce = c.isEvent && c.characterName === '!Flame' && c.characterIndex === 1 &&
+      G.view?.mesh?.archLightAt?.(c.x, c.y);
+    const mill = this.propGeometry && this.propProfile?.style === 'millSails' && G.view?.mesh?.millAt?.(c.x, c.y);
+    const bell = this.propGeometry && this.propProfile?.style === 'cloisterBell' && G.view?.mesh?.bellMountAt?.(c.x, c.y);
+    const support = mill || bell;
+    const breaks = support && G.combat?.breakables;
+    const hidden = !this.mesh || characterHidden(c) || !!(sconce && G.combat?.breakables?.gone?.(c.x, c.y)) ||
+      !!(breaks && breaks.state.get(breaks.key(support))?.broken) ||
       (c.isEvent && c.tileId > 0 && G.view?.mesh?.eventPieces?.get(c.id) === c.tileId);
     this.hiddenNow = hidden;
     this.group.visible = !hidden;
@@ -599,14 +681,15 @@ export class CharacterSprite {
     if (carried || carrying) { this.spotX = null; this.spot = null; }
     else if (cx !== this.spotX || cy !== this.spotY || this.spotMode !== this.mode) {
       this.spotX = cx; this.spotY = cy; this.spotMode = this.mode;
-      const lying = this.mode === 'lie' || this.mode === 'prop' || (this.mode === 'furniture' && ['flat', 'book', 'remains'].includes(this.furnitureProfile()?.kind));
+      const freestanding = this.mode === 'prop' && !this.propProfile?.wall;
+      const lying = this.mode === 'lie' || freestanding || (this.mode === 'furniture' && ['flat', 'book', 'remains'].includes(this.furnitureProfile()?.kind));
       this.spot = c.isEvent ? this.mapInfo.spotOnSolid?.(cx, cy, lying, c.priorityType === 2) || null : null;
       // A freestanding table rests on the floor or a real top surface. A wall's
       // projected face must not suspend it in the air like a hanging picture.
-      if (this.mode === 'prop' && this.spot && this.spot.side !== 'top' && !this.spot.about) this.spot = null;
+      if (freestanding && this.spot && this.spot.side !== 'top' && !this.spot.about) this.spot = null;
       this.inDoorway = !!this.mapInfo.isDoorway?.(cx, cy);
     }
-    const spot = this.spot;
+    const spot = sconce || this.spot;
     // flat on a block's face; in front of an upright picture it still turns to the viewer
     const flatSpot = !!spot && spot.side !== 'top' && !spot.free && !spot.about;
     let wx, wz, wy;
@@ -619,6 +702,16 @@ export class CharacterSprite {
     } else {
       wx = (rx + 0.5) * T; wz = (ry + 0.5) * T;
       wy = carried ? G.player?.floorY ?? 0 : G.floorAt ? G.floorAt(rx, ry) : 0;
+      // The ward's occupants share the original walking grid with the
+      // benches. Follow the live seat visually without moving the event.
+      if (!spot && !carried && !carrying && !fl && c.isEvent && c.characterName && this.mode === 'stand') {
+        const seat = G.view?.mesh?.seatAt?.(cx, cy);
+        const damage = G.combat?.breakables;
+        if (seat && !damage?.state.get(damage.key(seat))?.broken) {
+          const edge = Math.max(Math.abs(rx - cx), Math.abs(ry - cy));
+          wy += seat.seatHeight * Math.min(1, (0.5 - edge) * 4);
+        }
+      }
       if (carrying) wy += G.player.carry.y;
       c.viewPos = null;
       if (spot) {
@@ -637,6 +730,33 @@ export class CharacterSprite {
         c.viewPos = { x: wx, y: wy, z: wz };
       }
     }
+    const boat = this.propGeometry && this.propProfile?.kind === 'boat';
+    // Backyard uses two 128px rows for one jumping, fading battle actor.
+    // Draw the upper row above the lower one, keeping both live events.
+    if (c.characterName === '!$巨人家' && c.direction === 2 && c.pattern === 1 && !carried) {
+      const base = G.map?.eventList?.find(e => e.characterName === c.characterName && e.direction === 4 &&
+        e.pattern === 1 && e.page && !e.erased && e.x === c.x && e.y === c.y + 4);
+      if (base) {
+        wz = (ry + 4.5) * T;
+        wy = (G.floorAt?.(rx, ry + 4) ?? 0) + this.info.fh / TS * T;
+      }
+    }
+    if (boat && !carried && !spot) {
+      const water = G.scenery?.water?.at?.(wx, wz);
+      if (water?.level > water?.y) wy = Math.max(wy, water.level - 0.09);
+    }
+    if (bell) {
+      wx = (bell.x + 0.5) * T;
+      wy = bell.base * T + 2.19;
+      wz = (bell.y + 0.5) * T - 0.927;
+      c.viewPos = { x: wx, y: wy, z: wz };
+    }
+    if (mill) {
+      wx = (mill.x + 0.5) * T;
+      wy = mill.base * T + 5.74;
+      wz = (mill.y + 0.5) * T + 1.816;
+      c.viewPos = { x: wx, y: wy, z: wz };
+    }
     this.group.position.set(wx, wy, wz);
     // a frame drawn with empty rows under it stands on its visible bottom; on a wall face the 2D placement
     // (empty rows included) is what puts it at the right height
@@ -649,10 +769,36 @@ export class CharacterSprite {
     // 4 px up for a character sheet - not hung above head height on top of that)
     const onPicture = this.mode === 'over' && !!spot?.about;
     this.mesh.position.y = jump + (this.mode === 'over' && !spot ? 1.9 : 0) + (onPicture && !this.info?.object ? 4 / TS * T : 0) - drop;
-    if (this.shadow) this.shadow.visible = !spot || spot.ground;
+    if (this.shadow) this.shadow.visible = !bell && (!spot || spot.ground);
     if (this.mode === 'lie' || this.mode === 'furniture' || this.mode === 'prop') {
-      this.mesh.rotation.y = 0;
+      this.mesh.rotation.y = boat && this.propProfile.style !== 'dinghy' && c.direction === 2 ? Math.PI :
+        this.propGeometry && this.mode === 'prop' ? this.propProfile.yaw || 0 : 0;
+      if (this.propGeometry && this.propProfile?.wall && flatSpot) {
+        this.mesh.rotation.y = { S: 0, E: Math.PI / 2, W: -Math.PI / 2, N: Math.PI }[spot.side];
+        if (this.propProfile.style === 'toggle') this.mesh.position.y += 1.12;
+      }
       this.mesh.position.z = 0;
+      if (this.propProfile?.ledge && this.bearing) {
+        this.bearing.visible = flatSpot;
+        this.mesh.position.x = 0;
+        if (flatSpot) {
+          this.bearing.rotation.y = this.mesh.rotation.y;
+          this.mesh.position.y += 0.194;
+          this.mesh.translateZ(0.51);
+          // The projected wall can be several cells in front of the event.
+          const x = Math.floor(spot.x - 0.5 * Math.sin(this.mesh.rotation.y));
+          const y = Math.floor(spot.z - 0.5 * Math.cos(this.mesh.rotation.y));
+          if (G.breach?.chaos?.removed?.(x, y)) {
+            this.hiddenNow = true;
+            this.group.visible = false;
+          }
+        }
+      }
+      if (this.propGeometry && this.propProfile?.rotor) placeClockwork(this.mesh, this.propProfile, c.direction);
+      if (mill) {
+        this.mesh.rotation.set(0, 0, -(c.direction - 2) * Math.PI / 32);
+        if (this.shadow) this.shadow.visible = false;
+      }
     } else if (flatSpot) {
       this.mesh.rotation.y = { S: 0, E: Math.PI / 2, W: -Math.PI / 2, N: Math.PI }[spot.side];
       this.mesh.position.z = 0;

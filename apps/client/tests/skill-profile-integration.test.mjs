@@ -146,6 +146,48 @@ test('the real R shortcut opens a live profile and PageDown reaches every effect
   assert.deepEqual(e.casts, []); assert.equal(e.ui.list.visible, false);
 });
 
+test('R puts the selected description before stacked effects and returns to it when changing skills', t => {
+  const e = environment(t);
+  $data.skills[1].description = 'First line of the skill\nSecond line\nThird line of the skill';
+  e.actor.addBuff(3, 10);
+  e.key('KeyR');
+  const profile = e.ui.skillProfile;
+  const lines = () => profile.panel.canvas.record.texts.map(row => row.text);
+  assert.ok(lines().includes('Third line of the skill'), 'even the part beyond the list preview is on page one');
+  const all = [...collectProfile(e)];
+  assert.ok(all.indexOf('Third line of the skill') < all.indexOf('Status 2'));
+  assert.ok(all.some(line => line.includes('Defense ↑')));
+  e.key('PageDown');
+  assert.ok(profile.page > 0);
+  e.key('ArrowDown');
+  assert.equal(profile.page, 0);
+  assert.ok(lines().includes('Skill detail 2'));
+  for (const [w, h] of [[800, 600], [390, 844], [900, 480]]) {
+    e.resize(w, h);
+    assert.ok(lines().includes('Skill detail 2'), `${w}x${h} shows the description before stats and effects`);
+  }
+  assert.deepEqual(e.casts, []);
+});
+
+test('short stat buffs keep their percentages on the same line as their names', t => {
+  const e = environment(t);
+  for (let id = 2; id <= 18; id++) e.actor.removeState(id);
+  for (let i = 0; i < 8; i++) e.actor.addBuff(i, 10);
+  e.key('KeyR');
+  const profile = e.ui.skillProfile;
+  assert.equal(profile.pageCount, 2);
+  const names = [];
+  for (let i = 0; i < profile.pageCount; i++) {
+    const rows = profile.panel.canvas.record.texts;
+    for (const buff of rows.filter(row => row.text.endsWith('↑'))) {
+      names.push(buff.text);
+      assert.ok(rows.some(row => row.y === buff.y && row.text === '125%'));
+    }
+    e.key('PageDown');
+  }
+  assert.equal(new Set(names).size, 8);
+});
+
 test('real projected profile clicks cannot cast a skill, including while separate quick-slot assignment is visible', t => {
   const e = environment(t); e.key('KeyR');
   const profile = e.ui.skillProfile, selected = e.ui.grid.index;

@@ -101,12 +101,12 @@ test('real Main → Status → Back → Equip → Back transitions refresh stora
   ui.openMenu(); ui.update(0.01); verify(true, 320, 960);
   assert.equal(ui.menuOverview.mesh.visible, true);
   let old = ui.list.panel.tex, disposed = 0; old.addEventListener('dispose', () => disposed++);
-  ui.onMenu('status'); ui.update(0.01); verify(false, 980, 714);
+  ui.onMenu('status'); ui.update(0.01); verify(false, 980, 748);
   assert.equal(disposed, 1); assert.equal(ui.menuOverview.mesh.visible, false); assert.ok(ui.list.items.some(item => item.text === 'ATK'));
   G.input.keys.add('Escape'); ui.update(0.01); verify(true, 320, 960);
   assert.equal(ui.menuOverview.mesh.visible, true); assert.equal(ui.list.items[ui.list.index].id, 'status');
   G.input.keys.clear(); G.input.endFrame();
-  ui.onMenu('equip'); ui.update(0.01); verify(false, 980, 714);
+  ui.onMenu('equip'); ui.update(0.01); verify(false, 980, 748);
   assert.equal(ui.menuOverview.mesh.visible, false);
   ui.list.onCancel(); ui.update(0.01); verify(true, 320, 960);
   assert.equal(ui.list.items[ui.list.index].id, 'equip');

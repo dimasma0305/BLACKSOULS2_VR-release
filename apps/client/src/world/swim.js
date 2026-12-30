@@ -41,6 +41,7 @@ export class Swim {
       return tones.get(id);
     };
     for (const c of mesh.waters) {
+      if (c.noSwim) continue;
       const thing = g.tile(c.x, c.y, 2);
       // (not lava, not a rock or a post standing in it)
       if (c.wade || (isVisible(thing) && !c.over.includes(thing) && !isA1(thing)) || !tone(c.id)) continue;

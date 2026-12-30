@@ -5,7 +5,7 @@ import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { initAssets } from '../src/data/assets.js';
 import { MapGrid, buildMapMesh, T } from '../src/world/mapmesh.js';
-import { eventPieces, pieceTile, buildMapView } from '../src/world/mapbuild.js';
+import { eventPieces, pieceTile, buildMapView, meshHintOptions } from '../src/world/mapbuild.js';
 import { analyzeMap, fallRouteOf } from '../src/world/mapanalysis.js';
 import { GameMap, PlayerChar } from '../src/world/gamemap.js';
 import { Player } from '../src/entities/player.js';
@@ -28,12 +28,42 @@ async function environment(t) {
   t.after(() => { Object.assign(G, previous); $data.commonEvents = common;
     if (doc) Object.defineProperty(globalThis, 'document', doc); else delete globalThis.document; });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ width: 32, height: 32, getContext: () => new Proxy({
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }),
+    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
     getImageData(_x, _y, w, h) { const data = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < data.length; i += 4) data.set([112, 120, 132, 255], i); return { data }; },
   }, { get: (object, key) => key in object ? object[key] : () => {} }) }) } });
   $data.commonEvents = []; G.coop = null; G.combat = null;
   t.mock.method(globalThis, 'fetch', async () => Response.json({ files: [] }));
   await initAssets();
 }
+
+test('the wreck backdrop leaves the gap unwalkable without a room wall or simulated pool', async t => {
+  await environment(t);
+  const { grid, flags, data } = gridFixture();
+  grid.tileset.tileset_names[0] = 'VXTileA1';
+  grid.tileset.tileset_names[7] = 'mapc_01';
+  data.fill(0, 0, grid.w * 4);
+  const rows = [[0, 69, 70], [0, 77, 78], [84, 85, 86, 87], [92, 93, 94, 95]];
+  for (const [y, row] of rows.entries()) for (const [x, k] of row.entries()) if (k) {
+    data[2 * grid.w * grid.h + 2 + x + y * grid.w] = 512 + k;
+    flags[512 + k] = k === 77 || k === 78 ? 15 : 16;
+  }
+  const before = data.slice();
+  const mesh = await buildMapMesh(grid, { solidArt: true });
+  try {
+    assert.ok(mesh.props.some(p => p.hung && p.feet.length === 4));
+    for (let x = 1; x <= 6; x++) {
+      assert.ok(mesh.isVoid(x, 3));
+      assert.equal(mesh.solidTopAt(x, 3), -Infinity);
+      assert.equal(mesh.floorParts(x, 3).length, 0);
+      assert.equal(grid.anyPassable(x, 3), false);
+      assert.equal(grid.anyPassable(x, 4), true);
+    }
+    assert.equal(mesh.waters.length, 0);
+    assert.deepEqual(data, before);
+  } finally { mesh.dispose(); }
+});
 
 test('scripted upward and sideways carrying preserves the floor while true downward falls remain pits', async t => {
   await environment(t); const f = gridFixture();
@@ -91,6 +121,45 @@ test('a tile event joins its map artwork only while stationary and rebuilds when
   game.onEventPageChanged(runtime); assert.equal(rebuilt, 0);
   runtime.page = { ...p, graphic: { tile_id: 202 } }; game.onEventPageChanged(runtime);
   assert.equal(rebuilt, 1); assert.equal(runtime.piece, 202);
+});
+
+test('an incomplete grille stays independent and identical tiles on new pages refresh the model', async t => {
+  await environment(t);
+  const { grid, data } = gridFixture();
+  grid.tileset.tileset_names[5] = 'Inside_B';
+  data[4 + 3 * grid.w + 2 * grid.w * grid.h] = 200;
+  const p = page([], 252), event = { id: 1, x: 4, y: 4, pages: [p, page([], 252)] };
+  const mesh = await buildMapMesh(grid, { analysisOnly: true, eventPieces: eventPieces(grid, [event]) });
+  assert.equal(mesh.eventPieces.has(1), false);
+  let rebuilt = 0;
+  const runtime = { ...event, page: p, tileId: 252, priorityType: 1, piece: 252 };
+  const game = Object.assign(Object.create(GameMap.prototype), { grid, exitRevision: 0, exitPages: new WeakMap([[runtime, p]]) });
+  G.onMapTilesChanged = () => rebuilt++;
+  game.onEventPageChanged(runtime);
+  assert.equal(rebuilt, 0);
+  runtime.page = event.pages[1];
+  game.onEventPageChanged(runtime);
+  assert.equal(rebuilt, 1);
+});
+
+test('alternate Castletown keeps blocked snow at street level without opening it for travel', async t => {
+  await environment(t);
+  const { grid, data, flags } = gridFixture();
+  flags[3008] = 32271;
+  const area = grid.w * grid.h;
+  for (let y = 2; y <= 7; y++) for (let x = 2; x <= 6; x++) data[area + x + y * grid.w] = 3008;
+  for (const map of [409, 410]) {
+    const street = map === 409 ? 2960 : 3728;
+    flags[street] = 7695;
+    for (let x = 2; x <= 6; x++) data[area + x + 7 * grid.w] = street;
+    const mesh = await buildMapMesh(grid, { ...meshHintOptions(map), analysisOnly: true, solidArt: true });
+    assert.equal(mesh.isSolid(4, 4), false);
+    assert.equal(mesh.floorAt(4, 4), mesh.floorAt(1, 4));
+    assert.equal(mesh.isSolid(4, 7), false);
+    assert.equal(mesh.floorAt(4, 7), mesh.floorAt(4, 4));
+    assert.equal(grid.anyPassable(4, 7), false);
+    assert.equal(grid.anyPassable(4, 4), false);
+  }
 });
 
 test('a hanging chasm stays open between walkable tops instead of building walls in the gaps', async t => {

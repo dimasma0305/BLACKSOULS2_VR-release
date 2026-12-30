@@ -1,33 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { voxelGeometryOf } from '../combat/weapons.js';
+import { materialOf } from '../world/breakables.js';
+import { blocksOf } from '../world/debris.js';
+import { surfaceOf } from '../game/destruction-library.js';
 
-const sheetName = ch => String(ch.characterName || '').replace(/^[!$]+/, '');
+export { characterPropProfile } from './event-scenery.js';
+
 const frameCache = new WeakMap();
 
-// These exact frames were checked against the original Torture Chambers art.
-// Adjacent columns contain hanging shackles, cupboards and upright instruments.
-export function characterPropProfile(ch) {
-  if (!ch.isEvent || ch.tileId > 0) return null;
-  const name = sheetName(ch), index = ch.characterIndex || 0, pattern = ch.pattern < 3 ? ch.pattern : 1;
-  if (name === 'Map1_c' && index === 0 && pattern === 1) return { kind: 'table', height: 0.65 };
-  if (name === 'Map1_b' && [0, 1].includes(index) && [6, 8].includes(ch.direction)) return { kind: 'table', height: 0.55 };
-  if ((name === 'Map1_b' && [0, 1, 4, 6].includes(index) || name === '三角木馬')
-    && !ch.stepAnime && !ch.moveType) return { kind: 'grounded' };
-  // Original full-sheet inspection: these slots contain freestanding physical
-  // props. Their selected drawings have different transparent bottom margins;
-  // using another frame's lowest pixel leaves them hovering above their support.
-  // Do not extend this to mixed flame, window, noose or wall-altar slots.
-  const stationary = /^[!$]*!/.test(ch.characterName || '') && ch.priorityType === 1
-    && !ch.stepAnime && !ch.moveType && !ch.through;
-  // Other3 slot4 is rocks/posts with water-ripple animation, not a hovering
-  // creature. All three frames share a waterline within each direction row.
-  if (name === 'Other3' && index === 4 && /^[!$]*!/.test(ch.characterName || '')
-    && ch.priorityType === 1 && !ch.moveType && !ch.through) return { kind: 'grounded' };
-  if (stationary && ((name === 'vardo' || name === 'パラソル') && index === 0
-    || name === 'Other3' && [1, 2, 3].includes(index)
-    || name === 'Map1_a' && [1, 3, 5].includes(index))) return { kind: 'grounded' };
-  return null;
+// Sample once at sprite setup, never read a canvas during a blast. Reused
+// sheet frames share the palette, whether the player chose flat or solid art.
+export function eventPropMaterial(ch, canvas, info) {
+  let frame;
+  if (info.tile) {
+    try {
+      frame = { pixels: canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, info.fw, info.fh).data };
+    } catch { return null; }
+  } else frame = characterPropFrame(ch, canvas, info);
+  if (!frame) return null;
+  if (frame.material) return frame.material;
+  const pixels = frame.pixels, step = Math.max(1, Math.ceil(Math.max(info.fw, info.fh) / 8));
+  const colours = blocksOf(pixels, info.fw, info.fh, step).map(b => [b.r, b.g, b.b]);
+  if (!colours.length) return null;
+  frame.material = { surface: surfaceOf(null, materialOf(pixels).material, pixels), colours };
+  return frame.material;
 }
 
 export function characterPropFrame(ch, canvas, info) {

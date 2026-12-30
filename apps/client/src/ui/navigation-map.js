@@ -4,7 +4,7 @@ import { destinationName } from '../data/data.js';
 import { tr } from './i18n.js';
 import { fitLabel } from './battler-status.js';
 import { TS } from '../world/tiles.js';
-import { drawGameWindow } from './window-skin.js';
+import { inkPanel, focusBand } from './gilded.js';
 import { hudFont } from './desktop-hud.js';
 
 const wrap = (n, size) => ((n % size) + size) % size;
@@ -114,11 +114,9 @@ export class NavigationMap {
     if (!full && !G.vr) { this.drawDesktopMini(panel, map); return; }
     const { ctx, canvas } = panel, W = canvas.width, H = canvas.height;
     panel.clear();
-    if (!drawGameWindow(ctx, 2, 2, W - 4, H - 4, 0.95)) {
-      ctx.fillStyle = 'rgba(13,14,20,0.92)'; ctx.fillRect(2, 2, W - 4, H - 4);
-      ctx.strokeStyle = '#b8a47a'; ctx.lineWidth = 3; ctx.strokeRect(3, 3, W - 6, H - 6);
-    }
-    ctx.font = `bold ${full ? 34 : 24}px ${this.font}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    inkPanel(ctx, 2, 2, W - 4, H - 4);
+    if (full) focusBand(ctx, 820, 14, 182, 45);
+    ctx.font = `${full ? 34 : 24}px ${hudFont(this.font)}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     ctx.fillStyle = '#eee0b9'; ctx.fillText(fitLabel(ctx, destinationName(map.mapId), W - (full ? 320 : 100)), 20, full ? 34 : 27);
     ctx.fillStyle = '#b2e5ed'; ctx.fillText('N ↑', W - (full ? 250 : 72), full ? 34 : 27);
     if (full) { ctx.font = `28px ${this.font}`; ctx.fillStyle = '#eee0b9'; ctx.fillText('‹ ' + tr('뒤로'), 840, 34); }

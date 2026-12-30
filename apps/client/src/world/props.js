@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { smooth } from './normals.js';
 import { worldFx } from './worldfx.js';
+import { buildCargo, buildStall } from './market.js';
+import { buildScenery } from './scenery-models.js';
 
 const TAU = Math.PI * 2;
 const dice = seed => { let n = Math.floor(Math.abs(seed) * 7919) % 2147483646 + 1; return () => ((n = (n * 48271) % 2147483647) / 2147483647); };
@@ -25,6 +27,17 @@ export function readProp({ px, w, h }, model, unit) {
   if (seen.length < 40) return null;
   const lum = c => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, by = seen.sort((a, b) => lum(a) - lum(b));
   const mean = (a, b) => { const l = by.slice(Math.floor(by.length * a), Math.max(Math.floor(by.length * a) + 1, Math.floor(by.length * b))); return [0, 1, 2].map(i => l.reduce((n, c) => n + c[i], 0) / l.length); };
+  if (model === 'armchair') {
+    // Read the rail, upholstery and brass separately. The two-tile picture
+    // includes a view down onto the seat, so it overstates the chair's height.
+    const sample = (x, y, fallback) => {
+      const i = (Math.floor(y * h / 64) * w + Math.floor(x * w / 32)) * 4;
+      return px[i + 3] >= 200 ? [px[i], px[i + 1], px[i + 2]] : fallback;
+    };
+    return { kind: 'prop', model, wide: 11.6 * unit, high: 35 * unit, foot: 0,
+      dark: sample(15, 23, mean(0.05, 0.2)), mid: sample(1, 30, mean(0.25, 0.45)),
+      light: sample(16, 30, mean(0.8, 0.95)), brass: sample(15, 20, mean(0.65, 0.85)) };
+  }
   return { kind: 'prop', model, wide: (x1 - x0 + 1) * unit / 2, high: (y1 - y0 + 1) * unit, foot: (h - 1 - y1) * unit, dark: mean(0.12, 0.35), mid: mean(0.4, 0.65), light: mean(0.75, 0.95), upper: upper.filter((_, i) => i % 7 === 0) };
 }
 
@@ -87,9 +100,9 @@ class Solid {
     for (let i = 0, n = 20; i < n; i++) { const a = i / n * TAU, b = (i + 1) / n * TAU; this.tri([0, y, 0], [Math.cos(a) * r, y, Math.sin(a) * r], [Math.cos(b) * r, y, Math.sin(b) * r], color); }
   }
   // a rock: cut flat by planes all round a middle, and rough
-  rock(at, size, rand, tones, cuts = 15) {
+  rock(at, size, rand, tones, cuts = 15, detail = 7) {
     const planes = Array.from({ length: cuts }, (_, i) => { const y = 1 - 2 * (i + 0.5) / cuts, a = i * 2.39996 + rand(), q = Math.sqrt(1 - y * y); return { n: new THREE.Vector3(Math.cos(a) * q + (rand() - 0.5) * 0.4, y + (rand() - 0.5) * 0.4, Math.sin(a) * q + (rand() - 0.5) * 0.4).normalize(), d: 0.62 + 0.36 * rand() }; });
-    const g = new THREE.IcosahedronGeometry(1, 7), p = g.getAttribute('position'), n = new THREE.Vector3();
+    const g = new THREE.IcosahedronGeometry(1, detail), p = g.getAttribute('position'), n = new THREE.Vector3();
     const out = i => {
       n.fromBufferAttribute(p, i).normalize();
       let r = 1.15, near = 1.15;
@@ -120,7 +133,55 @@ class Solid {
 }
 
 const hoop = (s, r, y, c) => s.lathe([[r, y - 0.032, c], [r + 0.014, y - 0.026, c], [r + 0.014, y + 0.026, c], [r, y + 0.032, c]], { sides: 36 });
+// Both pads share a rounded rectangular outline with raised piping.
+function cushion(s, y, z, width, height, cloth, upright) {
+  const count = 24, first = s.pos.length / 3;
+  const edge = v => Math.sign(v) * Math.pow(Math.abs(v), 0.32);
+  const rings = [[0.91, 0, 0.56], [1, 0.05, 0.84], [1.01, 0.064, 1.1], [0.99, 0.073, 0.7],
+    [0.95, 0.108, 0.94], [0.81, 0.138, 1.08], [0.55, 0.15, 1.12]];
+  rings.forEach(([radius, depth, shade], row) => {
+    const color = cloth.clone().multiplyScalar(shade);
+    for (let i = 0; i < count; i++) {
+      const a = TAU * i / count, u = edge(Math.cos(a)) * width * radius, v = edge(Math.sin(a)) * height * radius;
+      const n = new THREE.Vector3(Math.cos(a) ** 3, Math.sin(a) ** 3, row < 3 ? 0.1 : row - 2).normalize();
+      s.v(upright ? [u, y + v, z + depth] : [u, y + depth, z - v],
+        upright ? n.toArray() : [n.x, n.z, -n.y], [0.5 + u * 0.035, 0.5 + v * 0.035], color);
+      if (row) {
+        const b = first + (row - 1) * count, j = b + i, k = b + (i + 1) % count;
+        s.idx.push(j, k, j + count, k, k + count, j + count);
+      }
+    }
+  });
+  const last = first + (rings.length - 1) * count;
+  for (let i = 1; i < count - 1; i++) s.idx.push(first, first + i + 1, first + i, last, last + i, last + i + 1);
+}
+
 const MAKE = {
+  armchair(s, l, rand, [dark, wood, cloth]) {
+    const brass = paint(l.brass), trim = wood.clone().lerp(brass, 0.35);
+    s.beam([0, 0.425, 0], [0.49, 0.065, 0.425], dark);
+    s.beam([0, 0.43, 0.424], [0.45, 0.042, 0.018], wood);
+    s.beam([0, 0.448, 0.444], [0.425, 0.009, 0.005], brass);
+    s.beam([0, 1, -0.393], [0.45, 0.52, 0.05], dark);
+    s.beam([0, 1.504, -0.387], [0.48, 0.065, 0.078], wood);
+    s.beam([0, 1.519, -0.307], [0.43, 0.02, 0.007], brass);
+    for (const x of [-0.464, 0.464]) {
+      for (const z of [-0.39, 0.375]) {
+        const top = z < 0 ? 1.57 : 0.82;
+        s.beam([x, top / 2, z], [0.053, top / 2, 0.055], wood);
+        s.beam([x, 0.05, z], [0.065, 0.05, 0.067], dark);
+        for (const h of [0.11, 0.37, top - 0.06]) s.beam([x, h, z], [0.06, 0.013, 0.063], trim);
+      }
+      s.beam([x, 1.575, -0.39], [0.069, 0.038, 0.07], trim);
+      s.beam([x, 1.627, -0.39], [0.045, 0.015, 0.046], brass);
+      s.beam([x, 0.821, 0.04], [0.072, 0.045, 0.435], wood);
+      s.beam([x, 0.87, 0.04], [0.057, 0.009, 0.42], trim);
+      s.beam([x, 0.82, 0.478], [0.028, 0.025, 0.007], brass);
+    }
+    cushion(s, 0.48, 0.068, 0.405, 0.38, cloth, false);
+    cushion(s, 1.015, -0.36, 0.408, 0.438, cloth, true);
+    return 'wood';
+  },
   barrel(s, l, rand, [dark, mid, light]) {
     const R = l.wide * 0.86, H = l.high * 0.88, at = y => R * (0.8 + 0.2 * Math.sin(Math.PI * (0.08 + 0.84 * y / H))), rows = [];
     for (let i = 0; i <= 10; i++) { const y = H * i / 10; rows.push([at(y), y, mid, 0.014]); }
@@ -233,9 +294,15 @@ const MAKE = {
 };
 MAKE.tubful = MAKE.tub; MAKE.darkcrate = MAKE.crate; MAKE.emptybin = MAKE.bin;
 export const MODELS = Object.keys(MAKE);
+// Multi-tile models need a verified footprint. A single sprite passed to
+// readProp does not supply a depth, style or layout.
+const fixedModels = { stall: buildStall, cargo: buildCargo, scenery: buildScenery };
 // look: readProp's -> { wood (its geometry), leaves: null, skin (which material), high, thick, wide, kind }
 export function propModel(look, seed = 1) {
-  const s = new Solid(), tones = [paint(look.dark), paint(look.mid), paint(look.light)], skin = MAKE[look.model](s, look, dice(seed + 5), tones), g = s.build();
+  const s = new Solid(), tones = [paint(look.dark), paint(look.mid), paint(look.light)];
+  const build = fixedModels[look.model];
+  const skin = build ? build(s, look, tones) : MAKE[look.model](s, look, dice(seed + 5), tones);
+  const g = s.build();
   return { wood: g, leaves: null, skin, high: g.boundingBox.max.y, thick: look.wide, wide: look.wide, kind: 'prop', bark: tones[1] };
 }
 // what stays standing of one that is broken: its own lower part, torn along the top; hollow ones are open
@@ -256,7 +323,7 @@ export function wreckOf(model, look, { seed = 1, burnt = false } = {}) {
   return out;
 }
 // (a crate stands square to the ways of the map, or nearly; a grave looks the way it was drawn)
-export const turnOf = (model, k) => (['grave', 'cross'].includes(model) ? 0 : ['crate', 'darkcrate', 'bin', 'emptybin'].includes(model) ? (k - 0.5) * 0.22 : k * TAU);
+export const turnOf = (model, k) => (['grave', 'cross', 'armchair'].includes(model) ? 0 : ['crate', 'darkcrate', 'bin', 'emptybin'].includes(model) ? (k - 0.5) * 0.22 : k * TAU);
 
 let art = null;
 function propArt() {
@@ -278,6 +345,10 @@ function propArt() {
     clay: make((u, v, r) => 226 + 9 * Math.sin(v * 11) + 8 * Math.sin(u * 3 + 2 * Math.sin(v * 2)) + 16 * (r() - 0.5)),
   };
 }
+// Character sprites dispose their own maps on page changes. Share the
+// generated grain image without giving a sprite the grove's texture handle.
+export const propGrain = skin => propArt()?.[skin]?.clone() || null;
+
 // the dark there is under a thing, whatever the light
 let dim = null;
 export function footDark() {

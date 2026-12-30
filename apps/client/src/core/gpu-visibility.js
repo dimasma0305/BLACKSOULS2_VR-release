@@ -155,8 +155,9 @@ export function packVisibility(plan,clip,cpu) {
       // Tufts share shape, but each has an independent position and rank.
       const at=o.matrixWorld.elements;
       const lean=0.11+0.34*meadowView.meadowPush.value.filter(p=>p.w>0).length;
-      const width=0.25+1.5*lean;
-      params.set([at[12],at[13],at[14],0,width,0.55+1.5*lean*lean,width,0],k+16);
+      const bend=g.userData?.meadowBend??1.5, height=g.userData?.meadowHeight??0.55;
+      const width=0.25+bend*lean;
+      params.set([at[12],at[13],at[14],0,width,height+bend*lean*lean,width,0],k+16);
     } else {
       if(!g.boundingSphere) g.computeBoundingSphere();
       const sphere=g.boundingSphere;

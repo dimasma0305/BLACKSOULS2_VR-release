@@ -2,16 +2,22 @@
 // (mapedit.html) are built the same way here, so what the editor shows is what the game builds.
 import { G } from '../core/globals.js';
 import { buildMapMesh } from './mapmesh.js';
+import { attachSails } from './coastal-town.js';
 import { analyzeMap, reachableCells } from './mapanalysis.js';
 import { doorPictureHeight } from '../entities/sprites.js';
 import * as H from './maphints.js';
 import { loadMapNames, destinationName } from '../data/data.js';
 import { areaProfile } from './area-profiles.js';
+import { bellFrame, bellShadow, snowFrame } from './winter-gate.js';
+import { encounterTile, noticePost, structureFrame } from './event-structures.js';
 
 // what the map hints tell buildMapMesh for a map
 export function meshHintOptions(mapId) {
   return {
     openingGarden: mapId === 7 && H.builtinRules(),
+    sceneryMapId: mapId,
+    absoluteFloors: mapId === 161 && H.ruleSource(mapId) === 'bs2',
+    stairFloors: H.stairFloors(mapId),
     floorHints: H.floorHints(mapId), fallStairs: H.fallStairHints(mapId), lips: H.lipHints(mapId), abyss: H.abyssHints(mapId), sideView: H.isSideView(mapId),
     flatPictures: H.flatPictures(mapId), terraces: H.terraceHints(mapId), props: H.propHints(mapId), whole: H.wholeHints(mapId),
     cabinets: H.cabinetHints(mapId), parallaxWalls: H.parallaxWalls(mapId), caps: H.capHints(mapId), tops: H.topHints(mapId),
@@ -45,9 +51,26 @@ export function openingTiles(grid, events, pageOf = null) {
 // change as the books are put back), 퀸・랜드 １'s notice board on its legs. The 3D view builds that tile as the map's own piece there
 // when their drawings meet (mapmesh.js eventPieces: the thing stands whole) and leaves the event's own picture out (sprites.js);
 // built again as the event's page changes (gamemap.js pieceTile). The tile such an event gives, or 0
+function staticStructure(names, t, page) {
+  if (!page.step_anime && !page.through && noticePost(names?.[5 + (t >> 8)], t & 255, page.priority_type, page.list)) return true;
+  const overheadPlank = names?.[5 + (t >> 8)] === 'ウィンターベル (7)' && (t & 255) === 12 && page.priority_type === 2;
+  return structureFrame(names, t) && !page.step_anime && (!page.through || overheadPlank) &&
+    !page.list?.some(c => c.code !== 0 && c.code !== 108 && c.code !== 408);
+}
 export function pieceTile(grid, x, y, page, moved = false) {
   const t = page?.graphic?.tile_id;
-  if (!(t > 0) || t >= 1024 || page.priority_type !== 1 || page.through || page.move_type !== 0 || moved) return 0;
+  if (!(t > 0) || t >= 1024 || page.move_type !== 0 || moved || encounterTile(page)) return 0;
+  if (staticStructure(grid.tileset?.tileset_names, t, page)) return t;
+  if (page.priority_type === 2 && (t & 255) === 116 && !page.step_anime &&
+      grid.tileset?.tileset_names?.[5 + (t >> 8)] === 'PirateShipB' &&
+      !page.list?.some(c => c.code) && grid.tile(x, y, 2) === t) return t;
+  if (page.through) return !page.step_anime && !page.list?.some(c => c.code) &&
+    grid.tileset?.tileset_names?.[5 + (t >> 8)] === '雪国 (1)' &&
+    (page.priority_type === 2 && bellFrame(t) || page.priority_type === 0 && bellShadow(t)) ? t : 0;
+  if (page.priority_type === 2 && grid.tileset?.tileset_names?.[5 + (t >> 8)] === '地中海Tile_D' &&
+      [38, 77, 78].includes(t & 255) && !page.step_anime && !page.list?.some(c => c.code)) return t;
+  if (page.priority_type !== 1) return 0;
+  if (snowFrame(grid.tileset?.tileset_names, t)) return !page.step_anime && !page.list?.some(c => c.code) ? t : 0;
   return grid.valid(x, y - 1) && !grid.tile(x, y, 2) && grid.tile(x, y - 1, 2) > 0 ? t : 0;
 }
 // the events a scene moves about (another event's Set Move Route with steps or jumps for them - gamemap.js sceneActors)
@@ -67,7 +90,16 @@ export function eventPieces(grid, events, pageOf = null) {
   for (const ev of events || []) {
     const p = pageOf ? pageOf(ev) : [...(ev.pages || [])].reverse().find(bare);
     const t = grid.valid(ev.x, ev.y) ? pieceTile(grid, ev.x, ev.y, p, moved.has(ev.id)) : 0;
-    if (t) out.set(ev.x + ev.y * grid.w, { id: ev.id, tile: t });
+    if (t) {
+      const snow = snowFrame(grid.tileset?.tileset_names, t);
+      if (snow && ev.pages?.length !== 1) continue;
+      const structure = staticStructure(grid.tileset?.tileset_names, t, p);
+      const notice = structure && noticePost(grid.tileset.tileset_names[5 + (t >> 8)], t & 255, p.priority_type, p.list);
+      out.set(ev.x + ev.y * grid.w, { id: ev.id, tile: t, ...(snow && { snow }),
+        ...(notice && { notice }),
+        ...(structure && { structure, priority: p.priority_type, pageIndex: ev.pages?.indexOf(p) }),
+        ...(p.priority_type === 2 && { overhead: true }), ...(p.priority_type === 0 && { shadow: true }) });
+    }
   }
   return out;
 }
@@ -138,5 +170,11 @@ export async function buildMapView({ map, grid, mapId, events, pageOf, seeds = [
     solidArt: G.settings.solidArt !== false, sunlit: G.settings.scenery !== false, outdoor: areaProfile(map, { mapId, tileset: grid.tileset }).outdoor,
     doorHeight: (x, y) => doorH.get(x + y * grid.w) || 0, ...meshHintOptions(mapId), ...extra,
   });
+  if (mesh.millAt && grid.tileset.tileset_names?.includes('地中海Tile_E')) {
+    for (const ev of events || []) {
+      const mill = mesh.millAt(ev.x, ev.y);
+      if (mill && (pageOf ? pageOf(ev) : ev.pages?.[0])?.graphic?.character_name === '!$風車') attachSails(mill);
+    }
+  }
   return { mesh, ana, walk };
 }

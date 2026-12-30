@@ -7,8 +7,26 @@ import { isFoliageTile } from './foliage.js';
 export const MAX_COLS = 3, MAX_ROWS = 3, MAX_AREA = 4;       // tiles: anything bigger is tall, or a building, a wood, a wall
 export const TALL = { cols: 4, rows: 6 };                    // a tree, a post, a statue: one that turns to the viewer falls over whole
 export const TOUGH = { wood: 2, stone: 3, plant: 2, other: 1 };
-// drawings that are no thing to break, looked at on the original sheets: a stain of blood
-const NEVER = { Inside_C: [28] };
+// These spills belong to the supporting surface, even on tilesets where
+// the artist used the same blocking flag as an upright object.
+export function groundStain(t, names) {
+  if (!t || t >= 1024) return false;
+  const sheet = names?.[5 + (t >> 8)], local = t & 255;
+  return (sheet === 'Inside_C' && local === 28) || (sheet === 'FW_Horror_Tile-C' && local === 207);
+}
+// Only the repeated two-row water band forms a horizontal surface.
+// Its blocking flags still belong to the original map. A single frame
+// elsewhere can be a section of the cliff behind the water.
+export function pondSurface(grid, x, y, tile) {
+  const frame = tile & 255;
+  if (frame !== 81 && frame !== 129) return false;
+  const sheet = grid.tileset.tileset_names?.[5 + (tile >> 8)];
+  if (frame === 81 ? sheet !== '名無しの森' : sheet !== 'do8') return false;
+  const bank = tile + (frame === 81 ? 32 : -8);
+  const first = grid.tile(x, y - 1, 2) === tile ? y - 1 : y;
+  return first > 0 && first + 1 < grid.h && grid.tile(x, first - 1, 2) === bank &&
+    grid.tile(x, first + 1, 2) === tile && grid.tile(x, first, 0) === grid.tile(x, first + 1, 0);
+}
 const WINDOW = 5;                                            // tiles round a thing looked at for a way past it
 
 // may an upright box of the map view (mapmesh.js boxes) break at all: small ('tall': one that falls over), on the ground,
@@ -18,9 +36,8 @@ export function uprightBreaks(box, opts) {
   const whole = breaksWhole(box, opts);
   if (whole) return whole;
   const tiles = (box.line || box.cols).flatMap(c => c.tiles).filter(Boolean);
-  return tiles.length && !tiles.some(t => never(t, opts.names)) ? 'row' : false;
+  return tiles.length && !tiles.some(t => groundStain(t, opts.names)) ? 'row' : false;
 }
-const never = (t, names) => t < 1024 && NEVER[names?.[5 + (t >> 8)]]?.includes(t & 255);
 function breaksWhole(box, { long, names, furniture, trees = null }) {
   if (box.tree) return 'tall';                               // (known for a tree by hand - tree-list.js)
   const { cols } = box, rows = Math.max(...cols.map(c => c.tiles.length));
@@ -32,7 +49,7 @@ function breaksWhole(box, { long, names, furniture, trees = null }) {
   if (cols.some(c => c.elev || c.star || c.whole || c.arch)) return false;
   if (!furniture && cols.some(long)) return false;
   if (!furniture && rows > 1 && cols.some(c => c.againstWall)) return false;      // (a barred door, a niche: the wall's)
-  if (tree && !tall || tiles.some(t => never(t, names))) return false;
+  if (tree && !tall || tiles.some(t => groundStain(t, names))) return false;
   return tall ? 'tall' : true;
 }
 

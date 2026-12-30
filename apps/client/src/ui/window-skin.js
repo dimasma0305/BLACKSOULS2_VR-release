@@ -3,6 +3,7 @@ import { G } from '../core/globals.js';
 import { $data } from '../data/data.js';
 let skin = null;
 const toned = new Map();
+const patterns = new WeakMap();
 export function setWindowSkin(image) { skin = image?.width >= 128 && image?.height >= 128 ? image : null; toned.clear(); }
 export function windowTone() {
   const value = G.state?.system?.windowTone || $data.system?.window_tone || {};
@@ -40,16 +41,43 @@ function slices(ctx, sx, sy, size, border, x, y, w, h, centre = true) {
     if (widths[col] > 0 && heights[row] > 0) ctx.drawImage(skin, sx + source[col], sy + source[row], lengths[col], lengths[row], targetX[col], targetY[row], widths[col], heights[row]);
   }
 }
-export function drawGameWindow(ctx, x, y, w, h, alpha = 0.9, frameAlpha = 1) {
+// Keep the original 64px repeat even on wide menus. Cache the tile by its
+// toned source so a selection change doesn't redraw hundreds of copies.
+export function drawSuitPattern(ctx, x, y, w, h, opacity = 1) {
+  if (!skin || w <= 0 || h <= 0) return;
+  const back = backgroundSkin();
+  let pattern = patterns.get(back);
+  if (!pattern && ctx.createPattern && typeof document !== 'undefined') {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 64;
+    tile.getContext('2d').drawImage(back, 0, 64, 64, 64, 0, 0, 64, 64);
+    pattern = ctx.createPattern(tile, 'repeat');
+    if (pattern) patterns.set(back, pattern);
+  }
+  ctx.save(); ctx.globalAlpha *= opacity;
+  if (pattern) {
+    ctx.translate(x, y); ctx.fillStyle = pattern; ctx.fillRect(0, 0, w, h);
+  } else {
+    for (let py = 0; py < h; py += 64) for (let px = 0; px < w; px += 64) {
+      const cw = Math.min(64, w - px), ch = Math.min(64, h - py);
+      ctx.drawImage(back, 0, 64, cw, ch, x + px, y + py, cw, ch);
+    }
+  }
+  ctx.restore();
+}
+export function drawGameWindow(ctx, x, y, w, h, alpha = 0.9, frameAlpha = 1, cornersOnly = false) {
   if (!skin) return false;
   ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = alpha;
-  const back = backgroundSkin();
-  ctx.drawImage(back, 1, 1, 62, 62, x + 2, y + 2, w - 4, h - 4);
-  for (let py = 2; py < h - 2; py += 64) for (let px = 2; px < w - 2; px += 64) {
-    const cw = Math.min(64, w - 2 - px), ch = Math.min(64, h - 2 - py);
-    ctx.drawImage(back, 0, 64, cw, ch, x + px, y + py, cw, ch);
-  }
-  ctx.globalAlpha = frameAlpha; slices(ctx, 64, 0, 64, 16, x, y, w, h, false); ctx.restore(); return true;
+  ctx.drawImage(backgroundSkin(), 1, 1, 62, 62, x + 2, y + 2, w - 4, h - 4);
+  drawSuitPattern(ctx, x + 2, y + 2, w - 4, h - 4);
+  ctx.globalAlpha = frameAlpha;
+  if (cornersOnly) {
+    const size = h > 200 ? 25 : 16;
+    for (const i of [0, 1]) for (const j of [0, 1]) {
+      ctx.drawImage(skin, 64 + i * 48, j * 48, 16, 16, x + i * (w - size), y + j * (h - size), size, size);
+    }
+  } else slices(ctx, 64, 0, 64, 16, x, y, w, h, false);
+  ctx.restore(); return true;
 }
 export function drawGameCursor(ctx, x, y, w, h) {
   if (!skin) return false;

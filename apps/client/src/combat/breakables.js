@@ -10,7 +10,7 @@
 // Not in co-op: the others would still see them standing.
 import * as THREE from 'three';
 import { G, magicOn } from '../core/globals.js';
-import { TS } from '../world/tiles.js';
+import { F, TS, isWater } from '../world/tiles.js';
 import { hidePart, showPart, materialOf, toughness } from '../world/breakables.js';
 import { Debris, blocksOf, stumpPixels, T, PX } from '../world/debris.js';
 import { coarse, lean } from '../world/felling.js';
@@ -32,8 +32,11 @@ import { PLAYER_BLOCK_REGIONS, SWITCH_PASS } from '../world/mapanalysis.js';
 import { DIRS, HOLE } from '../world/tunnels.js';
 
 const AGAIN = 0.35;                                   // s: one swing passing through counts once
+// A long Cleave is delivered in overlapping strips with a shared stroke id.
+const repeated = (st, o, time) => o?.stroke && st.by?.stroke === o.stroke || time - st.at < AGAIN && (!o || st.by === o);
 const BURN_THROUGH = 1.6, BURN_STEP = 0.2;            // s beside a fire until wood gives way; how often looked at
 const NEAR = 3;                                       // tiles looked round a blow
+const FOOT_RADIUS = 0.46 * T, BLAST_BODY_RANGE = 8 * T;
 const BLOCKS = 48, CHIPS = 4;
 const BURN_TALL = 5, MAX_ALIGHT = 10, MAX_PASS = 3;    // s a tree burns; how many at once; from tree to tree so many times
 const MAX_LOGS = 14, THICK = 5;                       // felled things lying about; how thick (coarse pixels)
@@ -52,12 +55,18 @@ export class Breakables {
     this.combat = combat; this.makeDebris = debris; this.pixels = pixels || (prop => this.draw(prop));
     this.mesh = null; this.byCell = new Map(); this.state = new Map(); this.looks = new Map(); this.pictures = new Map();
     this.waitingRestore = new Set();
+    this.overheads = [];
     this.debris = null; this.time = 0; this.burnAt = 0; this.logs = []; this.fireId = 0; this.fires = []; this.adrift = []; this.chunks = null; this.cuts = new WeakMap(); this.bodies = new WeakMap(); this.prefetch = new FractureCache(); this.thoughts = null;
     this.ways = new Clearings(() => this.wayEnv(), clearEdgeCache);
   }
   get chaos() { const c = this.combat.breach?.chaos; return c?.on ? c : null; }
   get on() { return !!this.chaos || magicOn('breakables') && !G.coop?.active && !!G.map?.grid && !G.terrain?.set; }
-  key(prop) { return `${prop.kind}:${prop.feet[0][0]},${prop.feet[0][1]}${prop.hung ? `:${prop.base}` : ''}`; }
+  key(prop) {
+    // A switch can replace the whole drawing while reusing the event IDs.
+    if (prop.eventKey) return prop.eventKey;
+    if (prop.eventTiles) return 'events:' + prop.eventTiles.map(p => p.id).join(',');
+    return `${prop.kind}:${prop.feet[0][0]},${prop.feet[0][1]}${prop.hung ? `:${prop.base}` : ''}`;
+  }
   copies(seat) {
     const out = [];
     for (const c of G.view?.loop?.copies || []) c.obj.traverse(o => { if (o.isInstancedMesh && o.userData.seats === seat.userData.seats) out.push(o); });
@@ -71,8 +80,19 @@ export class Breakables {
     this.mesh = mesh; this.byCell.clear(); this.occupiedRows = null; this.looks.clear(); this.pictures.clear(); this.works.drop(); this.musing.drop();
     const old = this.state;
     this.state = new Map();
+    this.overheads = [];
+    this.bySupport = new Map();
     for (const prop of mesh?.props || []) {
-      for (const [x, y] of prop.feet) { const k = `${x},${y}`; if (this.byCell.has(k)) this.byCell.get(k).push(prop); else this.byCell.set(k, [prop]); }
+      for (const [x, y] of prop.supports || []) {
+        const k = `${x},${y}`;
+        if (!this.bySupport.has(k)) this.bySupport.set(k, []);
+        this.bySupport.get(k).push(prop);
+      }
+      if (prop.targets) this.overheads.push(prop);
+      if (!prop.overheadOnly) for (const [x, y] of prop.feet) {
+        const k = `${x},${y}`;
+        if (this.byCell.has(k)) this.byCell.get(k).push(prop); else this.byCell.set(k, [prop]);
+      }
       const st = old.get(this.key(prop));
       if (!st) continue;
       st.prop = prop; this.state.set(this.key(prop), st); old.delete(this.key(prop));
@@ -85,6 +105,18 @@ export class Breakables {
       return {x, y, props};
     }).sort((a,b) => a.y-b.y || a.x-b.x);
     for (const st of old.values()) { this.drop(st); this.ways.close(st.prop.feet); }
+  }
+  // A suspended span may hang from one surviving anchor. Its final
+  // support breaking is a world event, not a second player attack.
+  lostSupport(x, y, from) {
+    if (!this.bySupport?.size || !this.chaos) return;
+    for (const prop of this.bySupport.get(`${x},${y}`) || []) {
+      if (!prop.supports.every(([a, b]) => this.chaos.removed(a, b))) continue;
+      const k = this.key(prop), st = this.state.get(k) || { prop, wear: 0, at: this.time, heat: 0 };
+      if (st.broken || !this.allowed(prop)) continue;
+      this.state.set(k, st);
+      this.smash(st, this.middle(prop), from, false, 1, null, true);
+    }
   }
   // ---- where nothing is left ----------------------------------------------------------------------
   // (asked by gamemap.js, collision.js and main.js)
@@ -114,9 +146,30 @@ export class Breakables {
     });
   }
   vacate(prop) {
+    if (prop.eventTiles && this.chaos?.on) {
+      for (const { x, y, id, tile, pageIndex } of prop.eventTiles) {
+        const e = this.chaos.events(x, y).find(e => e.id === id && e.tileId === tile);
+        if (pageIndex >= 0 && e?.event?.pages?.[pageIndex] !== e?.page) continue;
+        if (e && !this.chaos.sealed(x, y) && this.chaos.inert(e)) this.chaos.strike([e], x, y, {}, 1.2, true, false);
+      }
+    }
+    if (prop.overheadOnly) return;
     this.combat.solids?.dig((prop.feet[0][0] + 0.5) * T, (prop.feet[0][1] + 0.5) * T, 1);
     if (this.chaos) {
-      for (const [x, y] of prop.feet) if (this.gone(x, y)) this.chaos.clearTile(x, y, {}, { force: true, quiet: true });
+      for (const [x, y] of prop.feet) if (this.gone(x, y)) {
+        if (prop.model?.look?.fixed) {
+          // A hull may stand on an intact roof, a flooded street or open
+          // water. Only the street can regain a path around the obstruction.
+          const g = G.map.grid, ground = g.tile(x, y, 0);
+          if (this.mesh.isSolid(x, y) || this.mesh.isVoid?.(x, y)) continue;
+          if (isWater(ground)) {
+            if (!(g.flag(ground) & (F.ALL | F.STAR)) && !g.tile(x, y, 1) && !this.chaos.anchored(x, y) &&
+                !this.chaos.sealed(x, y) && !G.map.tilesAt?.(x, y, true)) this.ways.add([[x, y]]);
+            continue;
+          }
+        }
+        this.chaos.clearTile(x, y, {}, { force: true, quiet: true });
+      }
     } else if (!prop.hung && !this.open(prop)) this.ways.add(prop.feet.filter(([x, y]) => this.gone(x, y)));
   }
   // what stands, or lies, within r m of a place, the nearest first: [{ d, prop }] (for a blast that runs outward - cheat-magic.js)
@@ -125,7 +178,7 @@ export class Breakables {
     if (this.on) for (const prop of this.near(fx, fy, Math.ceil(r / T) + 1)) {
       // A shock travels along the floor. Don't rasterize the whole forest to find its distance.
       let d = Infinity;
-      for (const [x, y] of prop.feet) d = Math.min(d, Math.hypot(at.x - (G.map.nearX(x, fx) + 0.5) * T, at.z - (G.map.nearY(y, fy) + 0.5) * T));
+      for (const [x, y] of prop.targets || prop.feet) d = Math.min(d, Math.hypot(at.x - (G.map.nearX(x, fx) + 0.5) * T, at.z - (G.map.nearY(y, fy) + 0.5) * T));
       if (d < r) out.push({ d, prop });
     }
     return out.sort((a, b) => a.d - b.d);
@@ -152,6 +205,10 @@ export class Breakables {
   }
   // someone in a cell of it: it cannot stand up again round them
   held(prop) {
+    // A player in the underpass does not occupy the bridge above it.
+    // A gate with even one blocking page must still wait for clearance.
+    if (prop.hung && prop.overheadOnly && !prop.block &&
+        (prop.eventTiles?.length ? prop.eventTiles.every(p => p.priority === 2) : prop.clearBelow)) return false;
     if (this.chaos) return prop.feet.some(([x, y]) => this.chaos.occupied(x, y));
     if (!this.ways.size) return false;
     const on = b => prop.feet.some(([x, y]) => this.ways.cell(x, y) && G.map.wrapX(Math.round(b.fx)) === x && G.map.wrapY(Math.round(b.fy)) === y);
@@ -206,7 +263,8 @@ export class Breakables {
     this.prefetch.clear(); this.cuts = new WeakMap(); this.bodies = new WeakMap();
     this.works.drop(); this.musing.drop(); this.ways.clear(); this.settle(); this.chunks?.dispose(); this.chunks = null;
     for (const st of this.state.values()) if (st.broken && this.mesh === G.view?.mesh) this.show(st.prop);
-    this.waitingRestore.clear(); this.state.clear(); this.logs = []; this.fires = []; this.byCell.clear(); this.occupiedRows = null; this.looks.clear(); this.pictures.clear(); this.mesh = null;
+    this.overheads.length = 0;
+    this.waitingRestore.clear(); this.state.clear(); this.logs = []; this.fires = []; this.byCell.clear(); this.bySupport?.clear(); this.occupiedRows = null; this.looks.clear(); this.pictures.clear(); this.mesh = null;
     this.blood?.dispose(); this.blood = null;
     this.debris?.dispose(); this.debris = null;
   }
@@ -235,16 +293,26 @@ export class Breakables {
     const seen = materialOf(px), { drawn } = seen;
     let { material } = seen;
     if (prop.model?.model.skin === 'clay') material = 'other';      // (a brown jar is no wood)
-    l = { px, w, h, material, surface: surfaceOf(prop, material, px), drawn, high: prop.kind === 'low' ? prop.h * T : prop.tree ? prop.tree.model.high * prop.tree.size : Math.max(0.3, (h - top) * PX) };
-    // (grown taller than it is drawn - trees.js: how much)
-    l.up = prop.tree ? l.high / Math.max(0.3, (h - top) * PX) : 1; l.tree = !!prop.tree;
+    if (prop.model?.look?.fixed && prop.model.model.skin === 'wood') material = 'wood';
+    if (prop.model?.look?.model === 'scenery') {
+      material = ['wood', 'plant', 'stone'].includes(prop.material) ? prop.material : prop.material === 'metal' ? 'stone' : 'other';
+    }
+    // The seat and market awnings fold forward from their painted silhouettes.
+    // Keep hits and splinters inside the actual height of the 3D frame.
+    const scaled = prop.tree || ((prop.model?.look?.model === 'armchair' || prop.model?.look?.fixed) && prop.model);
+    const artHeight = Math.max(0.3, (h - top) * PX);
+    l = { px, w, h, material, surface: surfaceOf(prop, material, px), drawn, high: prop.kind === 'low' ? prop.h * T : scaled ? scaled.model.high * scaled.size : artHeight };
+    l.up = scaled ? l.high / artHeight : 1; l.tree = !!prop.tree;
     this.looks.set(prop, l);
     return l;
   }
   // where it stands, near (fx, fy) on a map that goes round: one upright cylinder a foot cell
   cylinders(prop, fx, fy) {
     const l = this.look(prop), y = prop.base * T;
-    return prop.feet.map(([x, z]) => ({ x: (G.map.nearX(x, fx) + 0.5) * T, z: (G.map.nearY(z, fy) + 0.5) * T, r: 0.46 * T, y: y - 0.1, h: l.high + 0.1 }));
+    return (prop.targets || prop.feet).map(([x, z, low = -0.1, high = l.high, r = FOOT_RADIUS]) => ({
+      x: (G.map.nearX(x, fx) + 0.5) * T, z: (G.map.nearY(z, fy) + 0.5) * T,
+      r, y: y + low, h: high - low,
+    }));
   }
   walkable(x, y) {
     const m = G.map;
@@ -268,6 +336,10 @@ export class Breakables {
   near(fx, fy, n = NEAR) {
     this.sync();
     const out = new Set(), x0 = Math.round(fx), y0 = Math.round(fy);
+    // An overhead span can be wider than the search radius. Its open
+    // cells must never enter byCell, which also controls floor passage.
+    for (const p of this.overheads) if (Math.abs(G.map.nearX(p.x, fx) - fx) <= n + p.w / 2 &&
+      Math.abs(G.map.nearY(p.y, fy) - fy) <= n + (p.depth || 2) / 2 && !this.state.get(this.key(p))?.broken) out.add(p);
     const rows = this.occupiedRows;
     if (rows && rows.length === this.byCell.size && !G.map.loopX && !G.map.loopY &&
         (2*n+1)**2 > rows.length) {
@@ -278,7 +350,12 @@ export class Breakables {
       }
       return out;
     }
-    for (let y = y0 - n; y <= y0 + n; y++) for (let x = x0 - n; x <= x0 + n; x++) {
+    // A wave wider than the map need only visit each wrapped cell once.
+    const { w = Infinity, h = Infinity } = G.map.grid || {};
+    const loX = G.map.loopX ? x0 - n : Math.max(0, x0 - n), loY = G.map.loopY ? y0 - n : Math.max(0, y0 - n);
+    const hiX = Math.min(x0 + n, (G.map.loopX ? loX : 0) + w - 1);
+    const hiY = Math.min(y0 + n, (G.map.loopY ? loY : 0) + h - 1);
+    for (let y = loY; y <= hiY; y++) for (let x = loX; x <= hiX; x++) {
       for (const prop of this.byCell.get(`${G.map.wrapX(x)},${G.map.wrapY(y)}`) || []) if (!this.state.get(this.key(prop))?.broken) out.add(prop);
     }
     return out;
@@ -319,7 +396,7 @@ export class Breakables {
   // a blow on one of them, at a place
   // (o: a blade's own way through it - great-forms.js planes)
   hew({ st, log }, power, from, at, o = null) {
-    if (this.time - st.at < AGAIN && (!o || st.by === o)) return false;
+    if (repeated(st, o, this.time)) return false;
     st.at = this.time; st.by = o;
     if (o && (log ? this.chop(log, at, o) : this.trim(st, o, from))) return true;
     const l = this.look(st.prop), need = log ? LOG : (st.prop.tall ? STUMP.tall : STUMP.small) + (l.material === 'stone' ? 1 : 0);
@@ -516,7 +593,7 @@ export class Breakables {
     for (const { g, kick } of pieces) {
       // Broad sections carry more inertia than narrow offcuts.
       const spin = new THREE.Vector3(kick.z, (Math.random() - 0.5) * 2, -kick.x + kick.y * 0.6);
-      const part = this.bit({ g, more: [] }, body, null, kick, spin, { own, rgb: [146, 24, 45], sunk: 0.8 });
+      const part = this.bit({ g, more: [] }, body, null, kick, spin, { own, kind: SURFACES.flesh.kind, rgb: [146, 24, 45], sunk: 0.8 });
       const response = 1.35 / (0.85 + 0.76 * part.r);
       part.v.multiplyScalar(response);
       part.w.multiplyScalar(response);
@@ -567,7 +644,14 @@ export class Breakables {
   sum(mesh) { mesh.geometry.boundingBox || mesh.geometry.computeBoundingBox(); return mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).multiplyScalar(mesh.scale.x || 1).applyQuaternion(mesh.quaternion).add(mesh.position); }
   tint(l) { if (!l.tint) { const b = blocksOf(l.px, l.w, l.h, 4); l.tint = b.length ? ['r', 'g', 'b'].map(k => b.reduce((s, o) => s + o[k], 0) / b.length) : [120, 100, 80]; } return l.tint; }
   // one of those parts broken again: only bits
+  // A second cut or blast is a visual effect only. Keep it in the same
+  // bounded pool as the first hit, including when a fragment is retired.
+  fragmentDrops(c, point, hard) {
+    const count = Math.min(9, 2 + Math.round(7 * c.r * Math.min(1, hard)));
+    (this.blood ||= new BloodSpray(this.combat.root)).emit(point, c.r * 2, null, count, c.q, null, 0.45);
+  }
   crumbs(c, hard) {
+    if (c.own?.flesh) return this.fragmentDrops(c, c.p, hard);
     const col = new THREE.Color(), k = Math.min(1.6, 0.6 + 0.4 * hard), n = Math.round(6 + 14 * Math.min(1, c.r));
     for (let i = 0; i < n; i++) {
       const d = 0.75 + 0.5 * Math.random();
@@ -715,13 +799,19 @@ export class Breakables {
   *blading(o, power) {
     if (!this.on) return 0;
     const mid = o.round ? 0 : (o.from + o.to) / 2, x = o.x + o.d[0] * mid, z = o.z + o.d[2] * mid, fx = x / T - 0.5, fy = z / T - 0.5;
-    const wide = o.round ? o.half : Math.max((o.to - o.from) / 2, Math.min(3, o.half) * Math.hypot(o.u[0], o.u[2])), n = Math.min(8, Math.ceil(wide / T) + 1);
+    // On a diagonal stroke the far corners can lie outside both half extents.
+    const wide = o.round ? o.half : Math.hypot((o.to - o.from) / 2, o.half * Math.hypot(o.u[0], o.u[2]));
+    const n = Math.ceil(wide / T) + 1;
     let cut = 0;
     const loose = this.lying(0.08);                       // (not what it cuts loose itself)
     const from = c => (o.round ? new THREE.Vector3(o.x, o.y, o.z) : new THREE.Vector3(c.x - o.d[0] * 1.2, Math.max(o.y, c.y + 0.5), c.z - o.d[2] * 1.2)), open = c => !this.walled(from(c), { x: c.x, y: c.y + 0.6, z: c.z });
     for (const prop of this.near(fx, fy, n)) {
       // (a tree's boughs reach further than its trunk)
-      const thin = prop.tree ? Math.max(0.35, prop.w * T * 0.4) : undefined, c = this.cylinders(prop, fx, fy).find(k => meets(o, k, { thin }) && open(k));
+      // A blade down the middle of a two-tile crate falls between the two
+      // circular foot tests. Project the square onto the blade normal.
+      const thin = prop.tree ? Math.max(0.35, prop.w * T * 0.4) :
+        prop.model?.look?.fixed ? T * 0.5 * (Math.abs(o.n[0]) + Math.abs(o.n[2])) : undefined;
+      const c = this.cylinders(prop, fx, fy).find(k => meets(o, k, { thin }) && open(k));
       if (c && this.strike(prop, power, from(c), o)) { cut++; yield; }
     }
     for (const left of this.remains(fx, fy, n)) { const c = left.cyl.find(k => meets(o, k)); if (c && open(c) && this.hew(left, power, from(c), new THREE.Vector3(c.x, c.y + c.h * 0.4, c.z), o)) { cut++; yield; } }
@@ -773,6 +863,9 @@ export class Breakables {
     return true;
   }
   middle(prop, fx = G.map.playerChar?.fx ?? prop.x, fy = G.map.playerChar?.fy ?? prop.y) {
+    if (prop.model?.look?.fixed) {
+      return new THREE.Vector3((G.map.nearX(prop.x, fx) + 0.5) * T, prop.base * T, (G.map.nearY(prop.y, fy) + 0.5) * T);
+    }
     const c = this.cylinders(prop, fx, fy);
     return new THREE.Vector3(c.reduce((s, o) => s + o.x, 0) / c.length, prop.base * T, c.reduce((s, o) => s + o.z, 0) / c.length);
   }
@@ -801,11 +894,20 @@ export class Breakables {
     if (power >= 2) this.crush(at, r);
     this.chunks?.blast(at, r, power);
     const fx = at.x / T - 0.5, fy = at.z / T - 0.5, y = this.floorAt(at.x, at.z) + 1;
-    for (const prop of this.near(fx, fy, Math.min(8, Math.ceil(r / T) + 1))) {
-      const c = this.cylinders(prop, fx, fy).find(o => Math.hypot(at.x - o.x, at.z - o.z) < r + o.r * 0.5);
-      if (c && !this.walled({ x: at.x, y, z: at.z }, { x: c.x, y: c.y + 0.6, z: c.z })) this.strike(prop, power, new THREE.Vector3(at.x, y, at.z), null, type, caster);
+    const reach = Math.ceil(r / T) + 1, from = new THREE.Vector3(at.x, y, at.z);
+    for (const prop of this.near(fx, fy, reach)) {
+      // Test the same foot circles as cylinders() without rasterizing
+      // off-radius or shielded props. Large direct hits use the wave's
+      // splinter path for distant, fully pulverized props.
+      for (const [tx, ty] of prop.targets || prop.feet) {
+        const x = (G.map.nearX(tx, fx) + 0.5) * T, z = (G.map.nearY(ty, fy) + 0.5) * T;
+        const distance = Math.hypot(at.x - x, at.z - z);
+        if (distance >= r + FOOT_RADIUS * 0.5 || this.walled(from, { x, y: prop.base * T + 0.5, z })) continue;
+        this.strike(prop, power, from, null, type, caster, distance > BLAST_BODY_RANGE);
+        break;
+      }
     }
-    for (const o of this.remains(fx, fy, Math.min(8, Math.ceil(r / T) + 1))) {
+    for (const o of this.remains(fx, fy, reach)) {
       const c = !o.log && o.cyl.find(k => Math.hypot(at.x - k.x, at.z - k.z) < r + k.r * 0.5);
       if (c && !this.walled({ x: at.x, y, z: at.z }, { x: c.x, y: c.y + 0.5, z: c.z })) this.hew(o, power, new THREE.Vector3(at.x, y, at.z), new THREE.Vector3(c.x, c.y + 0.3, c.z));
     }
@@ -814,12 +916,14 @@ export class Breakables {
     if (!secondary) power *= impact(type, caster);
     const k = this.key(prop), l = this.look(prop);
     let st = this.state.get(k);
-    if (st?.broken || st && this.time - st.at < AGAIN && (!o || st.by === o)) return false;
+    if (st?.broken || st && repeated(st, o, this.time)) return false;
     if (!this.allowed(prop)) return false;
+    if (prop.disperses && !(power > 0)) return false;
     if (!st) this.state.set(k, st = { prop, wear: 0, at: 0, heat: 0 });
     st.at = this.time; st.wear += power; st.by = o;
     const mid = this.middle(prop, from.x / T - 0.5, from.z / T - 0.5);
-    if (st.wear < toughness(l.material, prop.cols.length * Math.max(...prop.cols.map(o => o.length)), prop.tall)) {
+    if (prop.disperses) this.smash(st, mid, from);
+    else if (st.wear < toughness(l.material, prop.cols.length * Math.max(...prop.cols.map(o => o.length)), prop.tall)) {
       this.pieces(prop, mid, from, CHIPS, 0.6);
       this.sound(l.material, mid, false);
     } else this.smash(st, mid, from, !!st.alight, power, o, splinters && power >= RIP && !o);
@@ -832,6 +936,10 @@ export class Breakables {
     st.alight = null;
     st.broken = true; st.burnt = burnt; st.brokeAt = this.time;
     this.hide(prop);
+    if (prop.disperses) {
+      this.pieces(prop, mid, from, 0, 0);
+      return;
+    }
     // Large waves throw chips directly instead of building a rigid body only to crumble it.
     if (splinters) {
       this.pieces(prop, mid, from, 7, 2.1, burnt, false, true);
@@ -925,6 +1033,12 @@ export class Breakables {
     const { prop } = st, c = this.cylinders(prop, mid.x / T - 0.5, mid.z / T - 0.5)[0], body = this.body(prop, l, mid, burnt);
     if (!body) return false;
     const thick = prop.tree ? body.thick * 0.5 * (prop.tree.size || 1) : 0, at = meets(o, { ...c, x: mid.x, z: mid.z, r: prop.tree ? Math.max(0.12, thick) : c.r }, { thin: prop.tree ? Math.max(0.35, prop.w * T * 0.4) : c.r }) || meets(o, { ...c, x: mid.x, z: mid.z, r: prop.tree ? 0.12 : c.r }, { sure: true });
+    if (at.steep && prop.model?.look?.fixed) {
+      // Reproject onto the real stroke instead of clamping to the radius
+      // of a single foot when cutting a wide hull off centre.
+      at.p.set(mid.x, mid.y + l.high / 2, mid.z);
+      at.p.addScaledVector(at.n, -((at.p.x - o.x) * at.n.x + (at.p.y - o.y) * at.n.y + (at.p.z - o.z) * at.n.z));
+    }
     const done = this.cleft(st, body.mesh, at, from, l, { thick: body.thick, burnt, tall: prop.tall && l.high > 2.2, bough: !this.chaos && !!prop.tree && at.steep && Math.abs(at.off) > thick * 1.1, turn: body.turn, stays: !this.chaos && !prop.hung && !this.open(prop) });
     if (!done) { this.debris.removeStump(body.mesh); return false; }
     this.spray(at.p, at.n, l, prop.tall ? 14 : 9, burnt);
@@ -1009,7 +1123,8 @@ export class Breakables {
     // (the same stroke, looked at a little further on)
     if (!m || last && this.time - last.at < 0.3 && Math.abs(last.n.dot(m.n)) > 0.98 && !at) return false;
     if (Math.max(...c.half) < LEAST) { home.shatter(c, 0.6); return true; }
-    const l = { material: c.kind === 'splinter' ? 'wood' : 'stone', tint: c.rgb, px: true }, parts = this.part(c.mesh, m.p, m.n, l, c.own?.blank ?? c.building?.blank), R = () => Math.random() - 0.5;
+    const material = c.own?.flesh ? 'flesh' : c.kind === 'splinter' ? 'wood' : 'stone';
+    const l = { material, tint: c.rgb, px: true }, parts = this.part(c.mesh, m.p, m.n, l, c.own?.blank ?? c.building?.blank), R = () => Math.random() - 0.5;
     if (!parts[0] || !parts[1]) { for (const p of parts) if (p) { p.g.dispose(); for (const [g] of p.more) g.dispose(); } home.shatter(c, 0.6); return true; }
     // (they jump apart, the small ones further)
     const push = Math.min(2, 0.9 + 0.35 / c.r);
@@ -1017,6 +1132,11 @@ export class Breakables {
       const k = i ? -push : push, half = this.bit(p, c.mesh, l, new THREE.Vector3(m.n.x * k + c.v.x * 0.5, 1 + 0.5 * push + m.n.y * k * 0.5, m.n.z * k + c.v.z * 0.5), new THREE.Vector3(R(), R(), R()).multiplyScalar(3).add(v3.set(m.n.z * k, 0, -m.n.x * k)), c, home);
       half.last = { n: m.n, at: this.time };
     });
+    if (c.own?.flesh) {
+      this.fragmentDrops(c, m.p, 0.6);
+      home.remove(c);
+      return true;
+    }
     this.spray(m.p, m.n, l, 5); home.remove(c);
     if (this.time - (this.slicedAt ?? -9) > 0.1) { this.slicedAt = this.time; this.sound(l.material, m.p, false); }
     return true;
@@ -1106,6 +1226,12 @@ export class Breakables {
   get pieceView() { return this.debris ||= this.makeDebris(this.combat.root); }
   // foot: only what is left low down of it, in the colours of its lower part
   pieces(prop, mid, from, most, force, burnt = false, foot = false, shattered = false) {
+    // Direct cuts and area sweeps disperse the cloud without rigid shards.
+    if (prop.disperses) {
+      this.combat.spawnGlow?.(mid, { color: 0xd9edfa, life: 0.43, size: 2.7, grow: 2.2,
+        normal: true, opacity: 0.34, grav: 0 });
+      return;
+    }
     const l = this.look(prop), low = prop.kind === 'low', n = l.drawn > 2500 ? 5 : l.drawn > 700 ? 4 : 3;
     let blocks = (l.chipPalette ||= blocksOf(l.px, l.w, l.h, n)).slice();
     if (foot && !low) { const b = blocks.filter(o => o.v > l.h * 0.62); if (b.length) blocks = [...b, ...b, ...b]; }

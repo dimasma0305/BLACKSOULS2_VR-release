@@ -189,6 +189,9 @@ export const MAP_HINTS = {
   // no upper floor cell for cliff inference. Keep its upper/lower levels (0/-2)
   // joined through both flights and the original flat middle landing.
   313: { floors: [[81, 28, 83, 29, 0, -1], [81, 30, 83, 30, -1, -1], [81, 31, 83, 31, -1, -2]] },
+  // The moss around the flooded ward is the lip of the pool. Keep
+  // the original blocked rim below the screens and between the beds.
+  318: { mounds: { a2: [12], height: 0.18 } },
   // Chaos Dungeon's wooden stair crosses two stacked building faces. Its upper
   // and lower floors touch elsewhere only across blocked roof edges: merging
   // those cells invents contradictory heights and a wall across the lower step.
@@ -198,6 +201,11 @@ export const MAP_HINTS = {
   282: { passageLevels: true },
   372: { floors: LIBRARY_GALLERY, caps: LIBRARY_FRONT, tops: LIBRARY_BACK, massBackdrop: true },
   373: { floors: LIBRARY_GALLERY, caps: LIBRARY_FRONT },
+  // The alternate White Castletown maps close the snowy ground while
+  // opening the roofs. Keep the snow at street level for the ironwork
+  // and graves. The original passage flags still restrict the route.
+  409: { mounds: { a2: [3, 4], height: 0 } },
+  410: { mounds: { a2: [4, 19], height: 0 } },
   // 하얀 성시 ７－１１ BOSS ２ (그랑・기뇰's theatre): the stage (rows 6-10) stands 0.9 m above the house; its front
   // row, kept off in the original by an invisible tile and drawn as more stage (its front edge drawn at its foot), is
   // more stage - as high as the rest of it (it stood 0.15 m over the stage before, a step the original has not), not
@@ -216,16 +224,18 @@ export const MAP_HINTS = {
   // 하얀 성시 ７ (윈터벨): white houses with flat roofs and terraces, stairs between them drawn as A5 floor tiles -
   // all of it one flat level otherwise (the stairs joined every level)
   353: { terraces: { stairs: [8, 9, 10, 16, 17, 18], sideStairs: [3, 4, 11, 12, 13, 22, 23, 30, 31, 37, 38, 43, 44] } },
-  // 캐럴강●: wooden bridges over the river between islands standing at different heights - each one slopes evenly the whole way
-  // from the island it leaves to the one it reaches, instead of dropping it all in the cell or two where it passes the island's
-  // stone wall (2 tiles in 1.5 m at the bridge from the well's island) and running flat the rest of the way; the east island's
-  // stairs down to the shore evenly too
-  31: { floors: [[16, 50, 16, 64, 0, -4], [51, 36, 53, 52, 0, -2], [89, 62, 90, 66, -2, -4]] },
+  // Carroll River (31) uses the connected VXTileE deck level. The old -2/-4
+  // offsets predate deck recognition and cut trenches into level landings.
+  // Both sides of the broken span remain visible from the ferry even
+  // though the gap prevents the walk analysis from reaching the island.
+  31: { walkedTo: [[12, 37], [12, 40], [11, 42]] },
   // 하노버 폐역/이름 없는 숲 １: the clearing with the spider's web runs down past the orange tree to the woodcutter's house - one
   // slope in the drawing. The forest north of it stands 10 up (the fall off the cornfield's cliff, east), the house's ground at
   // -1: the clearing slopes all the way down from where it leaves the forest (row 30, 10) to the house's ground (row 47, -1)
   // instead of the whole climb in its last cell (16 m in one step)
-  161: { floors: [[27, 30, 38, 35, 10, 6.33], [26, 36, 31, 47, 6.33, -1]] },
+  // The small triangular patch east of the opening follows the first
+  // four rows of the lower slope. The flat clearing farther south does not.
+  161: { floors: [[27, 30, 38, 35, 10, 6.33], [26, 36, 31, 47, 6.33, -1], [32, 36, 34, 39, 6.33, 6.33 - 7.33 / 3]] },
   // 하얀 성시 ７－３: the same town along the shore (the street over the wall west of the garden, stairs up to the arches)
   356: { terraces: { stairs: [8, 9, 10, 16, 17, 18], sideStairs: [3, 4, 11, 12, 13, 22, 23, 30, 31, 37, 38, 43, 44] } },
 };
@@ -291,6 +301,12 @@ export function setUserMap(mapId, entry) {
 }
 
 export function floorHints(mapId) { return hintsOf(mapId)?.floors || null; }
+// Only verified inclined rectangles are flights. Keep the forest clearing smooth.
+const steppedMaps = new Set([46, 57, 60, 101, 154, 155, 165, 170, 174, 184, 313, 346, 372, 373]);
+export function stairFloors(mapId) {
+  if (!steppedMaps.has(+mapId) || ruleSource(mapId) !== 'bs2') return [];
+  return floorHints(mapId).filter(([, , , , a, b]) => a !== b);
+}
 export function lipHints(mapId) { return hintsOf(mapId)?.lips || null; }
 export function abyssHints(mapId) { return hintsOf(mapId)?.abyss || null; }
 export function openFights(mapId) { return !!hintsOf(mapId)?.openFights; }

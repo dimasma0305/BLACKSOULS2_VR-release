@@ -213,9 +213,17 @@ export class BloodSpray {
       const d = this.drops[i], { p, v } = d;
       d.left -= dt;
       const e = d.wound?.enemy;
-      if (d.wall && wall && (d.probe -= dt) <= 0) {
-        d.probe = 0.2;
-        if (wall(d.wx, d.wz, p.y) <= p.y) d.left = 0;
+      if (d.landed && (d.probe -= dt) <= 0) {
+        if (d.wall) {
+          d.probe = 0.2;
+          if (wall && wall(d.wx, d.wz, p.y) <= p.y) d.left = 0;
+        } else {
+          // Settled drops skip most buffer writes. Recheck their support
+          // before that fast path so a crater cannot leave a floating pool.
+          d.probe = 0.12;
+          const y = floor(p.x, p.z);
+          if (!Number.isFinite(y) || Math.abs(p.y - y - 0.006) > 0.025) d.left = 0;
+        }
       }
       if (d.left <= 0 || e && (!e.alive || e.hidden || e.offStage || !e.mesh?.material?.visible)) {
         d.wound = null; this.free.push(d); continue;
@@ -253,6 +261,7 @@ export class BloodSpray {
             d.spread = Math.min(2, speed / Math.max(1, -v.y));
             d.landed = true; d.groundTime = 0;
             p.y = y + 0.006;
+            d.probe = 0.04 + (i % 9) * 0.01;
             v.y = 0;
             // Only test a small neighborhood in the packed draw buffer.
             for (let j = keep - 1; j >= Math.max(0, keep - 8); j--) {

@@ -22,6 +22,7 @@ Check the current code and tests before relying on a historical value. If they d
 
 ## Working in the repository
 
+- Do not add AI-generated images to the game. Reuse the player's installed artwork at runtime or use hand-authored assets with permission. Keep original game artwork out of the mod package.
 - Client code lives in `apps/client/src/`. Start with `combat/` for actions, `world/` for terrain, `game/` for state and scripts, `entities/` for player movement, `core/` for the frame loop and `ui/` for feedback. Tests live in `apps/client/tests/`.
 - Use Node.js 24 and Python 3.13 from the repository root. Run the smallest relevant test first. For client changes run `npm test`, `npm run lint` and `npm run build`. For packaging changes run `python -m unittest discover -s tests/packaging -v`. The engineering notes cover development setup, the server and release builds.
 - Use synthetic fixtures or isolated save data. Preserve player saves, original game files, attribution and licenses. Keep developer details out of the launcher, player menus and help. Package only the intended developer guides, never a recursive copy of `docs/`.

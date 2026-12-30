@@ -136,7 +136,7 @@ export class Sky {
   split(x, z, k) { this.living?.uniforms.lsSplit.value.set(x, 0, z, k); }
   refresh() { const m = G.map?.map, fallback = this.fallback; this.clear(); if (m) return this.setMap(m, fallback); }
   buildLiving(look, fallback) {
-    const name = `living:${look.name}:${look.night ? 'night' : 'day'}`;
+    const name = `living:${look.name}:${look.mapId || 0}:${look.night ? 'night' : 'day'}`;
     if (name !== this.name || !this.group) {
       this.clear();
       const sky = makeLivingSky(look);
@@ -166,7 +166,10 @@ export class Sky {
     };
     const color = c => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
     // (RTP's sea views put the horizon a little under the middle)
-    const horizon = /ocean/i.test(name) ? 0.44 : 0.5;
+    // White Beach's distant shore is 158 px down the 499 px original.
+    // Centre the land instead of putting the mirrored seam on the path.
+    const beach = name === 'normandy-1827275_1280';
+    const horizon = beach ? 1 - 158 / 499 : /ocean/i.test(name) ? 0.44 : 0.5;
     const edge = Math.max(1, Math.round(H * 0.03));
     const top = color(avg(0, 0, W, edge)), bottom = color(avg(0, H - edge, W, edge));
     const hor = color(avg(0, Math.round(H * (1 - horizon)) - 2, W, 4));
@@ -179,6 +182,7 @@ export class Sky {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = seamH ? THREE.RepeatWrapping : THREE.MirroredRepeatWrapping;
     tex.repeat.set(n, 1);
+    if (beach) tex.offset.x = 0.5;
     tex.anisotropy = 4;
     if (fallback || skyAllOver(name)) { this.buildDome(name, cv, tex, seamH, seamV, avg, color); return; }
     const bandH = 2 * Math.PI * R / n * H / W;

@@ -242,6 +242,9 @@ const vrButton = createVRButton(renderer, {
   },
 });
 vrContainer.prepend(vrButton);
+// The embedded desktop renderer cannot start XR. Keep the complete status
+// and recovery controls on the external browser's WebGL path.
+if (renderer.isWebGPURenderer) vrContainer.style.display = 'none';
 
 // ------------------------------------------------------------------ map presentation
 const view = { mesh: null, sprites: [], mapId: 0 };
@@ -689,21 +692,40 @@ G.gameOver = async () => {
 G.openLoadMenu = () => showVrLoadMenu(() => G.ui.reopenMain('load'));
 
 let titlePanel = null;
+function fitTitleArt() {
+  if (!titlePanel?.visible) return;
+  const distance = 4.2;
+  const aspect = titlePanel.geometry.parameters.width;
+  if (G.vr) {
+    titlePanel.scale.setScalar(6.5);
+    titlePanel.position.copy(G.player.headWorld(new THREE.Vector3()));
+    titlePanel.position.z -= distance;
+    titlePanel.rotation.set(0, 0, 0);
+    return;
+  }
+  const height = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2);
+  // The original illustration includes the title. Keep the lettering
+  // clear of the command column and avoid cropping it on wide displays.
+  const split = camera.aspect >= 1.2;
+  const size = height * (split ? Math.min(1, camera.aspect * 0.65 / aspect) : 1);
+  titlePanel.scale.setScalar(size);
+  camera.getWorldQuaternion(titlePanel.quaternion);
+  camera.getWorldPosition(titlePanel.position);
+  titlePanel.translateZ(-distance);
+  if (split) titlePanel.translateX(height * camera.aspect * 0.2);
+}
 async function showTitleArt(on) {
+  if (!on && !titlePanel) return;
   if (!titlePanel) {
     const name = $data.system.title1_name;
     const img = name ? await loadImage('Graphics/Titles1', name) : null;
     if (!img) return;
     const tex = new THREE.Texture(img); tex.needsUpdate = true; tex.colorSpace = THREE.SRGBColorSpace;
-    titlePanel = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2 * img.height / img.width), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+    titlePanel = new THREE.Mesh(new THREE.PlaneGeometry(img.width / img.height, 1), new THREE.MeshBasicMaterial({ map: tex, fog: false, toneMapped: false }));
     scene.add(titlePanel);
   }
   titlePanel.visible = on;
-  if (on) {
-    const head = G.player.headWorld(new THREE.Vector3());
-    titlePanel.position.set(head.x, head.y + 0.4, head.z - 4.2);
-    titlePanel.rotation.set(0, 0, 0);
-  }
+  fitTitleArt();
 }
 
 async function showTitle() {
@@ -730,6 +752,8 @@ async function showTitle() {
   items.push({ text: tr('샌드박스'), id: 'sandbox', enabled: !shut, desc: shut || tr('모든 마법을 자유롭게 써 보는 별도의 장소입니다 · 세이브는 바뀌지 않습니다') });
   G.ui.placeRoot(true);
   G.ui.list.open('BLACK SOULS Ⅱ  VR', items, {
+    layout: { titleScreen: true, titleArt: !!titlePanel, width: 840, height: 1050, widthM: 0.84, rows: 7 },
+    index: Math.max(0, items.findIndex(it => it.enabled !== false)),
     onSelect: async (i, it) => {
       if (it.id === 'continue') startGame(await loadVrSave(0));
       if (it.id === 'rm') showRmSaveMenu();
@@ -747,7 +771,7 @@ async function showTitle() {
     onCancel: () => {},
   });
   G.ui.list.panel.mesh.position.set(0, -0.15, 0);
-  setStatus(tr('타이틀: 방향키/스틱으로 선택, Enter/A로 결정'));
+  setStatus('');
 }
 async function showRmSaveMenu() {
   const files = listFiles('save').filter(f => /^save\d+\.rvdata2$/i.test(f)).sort();
@@ -855,6 +879,7 @@ function frameBody(xrFrame) {
       G.player.yaw -= G.input.mouse.dx * 0.002;
       camera.rotation.set(0, G.player.yaw, 0, 'YXZ');
     }
+    fitTitleArt();
     G.ui.pointerTarget = false;
     if (G.ui.list.visible) G.ui.list.update(G.ui.pointerRay());
     G.ui.placeRoot();

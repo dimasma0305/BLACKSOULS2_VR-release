@@ -6,7 +6,8 @@ import { skillCostText } from './skill-cost.js';
 import { withMenuSkillPreview } from '../combat/menu-weapon-skills.js';
 import { CHEATS, cheatOf } from '../game/skill-library.js';
 import { spellRow } from './cheat-menu.js';
-import { hudFont, diamond } from './desktop-hud.js';
+import { hudFont } from './desktop-hud.js';
+import { inkPanel, focusBand } from './gilded.js';
 
 export const SKILL_TABS = ['favorites', 'all', 'cheats', 'weapon', 'attack', 'healing', 'buffs', 'debuffs'];
 const LABELS = ['즐겨찾기', '전체', '치트 마법', '무기 기술', '공격', '회복', '강화', '약화'];
@@ -59,9 +60,7 @@ function sourceEquipment(actor) {
 
 export function paintSkillPanel(ctx, canvas) {
   const { width, height } = canvas;
-  ctx.fillStyle = 'rgba(16,15,14,0.96)'; ctx.fillRect(3, 3, width - 6, height - 6);
-  ctx.strokeStyle = '#9f8656'; ctx.lineWidth = 2; ctx.strokeRect(6, 6, width - 12, height - 12);
-  for (const x of [7, width - 7]) for (const y of [8, height - 8]) diamond(ctx, x, y, 7, '#f1d69c');
+  inkPanel(ctx, 0, 0, width, height);
 }
 
 export class SkillBrowser {
@@ -425,14 +424,15 @@ export class SkillBrowser {
     const planning = !spell && this.chain?.planning && !this.chain.released && this.chain.remaining > 0;
     const gold = '#ebcd90', pale = '#f9f1df', muted = '#b8b4a8';
     const fill = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
-    const text = (label, x, y, size = 26, color = pale, room = 592, align = 'left', font = this.font) => {
+    const text = (label, x, y, size = 26, color = pale, room = 592, align = 'left', font = hudFont(this.font)) => {
       ctx.font = `${size}px ${font}`; ctx.fillStyle = color; ctx.textAlign = align;
       ctx.fillText(this.fitLabel(ctx, this.clean(label), room), x, y, room);
     };
     const button = (label, x, y, width, selected = false, enabled = true, size = 23, height = 40) => {
-      fill(x, y, width, height, !enabled ? '#211f1b' : selected ? '#65502d' : '#302e28');
+      if (selected && enabled) focusBand(ctx, x, y, width, height);
+      else fill(x, y, width, height, enabled ? '#2b2d27' : '#211f1b');
       fill(x, y + height - 2, width, 2, selected ? '#f3d997' : '#706349');
-      ctx.font = `${size}px ${this.font}`; ctx.textAlign = 'center';
+      ctx.font = `${size}px ${hudFont(this.font)}`; ctx.textAlign = 'center';
       ctx.fillStyle = !enabled ? '#928e82' : selected ? '#fff5d9' : '#e6d8be';
       ctx.fillText(label, x + width / 2, y + height / 2, width - 12);
     };
@@ -463,12 +463,12 @@ export class SkillBrowser {
     this.grid.items.slice(this.grid.top, this.grid.top + this.grid.rows).forEach((row, index) => {
       const y = this.grid.gridTop + index * this.grid.cellH, h = this.grid.cellH - 4;
       const current = this.grid.top + index === this.grid.index;
-      fill(20, y, 574, h, current ? '#51432d' : index % 2 ? '#23221f' : '#1c1b19');
-      if (current) fill(20, y, 5, h, gold);
+      if (current) focusBand(ctx, 20, y, 574, h);
+      else if (index % 2) fill(20, y, 574, h, 'rgba(218,201,163,.05)');
       this.drawIcon(ctx, row.icon || 0, 34, y + h / 2 - 22, 44);
       const mid = y + h / 2;
       const cost = row.cost || '';
-      ctx.font = `24px ${this.font}`;
+      ctx.font = `24px ${hudFont(this.font)}`;
       const costWidth = Math.min(230, ctx.measureText(cost).width + 12);
       text(row.text, 92, mid - 14, 28, row.available ? pale : '#c7c1b7', 440 - costWidth);
       text(cost, 532, mid - 14, 24, row.available ? '#acdaef' : '#f4b49e', costWidth, 'right');
@@ -511,7 +511,7 @@ export class SkillBrowser {
     ctx.restore(); p.commit();
   }
   wrap(text, room, size) {
-    const ctx = this.grid.panel.ctx; ctx.font = `${size}px ${this.font}`;
+    const ctx = this.grid.panel.ctx; ctx.font = `${size}px ${hudFont(this.font)}`;
     const out = []; let line = '';
     for (const char of String(text)) {
       if (char === '\n') { out.push(line); line = ''; continue; }
