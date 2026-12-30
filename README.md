@@ -1,58 +1,82 @@
 # BLACK SOULS II VR
 
-**Play BLACK SOULS II in first person on a Windows PC or PC VR headset.**
+**Walk through Wonderland in first person. Dodge a boss at the last second, cut a tower in half, then stop time before the roof hits the ground.**
 
-[Download the latest release](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/latest) · [PC setup](#play-on-your-pc) · [Quest 3 setup](#play-on-meta-quest-3) · [Linux preview](apps/desktop/linux/README.md) · [Spell book](docs/game-mechanics.md#cheat-magic-and-mp)
+[**Download for Windows**](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/latest) · [PC setup](#play-on-your-pc) · [Quest 3 setup](#play-on-meta-quest-3) · [Linux preview](apps/desktop/linux/README.md) · [Gameplay gallery](docs/screenshots/README.md)
 
-![Explosion tears up a road at night, throwing chunks of earth and stone past the player](docs/screenshots/sandbox-explosion.jpg)
+![A fireball rises above the red-roofed tower and lights up the lake as the walls fly apart](docs/screenshots/sandbox-shockwave.jpg)
 
-*Explosion at full charge in Sandbox. See the chunks of road in the air? You can rewind them.*
+*That's one cast of Explosion, seen from across the lake. With Time, you can stop the stones in midair and send them back into the wall.*
 
-This is a **modified community fork** of [Lobewarms’ original VR mod](https://github.com/Lobewarms/BLACKSOULS2_VR-release).
-It’s free, unofficial and unaffiliated with the game’s developer or publisher.
-**You need your own copy of BLACK SOULS II.** No original game files are included.
+**You need your own copy of BLACK SOULS II.** Play on **Windows with a mouse and keyboard** or use a **PC VR headset**. The mod reads the game from your PC.
+
+This free community fork modifies [Lobewarms’ original VR mod](https://github.com/Lobewarms/BLACKSOULS2_VR-release). It’s unofficial, unaffiliated with the developer or publisher and includes no original game files.
+
+## Your first five minutes
+
+On Windows, run the [v0.2.63 installer](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/download/v0.2.63/BLACKSOULS_VR_Setup_0.2.63.exe), select **Play on PC** and click **Launch on PC**. [Other downloads and setup](#download)
+
+- **Play the story.** Explore familiar places at street level. Spot an enemy through the trees, take the first shot from a distance or step in close and time a perfect guard. [See the world](#in-the-story)
+- **Try Sandbox.** Give yourself 300 ATK, cut a tower in half and rewind the collapse. Sandbox has its own character and leaves your story save alone. [Try the tower challenge](#cut-a-tower-in-half-then-put-it-back)
+
+## In the story
+
+| Abandoned Station Hanover | Billingsgate Fish Market |
+| --- | --- |
+| ![A dark creature waits beyond the twisted trees in a clearing at Hanover](docs/screenshots/hanover-clearing.jpg) | ![Fishmongers’ stalls stand in the rain with enemies just off to the left](docs/screenshots/billingsgate.jpg) |
+| **Liddell Cemetery** | **Lutwidge Town** |
+| ![The cemetery chapel and its belfry stand against the distant castle skyline](docs/screenshots/liddell.jpg) | ![A raised iron grate hangs between two stone towers under the stars](docs/screenshots/lutwidge.jpg) |
+
+Living characters and monsters keep their original 2D artwork. The streets around them have depth. At Billingsgate you can fire through the gap under a market awning, slice through the canvas or pick off a crate beside it. A broken gate still obeys the story's rules.
+
+### What happens if you cut the last support?
+
+| Look up in Lutwidge | Knock out the supports | Rewind with Time |
+| --- | --- | --- |
+| ![Timber brackets hold a tiled roof over the alley](docs/screenshots/awning.jpg) | ![The roof falls away, exposing the night sky](docs/screenshots/awning-fallen.jpg) | ![The wall, brackets and roof are back in place](docs/screenshots/awning-rewound.jpg) |
+
+In [v0.2.63](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.63), you can knock out the brackets one at a time or cut straight through the roof.
+
+Try the same experiment by a lake. Blast a crater through the bank and watch the water level drop as the crater fills. **Time** can rewind the water, debris and recent movement. Your HP, loot, kills and quest progress stay as they are.
+
+### Watch for the feint
+
+Aim at an enemy to see its stats before you commit. **Lv ≈30** estimates its strength relative to other enemies.
+
+A pale, paused warning means the boss is [faking you out](docs/game-mechanics.md#boss-feints). Watch for the warning to start filling again. Dodge in the last **150 ms** of an eligible attack, then land a basic hit while your weapon glows cyan for a **1.5× [Dodge Counter](docs/game-mechanics.md#perfect-dodge-and-dodge-counter)**.
+
+In VR, swing with your right hand, hold **left grip** to guard with your shield and press **A** to dodge. On PC, use **left click** to attack, **right click** to guard and **Space** to dodge. [See the attack warnings at Hanover and Carroll River](docs/screenshots/README.md#story-encounters).
+
+Need a moment to line up a shot? Spend stored Bonus Actions on [Time Fracture](docs/game-mechanics.md#bonus-actions-and-time-fracture). Each charge buys two seconds and one action, up to eight seconds. Press **Y** on PC or hold the **left grip** and click the **right stick** in VR.
 
 ## Cut a tower in half, then put it back
 
-Choose **Sandbox** on the title screen. It gives you a separate character, a lake,
-a field of breakable buildings and a place to experiment without touching your story save.
+Open **Sandbox** from the title screen. Find the red roof across the lake. Can you take the top off the tower and leave the arch standing?
 
 | 1. Draw two cuts | 2. Watch the roof slide |
 | --- | --- |
 | ![Two bright Cleave strokes cross the stone tower](docs/screenshots/sandbox-cleave.jpg) | ![The roof and upper floor slide down a diagonal cut as the wall falls](docs/screenshots/sandbox-collapse.jpg) |
 | **3. Wind the fall backward** | **4. Stop when the tower is whole** |
-| ![The Time spell draws a detached roof back above the broken tower](docs/screenshots/sandbox-rewind.jpg) | ![The tower and arch stand intact again while Time is stopped](docs/screenshots/sandbox-restored.jpg) |
+| ![The Time spell draws a detached roof back above the tower](docs/screenshots/sandbox-rewind.jpg) | ![The tower and arch stand intact again while Time is stopped](docs/screenshots/sandbox-restored.jpg) |
 
-1. Walk toward the red roof. Press **R**, open **Cheat magic**, choose **Cleave** and drag across the tower with the left mouse button. Draw up to three lines. Tap to cut.
-2. As the tower falls, switch to **Time**. Tap to stop the world, then hold to rewind. Release to inspect the frozen scene. Tap again to resume.
-3. Try the same spot with **Explosion**. Hold until all six circles form. Let go early and the spell fizzles.
+*One run, one camera, [10,686 stones back in place](docs/screenshots/README.md#sandbox-destruction-and-rewind). These desktop shots use Free magic with ATK and MAT set to 300.*
 
-These [desktop captures](docs/screenshots/README.md#sandbox-destruction-and-rewind) use **Free magic** and boosted stats.
-To try a different build, open **Tab → Mod tools → Sandbox → Player stats**.
-Turn off **Free magic** to test the MP costs.
+1. **Set up.** Open **Tab → Mod tools → Sandbox → Player stats** to match the shots. Press **R** and choose **Cheat magic**. Use **Q** to assign **Cleave** and **Time** to quick slots.
+2. **Aim for the stonework.** Ready **Cleave**, then drag with the left mouse button. Try a diagonal stroke just below the roof. Draw up to three lines and tap to cut.
+3. **Catch the fall.** Switch to **Time**. Tap to stop the world, then hold to rewind. Release to inspect the frozen scene. Tap again to resume.
+4. **Try the opening shot.** Ready **Explosion** and hold until all six circles form. Let go early and the spell fizzles.
 
-## In the story
+### Pick a spell for your build
 
-| Abandoned Station Hanover | Carroll River |
-| --- | --- |
-| ![A moss-covered enemy lurks to the left of a tree near the hay cart at Hanover](docs/screenshots/story-hanover.jpg) | ![Mi-Go flashes red as a pink attack warning stretches across the riverbank](docs/screenshots/story-carroll-river.jpg) |
+Press **R** to browse normal skills and [49 solo spells](docs/game-mechanics.md#cheat-magic-and-mp). Try **/** to search or **F** to favorite a spell. The [details panel](docs/game-mechanics.md#navigating-menus) shows how to cast it and how much MP you'll have left.
 
-*Spot the enemy to the left of the tree at Hanover? At Carroll River, watch the ground. The pink strip shows where Mi-Go is about to strike. [See both encounters before and during the windup.](docs/screenshots/README.md#story-encounters)*
+| Spell | Base cost | What to try |
+| --- | --- | --- |
+| **Cleave** | 22 MP per drawing | Raise ATK to cut through tougher walls. Cross two strokes to split the same section into quarters. |
+| **Explosion** | 32 MP at full charge | Raise MAT for a bigger impact. Give yourself enough room to finish the charge. |
+| **Time** | 25 MP + 6 MP per second | Stop the world, then rewind only as far as you need. |
 
-- **Get close or spend MP.** Time a guard, dodge past a swing, or choose from [49 solo spells](docs/game-mechanics.md#cheat-magic-and-mp). Cleave scales with ATK. Explosion scales with MAT. At base prices, a Cleave drawing costs 22 MP and a fully charged Explosion costs 32 MP.
-- **Use the ground.** Cut a bank and watch water fill the crater as the lake level drops. Freeze a path, set grass on fire or knock the support out from under a building. On supported solo maps, destruction is always active. Breaking a barrier leaves the original quest and travel conditions in place.
-- **Spend a Bonus Action.** In solo combat, press **Y** to turn stored charges into [Time Fracture](docs/game-mechanics.md#bonus-actions-and-time-fracture). Each charge buys two seconds and one action, up to eight seconds. In VR, hold the left grip and click the right stick.
-- **Choose what to undo.** The separate **Time** spell costs 25 MP plus 6 MP per second at base rates. It can rewind debris, water and recent movement. HP, loot, completed kills and quest progress stay as they are.
-
-> **New in [v0.2.63](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.63) · Bring down the roof**
->
-> In Lutwidge Town, cut the tiled awning above the alley or knock out its last support. Use **Time** to watch the roof go back up. At Billingsgate Fish Market, try slicing a boat beside a stall without damaging the stall itself. The original quest and travel rules still apply.
-
-Aim at an enemy to inspect its stats. **Lv ≈30** estimates its strength compared with other enemies. Press **R** to find normal skills and all 49 solo spells in one menu. The [details panel](docs/game-mechanics.md#navigating-menus) now shows casting instructions or the skill description before your active effects.
-
-Open a fight from range, then watch the enemy's warning. If it turns pale and pauses, the boss is [feinting](docs/game-mechanics.md#boss-feints). Wait for the fill to move again. Dodge in the last 150 ms, then land a basic weapon hit while your weapon glows cyan for a [Dodge Counter](docs/game-mechanics.md#perfect-dodge-and-dodge-counter).
-
-In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even while standing still outside battle. HP and MP each need their own regeneration source. Neither has free base recovery.
+Turn off **Free magic** in Sandbox to practice with costs. In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even outside battle. HP and MP each need their own recovery source.
 
 ## Download
 
@@ -105,10 +129,7 @@ See [all controls](docs/upstream/CONTROLS_en.txt) for the controller buttons.
 <details>
 <summary><strong>Skills, favorites and borrowed Weapon Arts</strong></summary>
 
-Press **R** to browse skills, character stats and active effects. **All** includes
-normal skills and all 49 solo spells. Choose **Cheat magic** to see just the spells.
-Switch categories with **← / →** and press **/** to search the current category.
-Click a star or press **F** to pin a favorite. **Q** assigns a quick slot.
+In **R**, switch categories with **← / →**. **All** includes normal skills and solo spells. Choose **Cheat magic** to see just the spells. Click a star to pin a favorite. **Q** assigns a quick slot.
 
 Click a row or press **Enter** to use a normal skill or ready a spell.
 Readying is free. Check the casting instructions, MP preview and recovery on

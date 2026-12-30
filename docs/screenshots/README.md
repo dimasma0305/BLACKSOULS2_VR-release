@@ -1,5 +1,29 @@
 # Gameplay screenshots and upstream comparisons
 
+## Around Wonderland
+
+| Abandoned Station Hanover | Billingsgate Fish Market |
+| --- | --- |
+| ![A twisted tree and a creature on the edge of the clearing](hanover-clearing.jpg) | ![Stalls beside the wet street at the fish market](billingsgate.jpg) |
+| **Liddell Cemetery** | **Lutwidge Town** |
+| ![The chapel tower above the two sloping roofs](liddell.jpg) | ![The open lane below the iron grate](lutwidge.jpg) |
+
+### The alley roof in Lutwidge Town
+
+| Supported | Last bracket gone | Rewound |
+| --- | --- | --- |
+| ![The awning over the alley](awning.jpg) | ![The sky above the open alley](awning-fallen.jpg) | ![The awning and wall restored](awning-rewound.jpg) |
+
+These are Windows Electrobun captures from the scenery work leading to
+[v0.2.63](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/tag/v0.2.63).
+The Hanover and Billingsgate views come from earlier builds in that series.
+The cemetery and Lutwidge views show the final scenery changes. An isolated
+WebGPU session removed the four supporting wall sections in sequence, then
+rewound the collapse. The game rendered the scene at 1264 × 761. The capture
+tool saved these previews at 600 × 360.
+
+[Back to the story guide](../../README.md#in-the-story)
+
 ## Sandbox destruction and rewind
 
 ### The view across the lake
@@ -9,7 +33,7 @@
 | ![The tower under the stars, seen across the water](sandbox-shore.jpg) | ![A column of fire reflected in the lake as masonry lifts off the ground](sandbox-shockwave.jpg) |
 
 The two shots above share a viewpoint and show the same cast with ATK and MAT
-set to 78. The [closer view on the front page](sandbox-explosion.jpg) comes
+set to 78. The [closer view of Explosion](sandbox-explosion.jpg) comes
 from a separate run with both stats at 180.
 
 ### One tower, two strokes
