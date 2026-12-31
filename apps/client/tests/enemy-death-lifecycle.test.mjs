@@ -13,6 +13,7 @@ globalThis.addEventListener ||= () => {};
 const { Breakables } = await import('../src/combat/breakables.js');
 const { deathShape } = await import('../src/combat/enemy-death.js');
 const { ActionEnemy, CombatSystem } = await import('../src/combat/combat.js');
+const { CheatMagic } = await import('../src/combat/cheat-magic.js');
 const cmd = (code, parameters = [], indent = 0) => ({ code, parameters, indent });
 const page = (list, extra = {}) => ({ condition: {}, graphic: { tile_id: 0, character_name: 'Synthetic monster',
   character_index: 0, direction: 2, pattern: 1 }, move_type: 0, move_speed: 4, move_frequency: 3,
@@ -112,6 +113,63 @@ for (const delay of [0, 90]) test(`a distant lethal arrow preserves collapse thr
 });
 
 const pack = () => [2, 0, 1].map(x => ({ enemy_id: 1, x, y: 0, hidden: false }));
+
+test('a kill during Time Stop survives a long freeze and pays the victory branch once on thaw', async t => {
+  const { combat, state, enemy, ev, tick } = await environment(t);
+  combat.engage(ev, true);
+  combat.updateLogic();
+  const battle = combat.battles[0];
+  const clock = combat.cheat = new CheatMagic(combat);
+  clock.halt();
+  combat.applyUsableToEnemy(enemy, $data.skills[1], new THREE.Vector3());
+  assert.equal(enemy.state, 'dying');
+  for (let i = 0; i < 120; i++) tick(1 / 60);
+  assert.equal(state.system.escapeCount, 0);
+  assert.equal(battle.done, false);
+  assert.equal(enemy.timer, 0);
+  assert.equal(state.party.gold, 0);
+  clock.letGo();
+  for (let i = 0; i < 180; i++) tick(1 / 60);
+  assert.equal(enemy.state, 'dead');
+  assert.equal(state.system.winCount, 1);
+  assert.equal(state.party.gold, 7);
+  assert.equal(state.selfSw(1, ev.id, 'D'), true);
+  assert.equal(combat.allTargets().length, 0);
+});
+
+test('a last hit just before escaping cancels the retreat while the enemy collapses', async t => {
+  const { combat, state, enemy, ev, tick } = await environment(t, { y: 14 });
+  combat.engage(ev, true);
+  combat.updateLogic();
+  const battle = combat.battles[0];
+  battle.escapeTimer = 1.45;
+  combat.applyUsableToEnemy(enemy, $data.skills[1], new THREE.Vector3());
+  for (let i = 0; i < 120; i++) tick(1 / 60);
+  assert.equal(battle.result, 0);
+  assert.equal(state.system.escapeCount, 0);
+  assert.equal(state.party.gold, 7);
+});
+
+test('escape from a living enemy counts only elapsed battle time across Time Stop and slow motion', async t => {
+  const { combat, state, enemy, ev, tick } = await environment(t, { y: 14 });
+  combat.engage(ev, true);
+  combat.updateLogic();
+  const battle = combat.battles[0];
+  enemy.stationary = true;
+  const clock = combat.cheat = new CheatMagic(combat);
+  clock.halt();
+  for (let i = 0; i < 120; i++) tick(1 / 60);
+  assert.equal(battle.escapeTimer, 0);
+  clock.letGo();
+  clock.slow = 2;
+  for (let i = 0; i < 100; i++) tick(1 / 60);
+  assert.ok(battle.escapeTimer > 0 && battle.escapeTimer < 0.1);
+  assert.equal(battle.escapeTimer, battle.time);
+  for (let i = 0; i < 150; i++) tick(1 / 60);
+  assert.equal(battle.result, 1);
+  assert.equal(state.system.escapeCount, 1);
+  assert.equal(state.party.gold, 0);
+});
 
 test('a ranged hit on the second identical enemy carries its position and HP into one fight', async t => {
   const { combat, map, symbol, ev, arrow } = await environment(t, { damage: 10, members: pack(), y: 14 });

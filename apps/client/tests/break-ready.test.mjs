@@ -112,6 +112,49 @@ for (const vr of [false, true]) test(`${vr ? 'VR' : 'desktop'} readiness disappe
   frame(); assert.equal(visible(combat), false, 'hidden hands cannot leave a floating tip cue');
 });
 
+for (const [seconds, wear] of [[0.1, 1], [0.65, 2.5], [0.9, 3.25], [1.15, 4], [3, 4]]) {
+  test(`desktop and VR share charge timing and scenery power after ${seconds}s`, t => {
+    const { combat, input, frame } = environment(t);
+    const props = [], walls = [];
+    combat.breakables = { update() {}, swing: (_, power) => props.push(power) };
+    combat.breach = { update() {}, chaos: { on: true, ray(from, dir, reach, back, power) { walls.push(power); return true; } } };
+    input.mouse.buttons = 1; frame();
+    combat.updateCharge(seconds, true);
+    G.time += seconds - 0.1; input.mouse.buttons = 0; frame(0.1);
+    if (combat.swing) assert.ok(Math.abs(combat.swing.charge - combat.charge.level) < 1e-8);
+    if (!props.length) frame(0.08);
+    for (const contacts of [props, walls]) {
+      assert.equal(contacts.length, 1);
+      assert.ok(Math.abs(contacts[0] - wear) < 1e-8);
+    }
+  });
+}
+
+test('a VR swing during stopped time retains its charge through release and resolves scenery once', t => {
+  const { combat, input } = environment(t, true);
+  const props = [], walls = [], deferred = [];
+  combat.breakables = { swing: (_, power) => props.push(power) };
+  combat.breach = { chaos: { on: true, ray(from, dir, reach, back, power) { walls.push(power); return true; } } };
+  combat.fracture = { active: true, defer(fn) { deferred.push(fn); } };
+  combat.beginPlayerAction = () => ({});
+  combat.playerAttackSkill = () => $data.skills[13];
+  combat.skillByState = (_, skill) => skill;
+  combat.bonusSkillEligible = () => false;
+  combat.weaponLag.update = () => {};
+  let x = 1;
+  combat.weaponSegment = (base, tip) => { base.set(2, 1, 3); tip.set(x, 1, 1); };
+  input.btn.right[0] = true;
+  combat.updatePlayerAttack(1.2);
+  for (x = 2; x <= 3; x++) { G.time += 0.02; combat.updatePlayerAttack(0.02); }
+  assert.equal(deferred.length, 1);
+  assert.equal(props.length + walls.length, 0);
+  combat.updateCharge(0.1, false);
+  combat.fracture.active = false;
+  deferred[0]();
+  assert.deepEqual(props, [4]);
+  assert.deepEqual(walls, [4]);
+});
+
 test('holding Break alone never hits; a real desktop click and release still supplies the attack', t => {
   const { combat, input, frame, hold } = environment(t);
   const target = { hr: 0.2, worldPos: out => out.set(2, 0, 1.8) };

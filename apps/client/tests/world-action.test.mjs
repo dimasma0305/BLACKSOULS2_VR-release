@@ -28,10 +28,11 @@ function environment(t) {
   ray.position.set(0.5 * T + 0.3, 1.1, 0.5 * T);
   ray.rotation.y = -Math.PI / 2; ray.updateMatrixWorld(true);
   G.input.controllers.right = { ray };
-  const add = (x, y, priority = 0, list = [{ code: 126, indent: 0, parameters: [1, 0, 0, 1] }, { code: 0, indent: 0, parameters: [] }]) => {
+  const add = (x, y, priority = 0, list = [{ code: 126, indent: 0, parameters: [1, 0, 0, 1] }, { code: 0, indent: 0, parameters: [] }],
+    id = map.eventList.length + 1) => {
     const page = { condition: {}, graphic: { tile_id: 0, character_name: '!Flame', character_index: 0, direction: 2, pattern: 1 },
       move_type: 0, move_speed: 3, move_frequency: 3, priority_type: priority, trigger: 0, list };
-    const ev = new GameEvent(map.mapId, { id: map.eventList.length + 1, x, y, pages: [page] });
+    const ev = new GameEvent(map.mapId, { id, x, y, pages: [page] });
     map.events[ev.id] = ev; map.eventList.push(ev); return ev;
   };
   return { map, player, ray, add, awards };
@@ -71,6 +72,62 @@ test('the action cone reaches a nearby rendered support instead of its distant l
   assert.equal(player.actionCone({ x: 1, z: 0 }), null, 'below-priority items retain their 1.1-tile reach');
   ev.priorityType = 1; assert.equal(player.actionCone({ x: 1, z: 0 })?.ev, ev);
   ev.trigger = 1; assert.equal(player.actionCone({ x: 1, z: 0 }), null, 'the cone remains limited to action events');
+});
+
+function towerRoom(t) {
+  const setup = environment(t), { map, ray, add } = setup;
+  map.mapId = 160;
+  Object.assign(map.grid, { w: 60, h: 30 });
+  map.playerEdgePassable = (x, y, d) => x === 14 && y === 22 && d === 8;
+  Object.assign(map.playerChar, { fx: 14, fy: 22 });
+  map.playerChar.syncFromContinuous();
+  ray.position.set(14.5 * T + 0.2, 1.2, 22.5 * T);
+  ray.rotation.y = 0;
+  const portrait = add(14, 20, 1, [
+    { code: 231, indent: 0, parameters: [1, 'SyntheticPortrait'] },
+    { code: 0, indent: 0, parameters: [] },
+  ], 9);
+  return { ...setup, portrait };
+}
+
+for (const vr of [false, true]) test(`Sick Clock Tower portrait opens from the viewing square in ${vr ? 'VR' : 'desktop'}`, t => {
+  const { player, portrait, map, add } = towerRoom(t);
+  G.vr = vr;
+  const dial = add(13, 20, 1);
+  assert.equal(player.tryAction(), true);
+  assert.equal(portrait.starting, true);
+  assert.equal(dial.starting, false);
+  assert.equal(map.playerChar.direction, 8);
+  assert.equal(player.tryAction(), false, 'only one original event starts');
+  assert.equal(map.setupStartingEvent(), true);
+  assert.equal(map.interpreter.eventId, 9);
+});
+
+test('portrait reach requires a clear view and never extends the sign, keypad or door', t => {
+  const { player, portrait, map, add } = towerRoom(t);
+  G.vr = false;
+  const north = { x: 0, z: -1 };
+  assert.equal(player.actionCone({ x: -0.6, z: -0.8 }), null);
+  assert.equal(player.actionCone(north, undefined, { x: 15, y: 22 }), null);
+  const pass = map.playerEdgePassable;
+  map.playerEdgePassable = () => false;
+  assert.equal(player.tryAction(), false);
+  map.playerEdgePassable = pass;
+  const blocker = add(14, 21, 1, [{ code: 0 }]);
+  assert.equal(player.tryAction(), false);
+  blocker.through = true;
+  assert.equal(player.actionCone(north)?.ev, portrait);
+  const sign = add(14, 23);
+  map.playerChar.fy = 23; map.playerChar.syncFromContinuous();
+  assert.equal(player.tryAction(), true);
+  assert.equal(sign.starting, true);
+  assert.equal(portrait.starting, false);
+  sign.starting = false;
+  map.playerChar.fy = 22; map.playerChar.syncFromContinuous();
+  portrait.list = [{ code: 103 }, { code: 0 }];
+  assert.equal(player.tryAction(), false);
+  portrait.list = [{ code: 0 }];
+  assert.equal(player.tryAction(), false);
 });
 
 test('below-priority loot dispatches its real event once, and only the original interpreter grants the item', t => {

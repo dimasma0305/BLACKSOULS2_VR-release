@@ -42,7 +42,7 @@ export class RailDamage {
   }
   hit(x, y, nx, ny, d, power, from) {
     const c = this.chaos;
-    if (from.enemy || !(power > 0) || !this.candidate(x, y, nx, ny, d) || !c.on) return false;
+    if (from.enemy || !(power > 0) || !this.candidate(x, y, nx, ny, d) || !c.on || c.freeEdge(x, y, nx, ny)) return false;
     const id = this.id(x, y, nx, ny);
     let rail = this.damage.get(id);
     const floor = c.breach.ground(x, y);

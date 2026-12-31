@@ -21,7 +21,7 @@ const FACET = 'normalize(cross(dFdx(here), dFdy(here)))';
 const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 14, 10).scale(sx, sy, sz).translate(x, y, z);
 const bone = (r0, r1, a, b, seg = 9) => { const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b), l = from.distanceTo(to), g = new THREE.CylinderGeometry(r1, r0, l, seg, 3).translate(0, l / 2, 0); return g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize())).translate(...a); };
 // a heavy figure 1 high that walks along -Z. limb: 0 body, 1/2 its legs, 3/4 its arms, 5 its head; the second number: 1 under the knee or elbow
-const walker = v => v.shape('walker', () => {
+export const walker = v => v.shape('walker', () => {
   const parts = [], limbs = [], put = (l, d, g) => { parts.push(g); limbs.push([l, d]); };
   put(0, 0, ball(0.12, 0, 0.53, 0, 1.05, 0.8, 0.8)); put(0, 0, ball(0.13, 0, 0.64, -0.005, 1.0, 1.0, 0.76)); put(0, 0, ball(0.15, 0, 0.755, 0, 1.18, 0.82, 0.8)); put(0, 0, ball(0.075, -0.075, 0.775, -0.075, 1.1, 0.8, 0.7)); put(0, 0, ball(0.075, 0.075, 0.775, -0.075, 1.1, 0.8, 0.7)); put(0, 0, bone(0.06, 0.05, [0, 0.82, 0], [0, 0.89, -0.015]));
   put(5, 0, ball(0.066, 0, 0.94, -0.02, 0.9, 1.1, 1.05)); put(5, 0, ball(0.044, 0, 0.905, -0.05, 1, 0.7, 1)); put(5, 0, ball(0.05, 0, 0.955, 0.03, 1.1, 1.05, 0.9));

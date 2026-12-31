@@ -277,7 +277,7 @@ export class GameMap {
     if (!stoneCollision && (G.sandbox?.works?.shut(x, y) || G.sandbox?.works?.shut(x2, y2))) return false;       // (a building of loose stones - stoneworks.js)
     const hole = G.arena?.blocksCell?.(x2, y2) || G.arena?.shuts?.(x2, y2) ? null : G.breach?.edge(x, y, x2, y2) ?? null;   // (a hole broken through a wall - breach.js)
     if (hole !== null) return hole;
-    if (this.blockedCells?.has(x2 + y2 * g.w)) return false;
+    if (this.blockedCells?.has(x2 + y2 * g.w)) return !!G.breach?.chaos?.freeEdge?.(x, y, x2, y2);
     if (G.arena?.blocksCell(x2, y2)) return false;      // a way out walled with fog during a boss fight
     if (G.arena?.shuts?.(x2, y2)) return false;         // (beyond the ways a boss fight opened: a solid block - arena.js)
     // (the dark opened round a boss fight, a way it opened: open both ways between it and the floor)
@@ -285,10 +285,11 @@ export class GameMap {
     const bare = G.cleared?.edge(x, y, x2, y2) ?? null;      // (where something stood that is gone - breakables.js)
     if (bare !== null) return bare;
     const r1 = g.region(x, y), r2 = g.region(x2, y2);
-    if (PLAYER_BLOCK_REGIONS.includes(r2)) return false;
+    if (PLAYER_BLOCK_REGIONS.includes(r2)) return !!G.breach?.chaos?.freeEdge?.(x, y, x2, y2);
     if (SWITCH_PASS[r2] && G.state.sw(SWITCH_PASS[r2])) return true;
     if (SWITCH_PASS[r1] && G.state.sw(SWITCH_PASS[r1]) && g.passable(x2, y2, 10 - d, this.tilesAt(x2, y2, true))) return true;
-    return g.passable(x, y, d, this.tilesAt(x, y, true)) && g.passable(x2, y2, 10 - d, this.tilesAt(x2, y2, true));
+    return g.passable(x, y, d, this.tilesAt(x, y, true)) && g.passable(x2, y2, 10 - d, this.tilesAt(x2, y2, true)) ||
+      !!G.breach?.chaos?.freeEdge?.(x, y, x2, y2);
   }
 
   // ---- event starting / interpreter ----

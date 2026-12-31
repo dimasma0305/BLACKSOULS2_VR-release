@@ -34,6 +34,7 @@ export class Interpreter {
     if (this.movieHandle?.pending) G.movies?.clear(this.movieHandle);
     this.child?.terminate();
     this.movieHandle = null;
+    this.scenePicture = null;
     this.killMode = false;
     this.mapId = 0; this.eventId = 0; this.list = null; this.index = 0; this.battleBack = '';
     this.waitCount = 0; this.waitMode = ''; this.child = null; this.branch = {};
@@ -704,7 +705,14 @@ export class Interpreter {
     // VX Ace gives the troop its own Game_Screen. Common-event children share
     // that owner; an ended troop must never write into the map's picture IDs.
     if (troop && (!battle || battle.done)) return;
-    if (code === 231) G.screen.showPicture?.(this.params, battle);
+    if (code === 231) {
+      G.screen.showPicture?.(this.params, battle);
+      const owner = this.root || this;
+      if (owner.main && !troop) {
+        const id = this.params[0], pic = G.pictures?.pics?.get(id);
+        owner.scenePicture = pic ? { id, pic } : null;
+      }
+    }
     else if (code === 232) G.screen.movePicture?.(this.params, battle);
     else G.screen.erasePicture?.(this.params[0], battle);
     if (!troop) G.coop?.onPicture?.(this, code, this.params);

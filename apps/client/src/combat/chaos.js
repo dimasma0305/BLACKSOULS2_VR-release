@@ -10,12 +10,12 @@ import { allRound } from '../world/clearings.js';
 import { T } from '../world/debris.js';
 import { PIT } from '../world/craters.js';
 import { DIRS } from '../world/tunnels.js';
-import { isWater } from '../world/tiles.js';
+import { isWater, isWaterfall } from '../world/tiles.js';
 import { LAND } from '../world/land.js';
 import { excavation, excavationHeight, ruinGeometry } from '../world/ruins.js';
 import { sections, splitSection } from '../world/building-cuts.js';
 import { PLAYER_BLOCK_REGIONS, SWITCH_PASS } from '../world/mapanalysis.js';
-import { boatRole, sceneryBarrier, eventMaterial, tileBarrier } from '../entities/event-scenery.js';
+import { bladeTrap, boatRole, sceneryBarrier, eventMaterial, tileBarrier } from '../entities/event-scenery.js';
 import { cheatOf, enemyBlow } from '../game/skill-library.js';
 import { blastArrival, impact, radiusScale, SURFACES } from '../game/destruction-library.js';
 
@@ -26,6 +26,10 @@ const glass = [[134, 206, 255], [210, 240, 255]];
 export const invisibleBarrier = e => e.page && !e.erased && !e.through && e.priorityType === 1 &&
   !e.tileId && !e.characterName && e.symbolId == null;
 const decoration = e => sceneryBarrier(e, G.map?.sceneActors);
+const blade = e => bladeTrap(e, G.map?.sceneActors);
+// A move route sets x/y to the destination before the sprite gets there.
+const bladeX = e => G.map.wrapX(Math.round(e.realX ?? e.x));
+const bladeY = e => G.map.wrapY(Math.round(e.realY ?? e.y));
 export const eventBarrier = e => invisibleBarrier(e) || decoration(e);
 const inert = e => (e.tileId || e.characterName) ? decoration(e) && boatRole(e, G.map?.sceneActors) !== 'ferry' :
   invisibleBarrier(e) && !e.page.move_type && !(e.list || []).some(c => ![0, 108, 408].includes(c.code));
@@ -62,6 +66,7 @@ export class Chaos {
     if (this.loop) this.home = [G.map.wrapX(this.home[0]), G.map.wrapY(this.home[1])];
     this.nextSound = 0;
     this.crushed = new WeakMap();
+    clearEdgeCache();
   }
   get on() {
     return this.grid === G.map?.grid && !G.coop?.active && !G.coop?.phantom && !G.terrain?.set && this.loop === !!(G.map.loopX || G.map.loopY);
@@ -86,21 +91,55 @@ export class Chaos {
       Math.round(o.fx) === x && Math.round(o.fy) === y;
     return on(G.map.playerChar) || this.combat.enemies?.some(e => e.alive && on(e));
   }
+  restoreBlocked(b) {
+    // A moving blade may still reserve the next cell while drawn in this one.
+    return this.occupied(b.x, b.y) || (b.blade && this.occupied(b.blade.x, b.blade.y));
+  }
   hides(e) { return this.passes(e) && inert(e); }
+  brokenBlade(e) { return !!this.barriers.get(e)?.blade && this.passes(e); }
   sealed(x, y) { return G.arena?.blocksCell?.(x, y) || G.arena?.shuts?.(x, y); }
   current(e, b) {
     return b && b.page === e.page && b.list === e.list &&
-      (b.boat === 'drifting' || b.x === e.x && b.y === e.y) &&
+      (b.blade || b.boat === 'drifting' || b.x === e.x && b.y === e.y) &&
       (!b.boat || b.boat === boatRole(e, G.map?.sceneActors)) &&
-      b.tile === e.tileId && b.name === e.characterName && b.index === e.characterIndex && eventBarrier(e);
+      b.tile === e.tileId && b.name === e.characterName && b.index === e.characterIndex &&
+      (b.blade ? blade(e) : eventBarrier(e));
   }
   wreck(e) {
     const b = this.barriers.get(e);
     return !!(b?.boat === 'ferry' && b.broken && this.on && this.current(e, b) && !this.sealed(e.x, e.y));
   }
   passes(e) {
+    // Blank, stationary placeholders have no body in the 3D world. Recheck
+    // the live page so a replacement NPC or switch gate still owns its cell.
+    if (this.emptyEvent(e) && this.on && !this.sealed(e.x, e.y)) return true;
     const b = this.barriers.get(e);
     return !!(b?.broken && b.boat !== 'ferry' && this.on && this.current(e, b) && !this.sealed(e.x, e.y));
+  }
+  emptyEvent(e) {
+    return invisibleBarrier(e) && !controlled(e) && !e.moveRouteForcing && !e.moveType && inert(e);
+  }
+  // Called only for a rejected crossing. The original grid remains intact
+  // for scripted movement, event pages, map transfers and co-op.
+  reserved(x, y) {
+    const r = this.grid.region(x, y);
+    return SWITCH_PASS[r] || G.map.regionCalls?.[r] || G.view.analysis?.exits?.some(e => e.x === x && e.y === y) ||
+      G.map.eventList.some(e => e.x === x && e.y === y && e.page && !e.erased && !this.emptyEvent(e) && !this.hides(e));
+  }
+  clearFloor(x, y) {
+    const m = this.mesh;
+    if (m.isSolid(x, y) || m.isBlock?.(x, y) ||
+        m.isStackCell?.(x, y) || m.isRaisedTop?.(x, y) || m.isCliffAt?.(x, y) ||
+        this.grid.isCounter?.(x, y) || !this.safe(x, y)) return false;
+    const props = this.combat.breakables;
+    if (props?.byCell?.has(x + ',' + y) && !props.gone(x, y)) return false;
+    return !this.reserved(x, y);
+  }
+  freeEdge(x, y, nx, ny) {
+    if (!this.on || !this.grid.valid(x, y) || !this.grid.valid(nx, ny) ||
+        this.mesh.railFinish?.(x, y, nx, ny) || this.removed(x, y)?.guarded || this.removed(nx, ny)?.guarded) return false;
+    return this.clearFloor(x, y) && this.clearFloor(nx, ny) &&
+      Math.abs(this.breach.ground(x, y) - this.breach.ground(nx, ny)) <= 0.8;
   }
   near(x, y) {
     if (this.loop) { x = G.map.wrapX(x); y = G.map.wrapY(y); }
@@ -114,6 +153,9 @@ export class Chaos {
     return null;
   }
   forget(e) {
+    // A page change can turn an otherwise clear crossing into a gate,
+    // even when the previous page had no damage record.
+    clearEdgeCache();
     const b = this.barriers.get(e);
     if (!b) return;
     this.removeBarrier(e, b);
@@ -179,16 +221,17 @@ export class Chaos {
     let hit = false, broke = false, look;
     for (const e of events) {
       const boat = boatRole(e, G.map?.sceneActors);
-      if (!eventBarrier(e) || facade && !boat && !inert(e)) continue;
+      if (!eventBarrier(e) || this.emptyEvent(e) || facade && !boat && !inert(e)) continue;
       let b = this.barriers.get(e);
       if (!this.current(e, b)) {
         if (b) this.forget(e);
         b = { x, y, page: e.page, list: e.list, tile: e.tileId, name: e.characterName,
-          boat, blocking: boat !== 'ferry' && (e.priorityType === 1 || tileBarrier(e, this.grid)),
+          boat, blade: blade(e) ? e : null, blocking: boat !== 'ferry' && (e.priorityType === 1 || tileBarrier(e, this.grid)),
           index: e.characterIndex, wear: 0, history: [] };
         this.barriers.set(e, b);
       }
       if (b.broken) continue;
+      if (b.blade) { b.x = x; b.y = y; }
       if (!quiet && (e.tileId || e.characterName)) look = eventMaterial(e);
       hit = true;
       b.since = this.breach.time;
@@ -196,7 +239,7 @@ export class Chaos {
       b.wear += power || 1.2;
       if (b.wear < 1.2) continue;
       // Check before hiding this sprite so the detour cannot go through it.
-      if (b.blocking && b.boat !== 'drifting' && (!inert(e) || controlled(e))) this.scriptSides(b);
+      if (b.blocking && !b.blade && b.boat !== 'drifting' && (!inert(e) || controlled(e))) this.scriptSides(b);
       b.broken = broke = true;
       if (b.tile && b.blocking) clearEdgeCache();
     }
@@ -210,11 +253,21 @@ export class Chaos {
     }
     return hit;
   }
-  safe(x, y, structure = false) {
+  safe(x, y, structure = false, wading = false) {
     const m = G.view.mesh;
     return (!this.loop || !!G.view.loop?.copies?.length) && this.grid.valid(x, y) && !m.isVoid?.(x, y) && !m.isPit(x, y) && !m.isSlope?.(x, y) &&
-      (!isWater(this.grid.tile(x, y, 0)) || structure && !!this.grid.tile(x, y, 1) && !isWater(this.grid.tile(x, y, 1))) &&
+      (wading || !isWater(this.grid.tile(x, y, 0)) || structure && !!this.grid.tile(x, y, 1) && !isWater(this.grid.tile(x, y, 1))) &&
       !this.sealed(x, y) && !G.sandbox?.works?.has(x, y);
+  }
+  // A walkable A1 channel can meet a breached wall (Serpent God's Altar).
+  // Only the untouched bank gets this exception, never a demolished tile over
+  // deep water. Require the original passage flag facing the opening.
+  bank(x, y, nx, ny) {
+    const id = this.grid.tile(x, y, 0);
+    if (!isWater(id) || isWaterfall(id) || !this.safe(x, y, false, true) || this.blocked(x, y) ||
+        this.mesh.isSolid(x, y) || this.mesh.railFinish?.(x, y, nx, ny) || this.reserved(x, y)) return false;
+    const d = x !== nx ? G.map.wrapX(x + 1) === nx ? 6 : 4 : G.map.wrapY(y + 1) === ny ? 2 : 8;
+    return this.grid.passable(x, y, d, G.map.tilesAt(x, y, true));
   }
   blocked(x, y) {
     const r = this.grid.region(x, y);
@@ -235,22 +288,27 @@ export class Chaos {
     if (!a && !b && !rail) return null;
     if (SWITCH_PASS[this.grid.region(x, y)] || SWITCH_PASS[this.grid.region(nx, ny)]) return null;
     // Retain the usual shore, staircase and drop rules beside a floor tile.
-    if (!this.safe(x, y) || !this.safe(nx, ny)) return a?.wall || b?.wall ? false : null;
+    if ((!this.safe(x, y) && (a || !b || !this.bank(x, y, nx, ny))) ||
+        (!this.safe(nx, ny) && (b || !a || !this.bank(nx, ny, x, y)))) return a?.wall || b?.wall ? false : null;
     if (rail && (G.map.tilesAt(x, y, true) || G.map.tilesAt(nx, ny, true))) return null;
     // A broken chair on otherwise open floor cannot clear an adjoining fence.
     if (!rail && !a?.wall && !b?.wall) {
       const d = x !== nx ? G.map.wrapX(x + 1) === nx ? 6 : 4 : G.map.wrapY(y + 1) === ny ? 2 : 8;
       if (this.rails.candidate(x, y, nx, ny, d)) return null;
     }
-    const open = (i, j) => !G.view.mesh.isSolid(i, j) && !this.blocked(i, j);
+    const open = (i, j) => !G.view.mesh.isSolid(i, j) && (!this.blocked(i, j) || this.clearFloor(i, j));
     return !!(a || open(x, y)) && !!(b || open(nx, ny)) && Math.abs((a?.floor ?? this.breach.ground(x, y)) - (b?.floor ?? this.breach.ground(nx, ny))) <= 0.8;
   }
   // Do not change an event page or erase it. Blank stationary blockers and
   // inert tile decorations disappear only while that very page is inert.
   events(x, y) { return G.map.eventList.filter(e => !e.erased && e.page && e.x === x && e.y === y); }
-  clearTile(x, y, from, { force = false, quiet = false, power = 0, barrierOnly = false, slice = false } = {}) {
+  clearTile(x, y, from, { force = false, quiet = false, power = 0, barrierOnly = false, slice = false, skipBlades = false } = {}) {
     if (!this.on || !this.grid.valid(x, y) || this.sealed(x, y)) return false;
-    const events = this.events(x, y);
+    const events = G.map.eventList.filter(e => {
+      if (e.erased || !e.page) return false;
+      if (e.trigger !== 2 || e.moveType !== 3 || !blade(e)) return e.x === x && e.y === y;
+      return !skipBlades && bladeX(e) === x && bladeY(e) === y && !this.brokenBlade(e);
+    });
     // Enemies can tear down masonry. Event barriers and invisible edges
     // stay under player control, and enemy rubble never casts a player hit.
     if (from.enemy && (events.length || !this.mesh.isSolid(x, y))) return false;
@@ -262,8 +320,8 @@ export class Chaos {
       return this.strike(events.filter(e => !e.tileId || m.joinedEvents.get(e.id) !== e.tileId),
         x, y, from, power, quiet, slice && wall);
     const hit = this.strike(events, x, y, from, power, quiet, slice && wall);
-    // A floating object owns its body, never the riverbed or a pier beneath it.
-    if (events.some(e => boatRole(e, G.map?.sceneActors))) return hit;
+    // A floating or swinging object owns its body, never the ground below.
+    if (events.some(e => blade(e) || boatRole(e, G.map?.sceneActors))) return hit;
     const previous = this.removed(x, y);
     if (previous?.guarded && force && b?.gone(x, y) && !this.anchored(x, y, events) && this.safe(x, y)) {
       previous.guarded = false;
@@ -529,11 +587,12 @@ export class Chaos {
     this.rails.update();
     for (const [e, b] of this.barriers) {
       if (!this.current(e, b)) this.forget(e);
+      else if (b.blade) { b.x = bladeX(e); b.y = bladeY(e); }
       else if (b.boat === 'drifting') { b.x = e.x; b.y = e.y; }
     }
     if (this.restore.size) {
       const free = new Set();
-      for (const tile of this.restore) if (!this.occupied(tile.x, tile.y)) {
+      for (const tile of this.restore) if (!this.restoreBlocked(tile)) {
         this.restore.delete(tile);
         free.add(tile);
       }
@@ -571,6 +630,7 @@ export class Chaos {
       const top = G.solidTopAt(x, y) * T, floor = this.cell(px, py)?.floor ?? this.breach.ground(px, py);
       const barrierOnly = top !== -Infinity && at.y > top + 0.1;
       const from = { ...at, face: DIRS[d], faceId: d, floor, enemy: !!caster };
+      if (!caster && this.blocked(x, y) && this.freeEdge(px, py, x, y)) continue;
       if (!barrierOnly && at.y >= floor - 0.15 && at.y <= floor + 2.5 && this.rails.hit(px, py, x, y, d, wear, from)) return true;
       if ((!barrierOnly || at.y <= floor + 2.5) && this.clearTile(x, y, from, { power: wear, barrierOnly })) return true;
       if (top > at.y) return false;
@@ -612,8 +672,17 @@ export class Chaos {
     const depth = power < 4 ? 1 : Math.floor(power);
     const buildings = new Map();
     const count = Math.ceil(Math.min(o.half, fan * o.to) / (T * 0.45));
-    const barriers = new Set(G.map.eventList.filter(e => !e.erased && e.page && !e.through &&
-      (e.priorityType === 1 || e.tileId)).map(e => key(e.x, e.y)));
+    const barriers = new Set(), blades = new Map();
+    for (const e of G.map.eventList) {
+      if (e.erased || !e.page) continue;
+      if (blade(e)) {
+        if (this.brokenBlade(e)) continue;
+        const k = key(bladeX(e), bladeY(e));
+        if (!blades.has(k)) blades.set(k, []);
+        blades.get(k).push({ e, page: e.page });
+        barriers.add(k);
+      } else if (!e.through && (e.priorityType === 1 || e.tileId)) barriers.add(key(e.x, e.y));
+    }
     // Step between tile boundaries so even a thin corner of wall stops a ray.
     for (let i = -count; i <= count; i++) {
       const side = count ? i * fan / count : 0;
@@ -685,7 +754,14 @@ export class Chaos {
         if (this.breach.chaos !== this) return;
         if (rail) this.rails.hit(...rail, power, o);
         else if (ground) this.dent(x, y, power);
-        else this.clearTile(x, y, from, { power, barrierOnly });
+        else if (blades.has(key(x, y))) {
+          // Keep the blade caught by the drawing, even if it has moved by
+          // the time the cut arrives. Never transfer the cut to a new page.
+          for (const { e, page } of blades.get(key(x, y))) {
+            if (this.on && e.page === page && blade(e) && !this.sealed(bladeX(e), bladeY(e)))
+              this.strike([e], bladeX(e), bladeY(e), from, power, false, false);
+          }
+        } else this.clearTile(x, y, from, { power, barrierOnly, skipBlades: true });
       });
     }
     for (const group of sections(blocks.sort((a, b) => a.wy - b.wy || a.wx - b.wx))) {
@@ -821,7 +897,7 @@ export class Chaos {
       p.y += e.hover || 0;
       if (Math.abs(p.y - at.y) > 2.5 || Math.hypot(p.x - at.x, p.z - at.z) > r + e.hr * T) continue;
       this.crushed.set(e, this.breach.time + 0.45);
-      this.combat.applyUsableToEnemy(e, enemyBlow(cheatOf('wind'), 0.24), at, { seen: true, canCounter: false, canReflect: false, knock: 0 });
+      this.combat.applyUsableToEnemy(e, enemyBlow(cheatOf('wind'), 0.24), at, { seen: true, canCounter: false, canReflect: false, knock: 0, environmental: true });
     }
   }
   undo(since, within = null) {
@@ -829,7 +905,7 @@ export class Chaos {
     this.rails.undo(since, within);
     for (const [e, b] of this.barriers) {
       if (b.since < since || within && !within(b)) continue;
-      if (b.blocking && b.broken && this.occupied(b.x, b.y)) {
+      if (b.blocking && b.broken && this.restoreBlocked(b)) {
         if (!within) {
           b.restoreSince = Math.min(since, b.restoreSince ?? Infinity);
           this.restore.add(b);

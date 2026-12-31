@@ -6,6 +6,14 @@
 
 The following are design goals and evaluation methods. The [mechanics guide](game-mechanics.md) records the rules currently in the game.
 
+## Scene playback
+
+Run the same conversation normally and with Skip scene. Stop at the first decision, check the prompt, then choose the same answer. Compare the resulting items and switches and confirm the next conversation starts at normal speed. Repeat with a number prompt, a forced walk and a VR controller. In a picture scene, compare the centre of a stationary image before, during and after a choice.
+
+## Clock Tower portrait
+
+Read the floor message, step forward once and examine the portrait from the centre of the corridor. Try again at the wall. Both positions should open the same picture without spending MP or a Bonus Action. Check that aiming away, a blocked approach or an inactive page prevents the extra reach. After solving the puzzle, use the door from its original square.
+
 ## Cathedral and gatehouses
 
 In Liddell Cemetery, break a section of the outer roof and check the central windows and doorway. Rewind and approach the door again. At each raised gate, aim below the bars, then at the bars, then at one pier. Compare a precise cut with a blast at the same stats. Leave one support intact, then break it and rewind from the lane below. Check both sides of the arch and the original interaction. In Lutwidge, also check the brackets under the projecting roof and the path beneath it. Repeat in VR using the same MP and equipment.
@@ -106,6 +114,8 @@ In the Torture Chambers, break a middle iron maiden, step onto the flagstones an
 
 In Queensland, shoot through an arch at chest height, then aim at the arch itself. Check the posts and garland disappear together and rewind with an open lane. Strike the carousel from both sides and check the adjacent rides. On a ship, compare a hit on one crate with a broad strike along the rail. A destroyed lookout should leave open water below and no new walking route. In the Slaughterhouse, damage one support and one grate. Cross the dent, rewind and repeat from the far side. Keep attack prices, story triggers and original ladder routes unchanged.
 
+On the Atrium and Chaos Dungeon crossings, compare timing a free run between swings with spending 22 base MP on a Cleave across several axes. A single targeted strike should leave neighboring axes dangerous. Test the backswing, a hit directly over the paving and a delayed cut while the axe moves. Rewind while standing in the swing, step clear and check that contact damage returns. Repeat with desktop and VR controls.
+
 In the Atrium, strike the middle of the stone crossing and then one outer course. Check the edge breaks with the paving, both landings remain reachable and the walking height returns on rewind. In Jubjub’s Nest, check that the view through the rail is clear and the intact rail still blocks movement. Compare a Blast on a snowy rooftop with a precise hit on a nearby planter. Only a hit reaching the wall should remove its roof section. Check the doorway after rewind.
 
 Walk the snowy boardwalk in both versions of White Castletown. Cut one rail, hit the boards and rewind each hit. Check both ends for extra collision and look up from the street under the raised crossing. In the Crimean Nursing Graveyard, break a chair beside its neighbour, cut one iron section between stone posts and knock out a wall behind a grille. Rewind after each hit and check the gaps, adjacent targets and paths.
@@ -130,7 +140,7 @@ At White Castletown compare a low swing under the crossing with a high strike in
 
 In White Castletown cut one side of the striped tent where it overlaps the hoist. Check that the hoist stands, then rewind and try the hanging basket. Walk across the Ship Graveyard pier in both directions before and after breaking a post. In HMS Erebus aim at the mast from the aisle. Verify the deck beneath the mast and the aisle remain distinct. Rewind the base from outside its footprint. At the Queensland noticeboard, read both notices before and after a high cut across the trim. Test both desktop and headset aiming. Watch for a missing interaction, an orphaned upper tile or a new passage through an unrelated wall.
 
-At Sick Clock Tower, hit a turning wheel, a traveling saw and a stopped saw. The moving trap should keep its route and contact damage. Rewind the wheel and check its support, collision and event page. Under the Crypt switch, look up from the floor and operate it normally. Check the Fairy Jail lock before and after the story event. In the graveyard, strike each end of a long bath in separate runs. One hit should affect the whole fixture at the usual skill cost. Compare the same actions in desktop and headset play.
+At Sick Clock Tower, hit a turning wheel, a traveling saw and a stopped saw. Compare a light hit with a second hit that reaches 1.2 wear. The moving trap should hurt until broken. Verify that the original switch still stops the saws. Rewind the wheel and check its support, collision and event page. Under the Crypt switch, look up from the floor and operate it normally. Check the Fairy Jail lock before and after the story event. In the graveyard, strike each end of a long bath in separate runs. One hit should affect the whole fixture at the usual skill cost. Compare the same actions in desktop and headset play.
 
 Try a short Cleave across a single snow-covered grave and a second cut along the entire row. Check which stones fall and which cells reopen after each stroke. Rewind both cuts. Repeat from each side of a market fence with a separate object in front. Keep the intervening wall effective. In Ripon Grand Cathedral cut through a pedestal, then change the statue through the original event. Check that the new form stands intact. At White Castletown try the gate both closed and open, including a low swing through the open centre. No scenery change should add an MP charge, flip a switch or award a second reward.
 
@@ -190,13 +200,21 @@ The [passive recovery rules](game-mechanics.md#passive-hp-and-mp-recovery) make 
 
 Check the same wounded character standing still, moving 20 tiles and fighting. Turn off sandbox Free Magic. Verify that increasing max HP or MP alone gives no recovery. Equip HP regeneration gear, then replace it with an MP regeneration ring and verify that only the matching resource recovers. Verify that Time Stop still pays upkeep while timed gear recovery is suspended.
 
-## Comparing the spell book to an ordinary swing
+## Comparing attacks over time
 
-Fast, cheap attacks can stay near a basic hit. Aim for roughly 0.5–1.5 swings for quick hits, 2–4 for standard casts or a second of sustained contact, 2–3 per Cleave stroke, 5–10 for heavy casts and 10–25 for finishers. These are tuning targets. Gear, charge, defense, area coverage and the number of contacts change their value. A single soldier strike or defensive shove can be weak. Check a whole summon or the protection bought with that MP before raising individual hits.
+Compare critical hits with the same gear, critical evasion and difficulty. With 5% CRI and no evasion, a 13% chance to deal triple damage adds 26% to expected damage before rounding. On a weapon art check that the swing bonus only counts once. Compare a single explosion with repeated ticks over several casts so a lucky hit does not determine the result. Keep the comparison of raw noncritical damage separate.
 
-[All 49 spell comparisons at levels 1, 30 and 99](benchmarks/spell-damage.csv) use the same weapon and a neutral target with 20 DEF and MDF. At level 1 with 45 ATK and 10 MAT an uncharged swing still deals 140. Full Explosion rose from 60 to 930 for 32 MP, one Cleave stroke from 76 to 346 for a 22 MP cast, and ten Final Light ticks from 40 to 400 for a 52 MP cast. Lightning still trades power for speed and range at 134 damage for 5 MP. A boss with the same defenses takes the same damage. Check a real boss with phase changes and an elemental resistance before drawing conclusions about kill times.
+For melee, compare a held attack against the number of quick swings that fit in the same opening. Keep the quick swing useful for a brief opening or low stamina. A full charge should reward committing to a vulnerable windup. Check the first heavy threshold and full charge against a fresh enemy, then punish a staggered enemy before it gets up. At full charge a single attack can remove at most 30% (45% on a critical) of a fresh stagger gauge even if the weapon repeats. Verify a starter character still needs several blows against masonry. Rewind both a chipped wall and an open passage.
+
+Test incoming criticals at idle, during windup and behind a guard. One direct critical should interrupt an idle character. At normal weapon pace, a charging character has enough poise for one such hit. Verify that a second critical immediately after a stagger cannot lock out recovery. Test several rapid spell criticals near a wall and rewind the damage. Watch for duplicate rewards, extra spell casts or a critical from falling rubble.
+
+Compare a cast to the swings possible during its charge and recovery. A light weapon can land almost three swings a second. Aim for about 5–6 shares per second on a well-aimed direct spell. A long private cooldown should buy extra burst while leaving room to weave in attacks. Judge summons, area control and defensive moves by their whole effect. Keep basic swings useful when conserving MP, dodging between hits or fighting a resistant enemy.
+
+[All 52 spell comparisons at levels 1, 30 and 99](benchmarks/spell-damage.csv) use the same weapon and a neutral target with 20 DEF and MDF. At level 1 with 45 ATK and 10 MAT an uncharged swing still deals 140. Full Explosion rose from 930 to 2,480 for 32 MP, one Cleave stroke from 346 to 692 for a 22 MP cast, and ten Final Light ticks from 400 to 930 for a 52 MP cast. Lightning rose from 134 to 186 for 5 MP. A boss with the same defenses takes the same damage. Check a real boss with phase changes and an elemental resistance before drawing conclusions about kill times.
 
 Keep Free Magic off. Compare early releases, misses, held costs and a full 100 MP pool. Check for early one-shots and whether a second heavy cast leaves room for defense. These contact totals exclude extra damage from fires, falls and collapsing structures.
+
+The three laws trade differently. Weight of the Sky costs more than Explosion for fewer shares (20 to 24) and buys width, pinned foes and level ground. Folded Space deals little and is priced as movement: 10 MP to be elsewhere, 26 MP for a way back. Echoing Moment has no damage of its own. For 3 MP a plain swing gains 1.8 more swings spread over a second, so it pays in long fights, for slow heavy weapons and for foes that stay where they are. A foe that steps away makes the repeats miss. Watch three things in play: a fully charged swing with the loop on (6 strikes become 16.8), skills that cost no MP, and whether three repeats of a multi-hit weapon keep a normal foe from ever acting.
 
 ## Checking the renderer
 
@@ -230,11 +248,13 @@ Before adding or tuning a move, write one sentence in the player's voice. For ex
 | Cleave | Precise lines reward aim and positioning | A miss wastes a paid drawing. Stone and defended targets can survive. |
 | Explosion | A large payoff against clustered targets | Charging creates risk. Moving targets may escape. |
 | Time Fracture | Spend earned actions to rescue a bad position or execute a planned sequence | Using one charge now gives up the chance to bank a longer window |
-| Time Stop | Spend MP to reverse enemy movement, incoming shots, water and scenery damage | Upkeep competes with the next spell. HP loss and completed kills stand. |
+| Time Stop | Spend MP to reverse enemy movement, incoming shots, water and scenery damage | Upkeep competes with the next spell. HP loss and completed kills stand. You can reposition for a retreat, but the escape timer waits for time to resume. |
 
 If a move is fastest, safest, cheapest and strongest at once, first identify which advantage makes it fun. Keep that advantage and adjust one of the others. If a move is rarely chosen, watch whether the player noticed it, understood it and could aim it before increasing damage.
 
 ## Preserve the game's difficulty curve
+
+Chaos Dungeon ties difficulty to layers so taking a shortcut saves travel time without avoiding the next increase. Compare a normal descent from layer 9 to 10 with a jump from 9 to 12. Both should reach Depth 1. Resume a suspended layer 22 run at Depth 0 and check for one message, Depth 2 and difficulty 2 on the next descent. Check that layer 29 holds and 30 advances. Repeat across layer 100 before and after clearing the boss gate, then check the cap at 190. Confirm the Space-Time Dungeon still follows its own events.
 
 Test solo destruction with an old settings file that disabled Chaos. Verify that the spell book starts on a spell and that wall damage works on arrival, after rest and after returning from co-op. Use the same stats and target for each comparison.
 
@@ -320,7 +340,9 @@ On sandbox map 9990, aim at the sand at tile (13, 23). Compare a small blast, a 
 
 ## Check map damage
 
-Keep an aimed cut useful when a blast would remove too much cover. In Fuming Forest (Map 47), face east from (11, 3). Hit one span and check both faces, walk through, then try the next span. Rewind with a body in the gap and step away. The opening should close when clear. Repeat on an unmarked directional block. Two 0.6 wear hits from opposite sides should open one crossing. A solid wall still needs 4 wear. Use the usual skill costs and stats for playtesting. Direct wear injection only tests collision.
+At Serpent God's Altar, break the west wall beside the channel. Walk across its former base in both directions, step away and rewind. Check that the wall blocks the crossing again and that the five south exits to Ripon Grand Cathedral stay reachable. Repeat beside deep water and a locked gate to check that neither grants passage.
+
+Keep an aimed cut useful when a blast would remove too much cover. In Fuming Forest (Map 47), face east from (11, 3). Hit one span and check both faces, walk through, then try the next span. Rewind with a body in the gap and step away. The opening should close when clear. Two 0.6 wear hits from opposite sides should open one visible span. Walk across an unmarked edge on clear ground without using an attack. Try the same crossing after rewind. Check that a closed switch gate, a ledge or a transfer still controls its own route. Allow a wall to close around the player after a step, hold movement for 0.8 seconds and verify the return to the previous safe cell. A solid wall still needs 4 wear. Use the usual skill costs and stats for playtesting. Direct wear injection only tests collision.
 
 In Lutwidge Town, try a stationary prop over a floor tile. Compare a shot and a walking attempt before the hit, after destruction and after rewind. A second blocker underneath must keep working. Test a switch change in the gap as well. Check that an NPC, a chest or a new event page stays visible and usable. On the shore, cut or burn a patch of reeds, rewind and look along the waterline for floating stems.
 
@@ -387,7 +409,7 @@ Keep Free Magic off for economy tests. Give the blade and spell specialists the 
 ### Five short playtests
 
 1. **The last 32 MP.** At a normal cost rate, offer a group of enemies and a second threat just beyond it. The player can afford one Explosion, one Cleave plus two Lightning casts, or six Lightning casts with 2 MP left. Try each route. Count surviving enemies, incoming hits and resources left for the second threat. This is a test budget, independent of starting MP.
-2. **The wall and the enemy.** Put a fragile prop, a simple invisible blocker, masonry and an enemy in view. Compare a narrow cut with a wide one. Count strokes and paid drawings separately. Try a survivor, a lethal hit, Grit and revival. Check which rewards fired. A wide cut should reward lining up targets.
+2. **The wall and the enemy.** Put a fragile prop, a timber rail, masonry and an enemy in view. Compare a narrow cut with a wide one. Count strokes and paid drawings separately. Try a survivor, a lethal hit, Grit and revival. Check which rewards fired. A wide cut should reward lining up targets.
 
    Test the same facade at 10 ATK and 10 MAT at level 1, then at 100 of both at level 30. The starter needs four strokes. The stronger character can split four consecutive wall cells with one ray. Aim at a thick wall, a doorway and a second building across an alley. Power should reward lining up a cut through the first structure while the alley limits collateral damage. Draw a cross, cut a fallen half again and rewind. Check for floating lintels, duplicate debris, blocked transfers and changes to the quest page. Repeat beside water and across a looping seam.
 3. **One charge or four.** Spend one charge to escape a telegraphed attack. Then bank four and combine movement and attacks. Test early release, a missed cut, insufficient MP and a transfer. Look for duplicate hits, free actions, frozen enemies after release or a charge earned by a bonus action.

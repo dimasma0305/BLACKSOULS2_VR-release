@@ -5,6 +5,7 @@ import { G, applySettings } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { blastArrival } from '../src/world/cheat-forms.js';
 import { blastRadii, footprint, impact } from '../src/combat/impact.js';
+import { criticalImpact, swingWear } from '../src/game/destruction-library.js';
 import { planBreach, canWalk, wallToughness, tunnelGeometry, setHoles, BREACH, HOLE } from '../src/world/tunnels.js';
 import { PIT, planCrater, dig, dip, dipOf, craterGeometry } from '../src/world/craters.js';
 import { DUG, FLAT, LAND, showLand } from '../src/world/land.js';
@@ -17,6 +18,7 @@ const { ActionEnemy, CombatSystem } = await import('../src/combat/combat.js');
 const { MapGrid } = await import('../src/world/mapmesh.js');
 const { edgeOpenCached, clearEdgeCache, lineOfSight } = await import('../src/world/collision.js');
 const { GameMap, PlayerChar } = await import('../src/world/gamemap.js');
+const { GameEvent } = await import('../src/entities/character.js');
 const { Player } = await import('../src/entities/player.js');
 const T = 1.5, FLOOR = 2816, WALL = 2864, WATER = 2048;
 const STEP = { 2: [0, 1], 4: [-1, 0], 6: [1, 0], 8: [0, -1] };
@@ -159,6 +161,42 @@ test('Chaos wears down a sealed wall, opens both axes and restores a safe return
   assert.equal(map.playerEdgePassable(2, 1, 6), false);
 });
 
+test('full charge breaks one wall at level 38, respects starter stats and rewinds the opening', t => {
+  const { breach, map } = place(t, SHUT);
+  const actor = { atk: 107, mat: 67, level: 38 };
+  G.state.party = { leader: () => actor };
+  map.playerChar.moveto(2, 1);
+  breach.startChaos();
+  const head = new THREE.Vector3(2.5 * T, 1.2, 1.5 * T), aim = new THREE.Vector3(1, 0, 0);
+  const strike = power => breach.chaos.ray(head, aim, 2, 0, power);
+  for (const [power, needed] of [[1, 4], [2, 2], [swingWear(0.5), 2], [swingWear(1), 1]]) {
+    for (let n = 0; n < needed; n++) {
+      assert.equal(map.playerEdgePassable(2, 1, 6), false);
+      assert.equal(strike(power), true);
+    }
+    assert.equal(map.playerEdgePassable(2, 1, 6), true);
+    breach.undo(-Infinity, []);
+    assert.equal(map.playerEdgePassable(2, 1, 6), false);
+    assert.equal(breach.worn.size, 0);
+  }
+  Object.assign(actor, { atk: 45, mat: 10, level: 1 });
+  strike(swingWear(1));
+  assert.equal(map.playerEdgePassable(2, 1, 6), false);
+  breach.clear();
+});
+
+test('a charged ground stroke deepens one furrow without lengthening its path', t => {
+  const { breach } = place(t, SHUT);
+  breach.startChaos();
+  const cuts = [];
+  breach.trenchesSoon = list => cuts.push(...list);
+  const head = new THREE.Vector3(1.5 * T, 1.5, 2.5 * T);
+  const stroke = { x: head.x, y: 0, z: head.z - 0.5, n: [1, 0, 0], d: [0, 0, -1] };
+  for (const power of [1, swingWear(1)]) assert.ok(breach.furrow(stroke, head, 0, power));
+  assert.deepEqual(cuts.map(([, c]) => [c.half, c.r, c.depth]), [[0.72, 0.3, 0.3], [0.72, 0.6, 0.6]]);
+  breach.clear();
+});
+
 test('starter stats chip stone, stronger stats open it, and mending removes unfinished wear', t => {
   const { breach, blow } = place(t, SHUT);
   const actor = { atk: 10, mat: 10, level: 1 };
@@ -281,6 +319,57 @@ test('Chaos keeps growing past full reach and applies projectile wear from the a
   assert.ok(!breach.cell(3, 1));
   assert.ok(shot(1));
   assert.ok(breach.cell(3, 1));
+  breach.clear();
+});
+
+test('critical impacts wear nearby stone, merge same-frame ground jobs and rewind for either caster', t => {
+  const ev = barrier(2, 2, 1);
+  const { breach } = place(t, ROOMS, { events: [ev] });
+  breach.startChaos();
+  const actor = { level: 1, atk: 45, mat: 10 }, caster = { level: 38, atk: 107, mat: 67 };
+  G.state.party = { leader: () => actor };
+  const skill = { hit_type: 1, damage: { type: 1 } };
+  const spot = new THREE.Vector3(2.5 * T, 0, 1.5 * T);
+  const dents = [];
+  breach.craterSoon = (...args) => dents.push(args);
+  const strike = (charge, enemy) => {
+    criticalImpact({ breach }, skill, spot, charge, enemy);
+    breach.chaos.work.finish();
+  };
+  strike(0, caster); strike(0, caster);
+  assert.equal(dents.length, 1);
+  assert.equal(dents[0][3].caster, caster);
+  assert.equal(breach.chaos.barriers.size, 0);
+  assert.equal(ev.starts, 0);
+  assert.ok(!breach.cell(3, 1));
+  strike(0, caster);
+  assert.ok(breach.cell(3, 1));
+  breach.undo(-Infinity, []);
+  assert.ok(!breach.cell(3, 1));
+  strike(1);
+  assert.equal(dents.length, 2);
+  assert.equal(dents[1][1], 1.1);
+  assert.ok(!breach.cell(3, 1), 'the starter uses their own weaker impact');
+  breach.clear();
+});
+
+test('critical terrain contacts lower real footing and rewind removes both the dent and its batch', t => {
+  const { breach } = place(t, Array(20).fill('.'.repeat(20)));
+  breach.startChaos();
+  const at = { x: 10.5 * T, z: 10.5 * T, y: 0 };
+  const skill = { hit_type: 2, damage: { type: 1 } };
+  const caster = { atk: 107, mat: 67, level: 38 };
+  G.state.party = { leader: () => caster };
+  for (const source of [undefined, caster]) {
+    criticalImpact({ breach }, skill, at, 0, source);
+    criticalImpact({ breach }, skill, at, 0, source);
+    breach.chaos.work.finish(); breach.works.finish();
+    assert.equal(breach.craters.length, 1);
+    assert.ok(G.floorAt(10, 10) < 0);
+    breach.undo(-Infinity, []);
+    assert.equal(G.floorAt(10, 10), 0);
+    assert.equal(breach.craters.length, 0);
+  }
   breach.clear();
 });
 
@@ -853,17 +942,23 @@ test('Cleave catches a barrier over a low counter and at a slope without removin
   breach.clear();
 });
 
-test('Chaos breaks invisible floor and event blockers without changing the grid or a scripted page', t => {
+test('empty blockers need no attack, while a scripted page still needs a hit', t => {
   const ev = { page: {}, priorityType: 1, list: [{ code: 0 }], x: 3, y: 1 };
   const story = { ...ev, x: 4, list: [{ code: 101 }] };
   const { breach, map, blow } = place(t, ['......', '......', '......'], { events: [ev, story] });
   map.blockedCells = new Set([8]);
   assert.equal(map.playerEdgePassable(1, 1, 6), false);
   breach.startChaos();
-  assert.ok(blow(1, 1, 6));
   assert.ok(map.playerEdgePassable(1, 1, 6));
-  assert.ok(blow(2, 1, 6));
+  assert.ok(map.playerEdgePassable(2, 1, 4));
+  assert.equal(blow(1, 1, 6), false);
+  assert.equal(blow(2, 1, 6), false);
   assert.ok(breach.chaos.hides(ev));
+  assert.equal(breach.chaos.barriers.size, 0);
+  assert.equal(breach.chaos.passes(story), false);
+  ev.event = { pages: [ev.page, {}] };
+  assert.equal(breach.chaos.passes(ev), false);
+  delete ev.event;
   assert.equal(blow(3, 1, 6), true);
   assert.ok(breach.chaos.passes(story));
   assert.ok(!breach.chaos.hides(story));
@@ -872,6 +967,25 @@ test('Chaos breaks invisible floor and event blockers without changing the grid 
   breach.clear();
   assert.equal(map.playerEdgePassable(1, 1, 6), false);
   assert.equal(ev.erased, undefined);
+});
+
+test('a player enclosed by bare flags can walk out without changing quest routes or buying a hit', t => {
+  const { breach, map, mesh } = place(t, ['.....', '.....', '.....']);
+  const g = map.grid;
+  g.data[7] = FLOOR + 1; g.flags[FLOOR + 1] = 15;
+  const player = Object.create(Player.prototype);
+  map.playerChar.moveto(2, 1);
+  assert.ok(player.slideTo(2, 1, 3, 1)[0] < 2.5);
+  breach.startChaos();
+  assert.ok(player.slideTo(2, 1, 3, 1)[0] > 2.9);
+  assert.equal(g.passable(2, 1, 6), false);
+  assert.equal(map.passableFor({ isPlayer: false }, 2, 1, 6), false);
+  assert.equal(lineOfSight(2, 1, 3, 1), true);
+  breach.chaos.undo(-Infinity);
+  assert.ok(map.playerEdgePassable(3, 1, 4));
+  mesh.isSolid = x => x === 2;
+  assert.equal(map.playerEdgePassable(3, 1, 4), false);
+  breach.clear();
 });
 
 function barrier(trigger, x = 3, y = 1) {
@@ -901,7 +1015,93 @@ test('inert cannon, snow and bars break and rewind without granting access to ch
   for (const e of events) assert.ok(!c.hides(e));
 });
 
-test('Chaos breaks a spinning gear and a wall shelf but leaves moving blades and scripted controls intact', t => {
+function movingBlade(x, saw = false) {
+  const list = saw ? [{ code: 250 }, { code: 224 }, { code: 311, parameters: [0, 0, 1, 0, 500, false] },
+    { code: 117, parameters: [56] }, { code: 0 }] : [{ code: 121, parameters: [94, 94, 0] }, { code: 0 }];
+  const e = Object.create(GameEvent.prototype);
+  return Object.assign(e, { x, realX: x, y: 1, realY: 1, id: x, isEvent: true, tileId: 0, priorityType: 1,
+    characterName: saw ? '!歯刃' : '$振り子', characterIndex: saw ? 5 : 0, trigger: 2, moveType: 3, through: !saw,
+    list, page: { list, move_type: 3, move_route: { repeat: true } } });
+}
+
+test('Atrium pendulum takes wear on the visible swing, stops hurting and resumes safely on rewind', t => {
+  const axe = movingBlade(4);
+  const { breach, map, blow } = place(t, Array(3).fill('........'), { events: [axe] });
+  breach.startChaos();
+  const c = breach.chaos;
+  map.interpreter = { running: () => false };
+  axe.realX = 3.125;
+  assert.ok(blow(2, 1, 6, 0.6));
+  assert.equal(c.barriers.get(axe).wear, 0.6);
+  assert.ok(!c.hides(axe));
+  axe.through = false;
+  axe.realX = 5.2;
+  axe.x = 6;
+  c.update();
+  assert.ok(axe.posNt(6, 1));
+  assert.ok(blow(4, 1, 6, 0.6));
+  assert.ok(c.hides(axe) && !axe.posNt(6, 1));
+  assert.equal(c.routes.size, 0);
+  assert.equal(c.cells.size, 0);
+  assert.equal(map.touchAt(6, 1), false);
+  assert.equal(axe.start(), false);
+  axe.update();
+  assert.equal(axe.realX, 5.2);
+  map.playerChar.moveto(5, 1);
+  c.undo(breach.time);
+  assert.ok(c.hides(axe));
+  map.playerChar.moveto(6, 1);
+  c.update();
+  assert.ok(c.hides(axe));
+  map.playerChar.moveto(3, 1);
+  c.update();
+  assert.equal(c.barriers.get(axe).wear, 0.6);
+  assert.ok(axe.posNt(6, 1) && !c.hides(axe));
+  c.undo(-Infinity);
+  assert.equal(c.barriers.size, 0);
+  breach.clear();
+});
+
+test('Cleave catches a moving pendulum in flight and excludes a replacement page, controls and scene actors', t => {
+  const events = [2, 3, 4, 5, 6].map(x => movingBlade(x));
+  const [axe, replacement, control, actor, forced] = events;
+  control.list[0].parameters[0] = 99;
+  forced.moveRouteForcing = true;
+  const { breach, map } = masonry(t, Array(3).fill('........'), { events });
+  map.sceneActors = new Set([actor.id]);
+  const c = breach.chaos, cuts = [];
+  c.cleave(sheetOf(new THREE.Vector3(2.25, 1.25, 2.25), [0.96, -0.28, 0], [0.96, 0.28, 0], 9), (_, run) => cuts.push(run));
+  axe.x = axe.realX = 1;
+  replacement.page = { ...replacement.page };
+  for (const run of cuts) run();
+  assert.ok(c.hides(axe));
+  assert.equal(c.barriers.size, 1);
+  assert.equal(c.cells.size, 0);
+  c.undo(-Infinity);
+  assert.ok(!c.hides(axe));
+});
+
+test('Clock Tower saw breaks from player blasts only and cannot pass damage on to another event page', t => {
+  const saw = movingBlade(3, true);
+  const { breach } = masonry(t, Array(3).fill('.......'), { events: [saw] });
+  const c = breach.chaos;
+  assert.ok(!c.clearTile(3, 1, { enemy: true }, { power: 8 }));
+  G.coop = { active: true };
+  assert.ok(!c.clearTile(3, 1, {}, { power: 8 }));
+  G.coop = null;
+  c.blast(new THREE.Vector3(3.5 * T, 1.2, 1.5 * T), 0.5);
+  c.work.finish();
+  assert.ok(c.hides(saw));
+  assert.equal(c.routes.size, 0);
+  saw.page = { ...saw.page };
+  assert.ok(!c.hides(saw));
+  c.update();
+  assert.equal(c.barriers.size, 0);
+  saw.list.push({ code: 201 });
+  assert.ok(!c.clearTile(3, 1, {}, { power: 8 }));
+});
+
+test('Chaos breaks a spinning gear and a wall shelf but leaves unrelated moving art and scripted controls intact', t => {
   const events = [
     scenery(1, { characterName: '!$水車9', characterIndex: 0, direction: 2, pattern: 0, moveType: 3,
       page: { move_type: 3, move_route: { repeat: true, list: [16, 15, 17, 18, 19, 0].map(code => ({ code })) } } }),
@@ -1250,6 +1450,34 @@ test('rewind removes only the spray and pending steam belonging to erased water 
   assert.equal(breach.steam.length, 0);
 });
 
+test('a demolished wall reconnects to the walkable channel at Serpent God’s Altar in both directions', t => {
+  const { breach, map } = place(t, ['.....', '.~#..', '.....']);
+  const g = map.grid;
+  g.data[6] = 2544; // Map 62 west edge of the shallow channel
+  breach.startChaos();
+  const c = breach.chaos;
+  const cross = allow => {
+    assert.equal(map.playerEdgePassable(1, 1, 6), allow);
+    assert.equal(map.playerEdgePassable(2, 1, 4), allow);
+  };
+  cross(false);
+  assert.ok(c.clearTile(2, 1, {}, { quiet: true, power: 4 }));
+  cross(true);
+  assert.equal(c.safe(1, 1), false, 'no dry excavation in the channel');
+  G.view.analysis.exits.push({ x: 1, y: 1 });
+  cross(false);
+  G.view.analysis.exits.length = 0;
+  g.flags[2544] = 4; // only the direction towards the wall is blocked
+  cross(false);
+  g.data[6] = WATER;
+  cross(false);
+  g.data[6] = 2528;
+  cross(true);
+  c.undo(-Infinity);
+  cross(false);
+  breach.clear();
+});
+
 test('blast removes a shore barrier without draining water or disabling a transfer, and rewind restores it', t => {
   const ev = barrier(1);
   const { breach, map } = place(t, ['.......', '...~...', '.......'], { events: [ev] });
@@ -1331,7 +1559,7 @@ test('an invisible event cannot override a switch gate, a visible quest actor or
 });
 
 test('a looping seam without replicated terrain takes event damage only, including a blast across the seam', t => {
-  const ev = { ...barrier(0, 0), list: [{ code: 0 }] };
+  const ev = barrier(0, 0);
   const { breach, blow } = place(t, ['.....', '..#..', '.....'], { events: [ev], loop: true });
   breach.startChaos();
   assert.equal(breach.on, false);

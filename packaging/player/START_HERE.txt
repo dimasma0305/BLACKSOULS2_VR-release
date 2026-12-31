@@ -12,7 +12,7 @@ PC CONTROLS
 WASD: move             Shift: run             Mouse: look
 Left click: attack     Right click: guard     Space: dodge
 E / Enter: interact    Tab: menu               Esc: cancel
-R: Skills. Choose Cheat magic for all 49 solo spells. Press / to search,
+R: Skills. Choose Cheat magic for all 52 solo spells. Press / to search,
 F to favorite and Q to assign a quick slot. Enter uses a skill or readies a spell.
 N: full area map. Click menu entries and Back, or use arrows and Enter.
 Scroll long menus with the mouse wheel or drag their scrollbar.

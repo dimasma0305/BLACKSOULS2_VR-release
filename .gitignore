@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 dist/
 coverage/
+target/
 *.egg-info/
 *.log
 coop_server.json

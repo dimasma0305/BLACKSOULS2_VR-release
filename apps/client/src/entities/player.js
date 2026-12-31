@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { G } from '../core/globals.js';
 import { T } from '../world/mapmesh.js';
+import { builtinRules } from '../world/maphints.js';
 import { movementSpeedRate } from '../game/movement-speed.js';
 import { eventActionPosition } from './event-position.js';
 import { DialogueCamera } from './dialogue-camera.js';
@@ -73,6 +74,7 @@ export class Player {
   // place the player (head) at the center of tile (tx, ty)
   teleportTo(tx, ty, dir) {
     if (!Number.isFinite(tx) || !Number.isFinite(ty)) return;
+    this.entryStep = null; this.trappedTime = 0;
     this.dodgeAskedAt = -99; this.wantDodge = false;
     this.dialogueCamera.cancel();
     const head = this.headWorld(new THREE.Vector3());
@@ -363,10 +365,40 @@ export class Player {
     // (an event's "move forward" must go there, not where the head happens to turn)
     if (!G.map.interpreter.running()) pc.direction = this.facingDir();
     this.footing.entered(pc.x, pc.y, fromX, fromY);
+    this.checkEnclosed(fromX, fromY, intentX, intentY, dt);
     G.swim?.update(dt);
     this.updateHeight(dt);
     this.updateFootsteps(dt, this.runningNow, this.jumpY > 0.05 || this.dodge.t > 0 || !!G.swim?.swimming);
     this.afterMove();
+  }
+
+  // A wall can return around a player after a rebuild. Only retrace a
+  // genuine step, never search through walls for a destination on a new side.
+  checkEnclosed(fromX, fromY, ix, iy, dt) {
+    const m = G.map, pc = m.playerChar, c = G.breach?.chaos;
+    if (pc.x !== fromX || pc.y !== fromY) {
+      this.trappedTime = 0;
+      this.entryStep = c?.on && !this.footing.home && !this.jumpY && !this.knock && !this.dodging &&
+        !G.swim?.swimming && !G.arena?.active && (pc.x === fromX || pc.y === fromY) && c.clearFloor(fromX, fromY)
+        ? { grid: m.grid, x: fromX, y: fromY, toX: pc.x, toY: pc.y } : null;
+      return;
+    }
+    const back = this.entryStep;
+    if (!back || !c?.on || back.grid !== m.grid || pc.x !== back.toX || pc.y !== back.toY ||
+        G.arena?.active || m.interpreter.running() || pc.moveRouteForcing || m.transferring) {
+      this.entryStep = null; this.trappedTime = 0; return;
+    }
+    if (!(ix || iy) || this.jumpY || this.footing.home || this.knock || this.dodging || G.swim?.swimming ||
+        G.combat?.cheat?.still || G.combat?.fracture?.active) { this.trappedTime = 0; return; }
+    this.trappedTime += dt;
+    if (this.trappedTime < 0.8) return;
+    this.trappedTime = 0;
+    if ([2, 4, 6, 8].some(d => m.playerEdgePassable(pc.x, pc.y, d) || G.swim?.edge?.(pc.x, pc.y, d))) return;
+    const x = m.nearX(back.x, pc.fx), y = m.nearY(back.y, pc.fy);
+    if (Math.abs(Math.round(pc.fx) - x) + Math.abs(Math.round(pc.fy) - y) !== 1 ||
+        !c.safe(pc.x, pc.y) || c.reserved(pc.x, pc.y) || !c.clearFloor(back.x, back.y) ||
+        c.occupied(back.x, back.y) || ![2, 4, 6, 8].some(d => m.playerEdgePassable(back.x, back.y, d))) return;
+    this.teleportTo(x, y);
   }
 
   // footsteps (STEP_SE): one about every third of a second walking and a quarter quicker running, slower when
@@ -558,7 +590,7 @@ export class Player {
       && [0, 1, 2].includes(ev.trigger) && !G.combat?.hidesEvent?.(ev) && !G.arena?.blocksTrigger?.(ev)
       && !(G.coop?.phantom && (ev.net?.hidden || ev.net?.gone));
   }
-  // Only the original cardinal counter tile permits reaching a second cell.
+  // Only an original cardinal counter tile extends general interaction reach.
   // An ordinary wall, floor or a counter off to the side never extends reach.
   actionAcrossCounter(ev) {
     const map = G.map, pc = map.playerChar;
@@ -566,6 +598,19 @@ export class Player {
     const dx = map.nearX(ev.x, pc.x) - pc.x, dy = map.nearY(ev.y, pc.y) - pc.y;
     return (Math.abs(dx) === 2 && dy === 0 || dx === 0 && Math.abs(dy) === 2)
       && map.grid.isCounter(pc.x + dx / 2, pc.y + dy / 2);
+  }
+  // The Sick Clock Tower portrait is painted above a blank action event.
+  // From the viewing square its centre is two cells away. Only the picture
+  // page gets this extra reach, never the adjacent puzzle or the later door.
+  aimedAtTowerPortrait(ev, f, origin) {
+    const map = G.map, pc = map.playerChar;
+    if (map.mapId !== 160 || ev.id !== 9 || ev.x !== 14 || ev.y !== 20 ||
+        pc.x !== ev.x || pc.y !== ev.y + 2 || !ev.normalPriority() || !builtinRules() ||
+        !ev.list.some(c => c.code === 231) || G.breach?.chaos?.hides?.(ev)) return false;
+    const x = origin?.x ?? pc.fx, y = origin?.y ?? pc.fy;
+    const face = ev.y + 0.5;
+    if (f.z >= 0 || y <= face || Math.abs(x + (face - y) * f.x / f.z - ev.x) > 0.5) return false;
+    return map.playerEdgePassable(pc.x, pc.y, 8) && !pc.collideWithCharacters(ev.x, ev.y + 1);
   }
   // the action event nearest in front (f: the way the player points), { ev, score } or null
   actionCone(f, ok = () => true, origin = this.interactionAim().origin) {
@@ -578,7 +623,7 @@ export class Player {
       const ex = position.x - pc.fx, ey = position.y - pc.fy;
       const dist = Math.hypot(ex, ey);
       const maxD = this.actionAcrossCounter(ev) ? 2.7 : ev.normalPriority() ? 1.7 : 1.1;
-      if (dist > maxD) continue;
+      if (dist > maxD && !this.aimedAtTowerPortrait(ev, f, origin)) continue;
       // VR points from the hand, which may be beside or past an event underfoot.
       // That event must not beat the object the controller is actually aiming at.
       const ax = origin ? G.map.nearX(position.x, origin.x) - origin.x : ex;
@@ -651,9 +696,9 @@ export class Player {
       for (let j = cy - 1; j <= cy + 1; j++) {
         for (let i = cx - 1; i <= cx + 1; i++) {
           // vertical edge on the right side of cell (i,j)
-          if (this.edgeBlocked(i, j, 6, px, py)) [px, py, moved] = pushFromSegment(px, py, i + 1, j, i + 1, j + 1, moved);
+          if (Math.abs(px - (i + 1)) < R && this.edgeBlocked(i, j, 6, px, py)) [px, py, moved] = pushFromSegment(px, py, i + 1, j, i + 1, j + 1, moved);
           // horizontal edge below cell (i,j)
-          if (this.edgeBlocked(i, j, 2, px, py)) [px, py, moved] = pushFromSegment(px, py, i, j + 1, i + 1, j + 1, moved);
+          if (Math.abs(py - (j + 1)) < R && this.edgeBlocked(i, j, 2, px, py)) [px, py, moved] = pushFromSegment(px, py, i, j + 1, i + 1, j + 1, moved);
         }
       }
       // blocking events

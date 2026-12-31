@@ -24,6 +24,7 @@ function yard(t, loopX = false) {
   const rail = new THREE.PlaneGeometry(1, 1);
   const mesh = {
     isSolid: () => false, isPit: () => false,
+    railFinish: () => ({ surface: 'wood' }),
     railParts(x, y, nx, ny) {
       return y === 1 && ny === 1 && x + nx === 3 ? [{ geometry: rail, start: 0, count: 6 }] : [];
     },
@@ -96,7 +97,36 @@ test('Cleave and shocks break only crossed edges and charge once per cast', t =>
   assert.equal(positions.length, 2);
 });
 
-test('a seam has one invisible fence and does not close inside a player during rewind', t => {
+test('an unpainted seam stays open through rewind, respects live restrictions and takes no damage', t => {
+  const { map, data, hit, c, mesh, breach } = yard(t, true);
+  data[5] = 2817;
+  delete mesh.railFinish;
+  const open = () => map.playerEdgePassable(4, 1, 6);
+  assert.ok(open() && map.playerEdgePassable(0, 1, 4));
+  assert.equal(hit(4, 1), false);
+  assert.equal(c.rails.damage.size, 0);
+  c.undo(-Infinity);
+  assert.ok(open());
+  map.grid.region = () => 50;
+  assert.ok(open());
+  map.regionCalls = { 50: [1, 2] };
+  assert.equal(open(), false);
+  delete map.regionCalls;
+  map.grid.region = () => 1;
+  assert.equal(open(), false);
+  delete map.grid.region;
+  G.view.analysis = { exits: [{ x: 0, y: 1 }] };
+  assert.equal(open(), false);
+  G.view.analysis = null;
+  mesh.isPit = () => true; assert.equal(open(), false); mesh.isPit = () => false;
+  mesh.isVoid = () => true; assert.equal(open(), false); delete mesh.isVoid;
+  G.coop = { active: true }; assert.equal(open(), false); G.coop = null;
+  G.arena = { blocksCell: x => x === 0, opens: () => false }; assert.equal(open(), false); G.arena = null;
+  breach.ground = x => x ? 0 : 1;
+  assert.equal(open(), false);
+});
+
+test('a seam has one timber fence and does not close inside a player during rewind', t => {
   const { map, data, hit, c, playerChar, positions } = yard(t, true);
   data[5] = 2817;
   assert.ok(hit(4, 1, 0.6) && hit(0, -1, 0.6));

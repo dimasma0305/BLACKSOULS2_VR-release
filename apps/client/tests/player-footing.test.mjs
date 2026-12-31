@@ -50,6 +50,31 @@ function course(t, sandbox = false) {
   return { field, pc, p, tick, climb };
 }
 
+test('holding movement retraces the entry step only after a real enclosure, never across a story lock', t => {
+  const { pc, tick } = course(t);
+  const { mesh } = G.view, { grid } = G.map;
+  let closed = false;
+  mesh.isPit = () => false;
+  mesh.isSolid = (x, y) => y === 5 || closed && x === 4 && y === 6;
+  grid.passable = (x, y) => !mesh.isSolid(x, y);
+  grid.tile = () => 2816;
+  G.breach.startChaos();
+  tick(65, -1);
+  assert.equal(pc.y, 6);
+  tick(70, -1);
+  assert.equal(pc.y, 6, 'pushing against one wall is not an enclosure');
+  closed = true;
+  G.view.analysis.exits.push({ x: 4, y: 6 });
+  tick(65, -1);
+  assert.equal(pc.y, 6, 'an exit cannot be skipped');
+  G.view.analysis.exits.length = 0;
+  tick(60);
+  assert.equal(pc.y, 6, 'no automatic movement while idle');
+  tick(55, -1);
+  assert.deepEqual([pc.x, pc.y], [4, 7]);
+  G.breach.clear();
+});
+
 test('jump onto solid masonry, fall when it breaks and walk under the lintel', t => {
   const { field, pc, p, tick, climb } = course(t, true);
   climb();

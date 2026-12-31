@@ -25,7 +25,8 @@ function edgeOpen(x, y, d) {
   const fake = { isPlayer: false };
   // Shots and combat movement use the same shattered scenery as the player.
   // Scripted event routes still read the original tile flags.
-  return m.passableFor(fake, x, y, d, true) && m.passableFor(fake, x2, y2, 10 - d, true);
+  return m.passableFor(fake, x, y, d, true) && m.passableFor(fake, x2, y2, 10 - d, true) ||
+    !!G.breach?.chaos?.freeEdge?.(x, y, x2, y2);
 }
 
 const edgeCache = new Map();

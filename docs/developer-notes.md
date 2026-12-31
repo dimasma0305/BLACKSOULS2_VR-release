@@ -3,6 +3,30 @@
 
 # Developer notes: BLACK SOULS II VR
 
+## Chaos Dungeon Depth milestones
+
+The original layer transition calls common event 283 after incrementing variable 119. Its first check was a one-in-five roll from layer 10, with later thresholds and odds varying by Depth. The client now builds a short replacement command list at lookup time for active Chaos Dungeon runs (switch 675 on, 676 off). See `game/chaos-depth.js` and `tests/chaos-depth.test.mjs`. The original event data stays intact.
+
+Use one step per ten completed layer numbers, limited by switch 860 at Depth 9 and by the existing ceiling of 19 for both Depth (117) and difficulty (60). Apply only positive differences. Catch-up uses normal variable commands for the extra steps, then event 284 for the final step, sound and translated message. The hub record (866) retains its highest value up to eight. Suspension, difficulty restoration, restart and the cycle reset remain with the original events. Saving or loading alone grants no steps.
+
+## Moving blade traps
+
+The installed 410-map inventory contained 27 pendulums on map 142, 32 on 214 and 16 traveling saws on 157. Previously, moving events with commands were excluded from scenery damage, and Cleave skipped the pendulum's nonblocking frames. Keep their original animated art. `bladeTrap` in `entities/event-scenery.js` recognizes the repeated contact routes by graphic, slot and command list. Only the pendulum switch 94 signal and the saw HP hit followed by common event 56 qualify. Keep scene actors, forced routes, changed command lists and replacement pages out of this exception.
+
+Chaos tracks wear by event and page. Aim at the rounded live position, since the route's logical destination can be one tile ahead. Cleave holds the selected event until impact and checks its page again. Broken blades pause their autonomous route and cannot start a touch event. Rewind checks both positions before resuming. No event erasure, switch write, route unlock or extra save field is needed. See the pendulum and Clock Tower tests in `apps/client/tests/breach.test.mjs`.
+
+## Scene playback and picture placement
+
+On desktop the picture canvas is a 4:3 plane on the camera. Keep it outside the dialogue root. The desktop layout fits and aligns that root to the visible text, name and choice panels on each page. Including the picture in those bounds moved it vertically between pages. In VR the picture returns to the existing world anchor. Command 232 still moves the drawing within the canvas.
+
+`ui/scene-skip.js` binds the button to one map interpreter execution. It closes ordinary messages through the UI, leaving event commands and child interpreters in order. A timed picture must still belong to that execution. Only shorten explicit waits before another presentation command and finish a waiting picture move at its destination. Leave forced movement, parallel clocks and input to their original owners. The Clock Tower viewer uses a separate autorun and is not a timed cutscene.
+
+## Sick Clock Tower portrait
+
+Map 160 paints the portrait above action event 9 at (14, 20). A player at (14, 22) has a better view than someone pressed against the wall, but the ordinary 1.7-tile reach stops short. With built-in rules enabled, the action cone accepts an aim through the clear square at (14, 21) onto the portrait face. It still starts the original page. Keep the floor message, adjacent event 13 and unlocked door 14 at their original reach.
+
+Event 11 advances the clock in two 900-tick intervals. Event 10 displays the changing picture and handles cancel. The viewer does not unlock the door. Test a fresh room with the clock running and repeat after solving the puzzle. Do not set quest switches from the interaction code.
+
 ## Reviewing scenery across maps
 
 ### City chapels, timber galleries and gatehouses
@@ -571,6 +595,18 @@ Fresh Windows installs start in PC mode. The launcher maps automatic PC selectio
 
 `LauncherConfig` stores PC selection in `browser` and headset selection in `vrBrowser`. On the first load of a legacy config without `vrBrowser`, the shared choice becomes the VR preference and PC starts on automatic. The next settings save writes both keys. Switching modes swaps the active selection before launching the game or editor. Existing mode, save locations, map rules and ports are preserved.
 
+## Walking across empty ground
+
+On Map 62 the walkable animated floor uses A1 tiles such as 2528 and 2544. The excavation filter correctly excludes these from dry digging but also isolated demolished walls from ordinary floor. In `Chaos.edge`, check the untouched bank's original direction flag facing the opening. Do not apply the exception to a demolished structure over water. A Windows Electrobun WebGPU check used seven crossings on the west and southwest walls. Each blocked movement before destruction, admitted the player in both directions after scripted damage and blocked movement again after undo. All five south transfer tiles remained reachable in the movement scan.
+
+On supported solo maps, `Chaos.freeEdge` checks an otherwise blocked crossing against the live 3D scene. Keep the original grid and the scripted movement rules intact. Physical rails use the mesh's rail finish. Stationary, single-page blank events with only comments or an end command have no body. A new event page invalidates cached combat paths. Guarded ruins, exits, region scripts, switch gates, arena closures and physical props retain their own checks.
+
+`Player.checkEnclosed` remembers one adjacent entry step and checks the current map and both cells again before moving the rig. Never search across a wall for a shortcut. A teleport resets the record. Test both a fully enclosed square and pushing against a single wall with another way out.
+
+## Final hits and escape timing
+
+In `CombatSystem.update`, a dying enemy leaves `Battle.alive` before its 1.1-second collapse finishes. The old distance check passed on an empty list and counted real time during a freeze. After 1.5 seconds it could select escape, leaving the event free to spawn its group again. Clear the retreat timer when no visible enemy is alive and let the existing collapse and victory checks finish. Otherwise advance retreat with the same scaled delta as the battle clock. `enemy-death-lifecycle.test.mjs` covers a frozen kill, a last hit during retreat and escape from a living enemy after slow motion.
+
 ## Dodge and boss timing
 
 `entities/player.js` reports an accepted step before moving the rig. `CombatSystem.playerAtImpact` checks the original position against the locked shape at release. Target previews use the side-effect-free `playerInPlan`. The first queued strike preserves a step that already evaded it. Subsequent hits check separately. Enemy hits, companion targets and enemy shot launches use the world delta in `GameplayDelay`. Player action tails use the active player clock.
@@ -1007,9 +1043,73 @@ A separate 1080p WebGL 2 run on the Radeon 890M restored 25 craters and 204 acti
 
 ## Reproducing the book damage comparison
 
-Run `node apps/client/bench/spell-damage.mjs` from the repository root. To reproduce the earlier numbers, export the v0.2.58 client source and package file under an isolated directory below the repository, copy the same script into its client bench directory and run that copy with `--legacy-control`. Only the old run needs this flag. It models lost follow-ups on Sea of Trees and lower release strength on Absolute Zero and Weightless when a boss resisted control. Combat tests also exercise their current cast handlers.
+Run `node apps/client/bench/spell-damage.mjs` from the repository root. The comparison uses the pre-tuning damage rules at `0ab9392` and the updated client. For the old column, run the same script against that revision in an isolated checkout with client dependencies. Omit `--legacy-control` for both. That flag models older v0.2.58 control effects only.
 
 The script sends specified contacts through `CheatMagic.hurt` and `CombatSystem.computeDamage` with neutral element and damage rates. It compares a fixed weapon at ATK/MAT of 45/10, 94/55 and 209/160. Each row lists its own contact pattern. The target has unlimited HP for measurement. There is no critical, guard, variance, aim simulation, collateral damage or real-time DPS measurement. Compare the MP per activation separately from upkeep, blocks, dodges and repeated casts. Serious Punch formerly spent the full pool with a minimum of 40 MP. It now uses the regular 60 MP quote. Its charge determines power independently of the amount paid, including with MP discounts and Free Magic. See the [comparison table](benchmarks/spell-damage.csv).
+
+### Damage per second check
+
+On Windows Electrobun WebGPU, use a fresh isolated level 38 actor 8 with 107 ATK and 67 MAT. Evaluate the leader's normal attack and paid native attacks through `computeDamage` with solo Chaos active and the player skill flag set. Pass book contacts through `CheatMagic.hurt`. Set DEF and MDF to 20, rates to 1 and variance to zero. Divide damage by seconds per action, counting the longer of native recovery and the skill's own cooldown. A swing takes `0.32 / (1.025 × 0.9)` seconds here. For book attacks add full charge and recovery, or use the repeat interval for Lightning.
+
+| Action | Seconds | Before DPS | After DPS | MP |
+| --- | ---: | ---: | ---: | ---: |
+| Basic | 0.347 | 1,119 | 1,119 | 0 |
+| Soul Arrow | 0.9 | 328 | 1,491 | 6 |
+| Shockwave | 0.9 | 431 | 1,717 | 6 |
+| Soul Discharge, four hits | 6 | 197 | 384 | 28 |
+| Lightning | 0.3 | 1,313 | 1,943 | 5 |
+| Fire | 1.35 | 809 | 1,800 | 10 |
+| Explosion | 4 | 683 | 1,944 | 32 |
+| Gather | 7.5 | 526 | 1,944 | 65 |
+| Cleave, three strokes drawn in two seconds including pause | 2.3 | 1,119 | 2,426 | 22 |
+| Serious Punch | 3.2 | 2,146 | 2,325 | 60 |
+| Singularity | 9.8 | 405 | 1,851 | 76 |
+
+These estimates assume every listed hit lands and include upkeep for the specified hold. They omit travel time, missed attacks, exhaustion, bonus effects and time spent switching actions. Soul Discharge rose from 1,180 to 2,304 damage in one cast. The six-second cooldown allows other attacks between casts. Test rotations separately.
+
+### Charged swing comparison
+
+With the same level 38 setup on Windows Electrobun WebGPU, drive a desktop swing from release through its hit window in `updatePlayerAttack`. Use a fresh non-guarding dummy with a 2,000 point stagger gauge. Sample the hit multiplier through `computeDamage`, the weapon's attack-state effect through `groggyHit` and the power sent to props and walls. Supply full stamina for each sample. Use the hold plus 0.347 seconds of swing time to estimate DPS. This comparison excludes bonus actions, backstabs, stagger finishers, criticals, damage variance and stamina exhaustion.
+
+| Hold | Damage before → after | Estimated DPS before → after | Stagger points before → after | Wear before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Tap | 388 → 388 | 1,119 → 1,119 | 107 → 107 | 1 → 1 |
+| 0.50 s | 524 → 970 | 619 → 1,145 | 144.45 → 267.5 | 2 → 2.05 |
+| 0.65 s | 582 → 1,261 | 584 → 1,265 | 160.5 → 347.75 | 2 → 2.5 |
+| 0.90 s | 679 → 1,746 | 545 → 1,400 | 187.25 → 481.5 | 2 → 3.25 |
+| 1.15 s | 776 → 2,328 | 518 → 1,555 | 200 → 600 | 2 → 4 |
+
+The heavy swing used 19.51% stamina on both builds. For physical wall impact, the test actor has a multiplier of about 1.051. In the synthetic four-point stone wall test a full swing now opens the wall in one hit instead of two. A tap still needs four. The same full swing at level 1 with 45 ATK and 10 MAT only chips the wall. See `breach.test.mjs` for wall collision and rewind, `break-ready.test.mjs` for both input paths and deferred VR scenery, and `weapon-effects.test.mjs` for damage and stagger caps.
+
+### Critical chance comparison
+
+On the same level 38 Windows Electrobun WebGPU setup, use 5% CRI, zero critical evasion and the loaded difficulty's 3× critical damage. Force successful contacts with zero variance and pass 1,000 equally spaced rolls from 0.0005 through 0.9995 through `applyEnemyHit` per action. Capture damage before HP clamping. Average those samples and divide by the action times above. These are ideal estimates with full contact and no exhaustion.
+
+| Attack | Chance before → after | Estimated DPS before → after |
+| --- | ---: | ---: |
+| Desktop swing | 13% → 13% | 1,409 → 1,409 |
+| Fully charged swing | 13% → 13% | 1,960 → 1,960 |
+| Soul Arrow | 5% → 13% | 1,640 → 1,879 |
+| Shockwave | 0% → 13% | 1,717 → 2,163 |
+| Fire | 0% → 13% | 1,800 → 2,268 |
+| Explosion | 0% → 13% | 1,944 → 2,449 |
+| Serious Punch | 0% → 13% | 2,325 → 2,929 |
+| Gather | 0% → 13% | 1,944 → 2,449 |
+
+`skillCanCrit` checks eligibility without changing shared skill records. The combat system supplies the source, rolls once after evasion and applies the existing difficulty multiplier. Rubble borrows a Wind contact and must pass `environmental: true`. See `combat-hit-rolls.test.mjs` for the rate boundaries, delayed hits, editor exclusions and book roster.
+
+### Critical hit effects on both sides
+
+Repeat the Windows WebGPU level 38 comparison with a 2,000-point stagger gauge, no critical evasion, 20 DEF and MDF, zero variance and a 3× damage multiplier. Select rolls 0.5 and 0.01 to compare direct hits. For the incoming physical attack, force 0% and 100% enemy CRI against an idle player with a 100 damage test formula. The table compares the critical outcomes before and after. Scenery numbers are additional power sent to receivers before material resistance and stat scaling.
+
+| Critical hit | HP damage on both builds | Stagger before → after | Extra wear before → after |
+| --- | ---: | --- | ---: |
+| Basic swing | 1,164 | 107 → 214 | 0 → 2 |
+| Fully charged swing | 6,984 | 600 → 900 | 0 → 4 |
+| Full Fire | 7,290 | 0 → 67 | 0 → 2 |
+| Enemy strike | 300 | None → 0.6 s interruption | 0 → 2 |
+
+The desktop comparison recorded calls at the wall, prop and ground receivers. Separate synthetic map tests in `breach.test.mjs` confirm wall wear, protected events, ground deformation and rewind. Use `criticalImpact` only for confirmed HP damage. It sends the enemy battler to every receiver on incoming hits. Queue local terrain work through `criticalDent` so a contact cannot drain the entire terrain queue synchronously.
 
 ## Closed lakes after terrain destruction
 
@@ -1299,7 +1399,7 @@ The [destruction library](../apps/client/src/game/destruction-library.js) sits b
 - Breach keeps up to 20 terrain snapshots with a combined limit of 24,000 tiles. Match the exact edit sequence before reuse. A full undo clears it. Discard obsolete jobs and water predictions on reset. The visual clock runs backwards for small chips. No worker may advance a quest or replay a hit.
 - `world/wave-gpu.js` predicts one unforced step. CPU and GPU read all neighbor currents from the previous step. A disturbance or missed prediction runs locally. In a 70-step headless Chrome check including pressure, freezing and thawing, 64 predictions were consumed and the largest height difference from the CPU was below 0.000001 m. Two worker checks agreed with local heights and flood connectivity for 646 and 770 wet cells.
 - `DestructionStats` enters the busy state above 0.62 pressure and leaves at or below 0.32. The shared work allowance targets 7 ms on desktop and 5 ms in VR, subject to per-job minimums. Distant terrain collision patches can start with eight subdivisions per side instead of sixteen. Approaching restores the fine patch. Keep these costs separate from physical or magical strength.
-- The installed database check covered 999 native entries (630 default, 274 physical, 95 magical) and all 49 book profiles. It compared rule dispatch and ordinary burst eligibility. A profile check does not exercise every authored animation, target, story event or input path. Check staff bursts and ground contacts with unequal ATK and MAT to catch lost type information.
+- The installed database check covered 999 native entries (630 default, 274 physical, 95 magical) and all 49 book profiles then in the book. It compared rule dispatch and ordinary burst eligibility. A profile check does not exercise every authored animation, target, story event or input path. Check staff bursts and ground contacts with unequal ATK and MAT to catch lost type information.
 
 ### Three overlapping Explosion impacts
 
@@ -1422,7 +1522,7 @@ Use CheatMagic.after for travelling hits. It follows worldTime, which advances w
 
 Breach.openGround checks a small contact patch against the normal floor planner. At the end of the update, showContacts publishes its mesh, height texture and collision surface together. This also works while a previous impact is rebuilding its plots. The final edit uses committed heights and replaces the contact patch without adding a second crater. Rewind and cleanup discard pending patches and restore hidden plots. The overworld wave still decides when newly exposed foundations may be dug. Sandbox masonry tracks chunks awaiting replacement slabs, so unrelated holes can be shown immediately.
 
-The extreme-stat regression in cheat-magic.test.mjs casts all 49 spells on a synthetic floor with one target. The level 99 caster has 100,000 ATK and MAT. It advances just one queued terrain step per update and compares sampled walkable heights with the live land. Separate tests cover Rail, pause, slow motion, contacts over deep holes, protected exits, rewind and adjacent trenches. This checks gameplay and effect state without rendering a frame. Some spells only damage terrain in particular modes or with a suitable target.
+The extreme-stat regression in cheat-magic.test.mjs casts all 52 spells on a synthetic floor with one target. The level 99 caster has 100,000 ATK and MAT. It advances just one queued terrain step per update and compares sampled walkable heights with the live land. Separate tests cover Rail, pause, slow motion, contacts over deep holes, protected exits, rewind and adjacent trenches. This checks gameplay and effect state without rendering a frame. Some spells only damage terrain in particular modes or with a suitable target.
 
 A headless Chrome sandbox run used WebGPU, map 9990, the same stats, and direct Explosion impacts at ticks 0, 24 and 48. The first impact preceded the first update. The floor changed at ticks 1, 24 and 48. With the adaptive budget the full bowls committed at ticks 14, 39 and 66. Forcing the queued terrain work to its 2 ms target gave ticks 46, 94 and 141. The foreground patch runs outside that target and took up to 9.5 ms in these samples. Time varies with hardware and load. The runs measured simulation timing and excluded headset rendering.
 
@@ -1680,14 +1780,14 @@ again. A light round the eye must stay faint: look at each form from inside as w
 The user asked for "all magic in Small Magic" as cheats and for destruction as massive as there. This supersedes "no spells the
 game does not have" for this one set. Ideas and scale only, from public pages and films: none of its code, art or texts.
 
-world/cheat-forms.js CHEATS is the list (49), combat/cheat-magic.js what they do (DEEDS; ten in combat/power-magic.js, eight in combat/wonder-magic.js, the last ten in combat/legend-magic.js), world/cheat-view.js how they look,
+world/cheat-forms.js CHEATS is the list (52), combat/cheat-magic.js what they do (DEEDS; ten in combat/power-magic.js, eight in combat/wonder-magic.js, ten in combat/legend-magic.js, the last three in combat/law-magic.js), world/cheat-view.js how they look,
 ui/cheat-menu.js the book (B, or Mod tools). They are never in $data.skills: blowOf makes an object with a negative id.
 They stay in the hand, the wheel turns to the next, and they fit in quick slots. Nothing in co-op or on a stage set.
 
-All 49 spells cost MP. combat/cheat-cost.js quotes the price after equipment modifiers and sandbox Free Magic.
+All 52 spells cost MP. combat/cheat-cost.js quotes the price after equipment modifiers and sandbox Free Magic.
 Charge once on activation, including the first second, and once per additional second for sustained powers.
 Explosion checks MP up front and pays only at full charge. Resuming time is free. The stopped clock keeps paying
-even with the spell put away. Menus pause upkeep. Never charge per hit, target, secondary explosion or burn. The one exception is `levy` (legend-magic.js): a blow stopped or slipped.
+even with the spell put away. Menus pause upkeep. Never charge per hit, target, secondary explosion or burn. The one exception is `levy` (legend-magic.js): a blow stopped or slipped, the gates of Folded Space and the repeats of Echoing Moment.
 
 Rules for the story: they change no passage beyond what Breach and Breakables allow anyway. A boss now takes the ordinary share and resists forced movement. nadir comes down only where one could walk, never on an event. Time that stops or winds back touches the world's
 breakage only, no switches, events or HP. Every spell ends by itself and leaves nothing (tested, tapped and held).
@@ -1739,6 +1839,25 @@ the rules, world/wonder-view.js the looks. Things that are easy to break:
 Seen in desktop Chrome on an RTX 4060, without script errors: all eight in the sandbox (about 72-164 frames a second), five of them
 among foes, all eight by the lake, all eight on map 47, where no switch, variable, item or passable cell changed. Bosses and co-op were
 covered by automated tests only. Not tried: headset, Radeon, a real boss fight, a full story run.
+
+### Three laws (unreleased)
+
+The user asked for gravity that flattens a huge area, space that teleports the player and time that loops the same move.
+combat/law-magic.js has the rules, world/law-view.js the looks. Things that are easy to break:
+
+- Pressed ground is a great crater with `level: true` (craters.js `bowl`): a flat floor and a steep edge. `havoc`, `pit`, `openGround`
+  and `digging` pass it on. It keeps a lake's bank. Without that the lake runs in and the flattened town becomes a pond.
+- Buildings are struck from the top as the sky passes them (`crush.top`), five strikes a frame, highest first. One big blast at the end
+  left the upper floors hanging in the air.
+- Both ways of Folded Space use `POWERS.mark.reach`. A gate is a live entry with `gate: true` and the id `warp`. It works again only
+  after the player has stood 1.25 meters away from both ends.
+- `cheat.loops(deed, how)` is how a move gets repeated. combat.js calls it where a swing, a shot or a skill is made, after payment.
+  `me.looping` is true while a repeat runs: `loops` refuses then, and `swingAtNpcs` too, or a repeat could ask an NPC's kill choice again.
+- Repeats go through `echoHit`, not `playerHitEnemy`. That one takes the armed art, spends bonus actions and starts follow-up skills.
+- A repeated book spell is a copy of the released one (`repeats`), with `s.by`: a view of the caster whose ray, hand and head are those
+  of the first cast. `update` and `over` run its deed with `s.by`. Only spells in `ECHOED` and `BEGINS` are repeated. Check that a new
+  one does not write to the caster, move the player or depend on `me.act` before adding it.
+- After-images draw a depth-only copy first. Without it every joint shows through the body.
 
 ### Ten legends (unreleased)
 

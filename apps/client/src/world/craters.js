@@ -169,6 +169,8 @@ function bowl(c, x, z, d) {
   // (a trench: two steep sides that meet, shallower to its ends)
   if (c.half) return -c.depth * (1 - d) ** 0.8 * (1 - 0.55 * Math.min(1, Math.hypot(x - c.x, z - c.z) / c.half) ** 2);
   // (steep at its edge and rough at the bottom)
+  // (pressed level: a steep edge, and a floor as flat as what lay on it)
+  if (c.level) { const u = Math.min(1, (1 - d) * c.r / Math.max(0.5, c.depth * 0.6)); return lip * d ** 12 - c.depth * u * u * (3 - 2 * u) * (0.97 + 0.05 * waves(x * 0.8, z * 0.8, 6)); }
   if (!great) return lip * d ** 4 - c.depth * (1 - d ** 3.4) * (0.86 + 0.24 * waves(x * 2.2, z * 2.2, 3));
   // (a great one goes down by ledges, none of them the same all round)
   const n = Math.max(2, Math.round(c.depth / 1.15)), q = 1 - d ** 1.9, f = Math.max(0, Math.min(n, q * n + (waves(x * 0.55, z * 0.55, 1) - 0.5) * 1.1 * Math.min(1, 5 * (1 - d)))), i = Math.floor(f), u = Math.max(0, (f - i - 0.62) / 0.38);
@@ -239,7 +241,8 @@ function planGreat(x, z, r, floor, env) {
     if (env.shock) {
       // Shockwaves keep the full radius. Only retain exceptions, in scan
       // order, without building and filtering a list of every open tile.
-      if (!as || as === 'none' || as === 'keep') keep.push([cx, cy, as !== 'keep']);
+      // (pressed level: a lake keeps its bank, or it would run in over all of it)
+      if (!as || as === 'none' || as === 'keep' || env.level && as === 'shore') keep.push([cx, cy, as !== 'keep']);
       else if (as === 'shore') shore = true;
     } else if (!as && env.lake?.(cx, cy, floor)) cells.push([d, cx, cy, 'lake']);
     else if (!as) stop = Math.min(stop, d);

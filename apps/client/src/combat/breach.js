@@ -47,8 +47,10 @@ export function groundKind(obj) {
 // Only ground flooded by a previous crater takes both a water and a soil hit.
 const floodedFloor = (env, at) => G.scenery?.water?.open?.length && env.floor(at.x, at.z) !== null;
 
-function shapeDepth(plan, like, deep) {
+function shapeDepth(plan, like, deep, level = null) {
   const huge = isGreat(plan);
+  // (pressed level, by so much more than it is already: law-magic.js)
+  if (huge && level !== null) { plan.level = true; plan.depth = Math.min(GREAT.deepest, 0.9 * Math.max(0, level) + deep); return; }
   if (like) plan.depth = huge ? plan.depth * (0.55 + 0.45 * Math.min(1, like.flat)) : Math.min(PIT.deepest, plan.depth * like.flat);
   if (huge && deep) plan.depth = Math.min(GREAT.deepest, Math.max(plan.depth, deep));
 }
@@ -326,7 +328,7 @@ export class Breach {
   }
   // for a spell that digs as it goes: not while the last hole is still being made
   digOn(at, r, kind = this.kind, type = 0) { if (this.works.idle || this.works.list[0].work.paint) this.craterSoon(at, r, kind, { type }); }
-  *digging(at, r, chain, kind, { great = false, deep = 0, quiet = false, caster, type = great ? 2 : 0, shock = false, early = 0, contact = null, scale = footprint(type, caster) } = {}) {
+  *digging(at, r, chain, kind, { great = false, deep = 0, quiet = false, caster, type = great ? 2 : 0, shock = false, early = 0, contact = null, level = false, scale = footprint(type, caster) } = {}) {
     if ((!this.on && !this.chaos?.on) || !G.view?.mesh || !chain && this.time - this.dugAt < 0.12) return false;
     r *= scale; deep *= scale;
     // Strike the bridge surface before considering the water or void below.
@@ -356,7 +358,7 @@ export class Breach {
         if (!far) return false;
       }
     }
-    const like = SCARS[kind]; env.great = great; env.shock = shock;
+    const like = SCARS[kind]; env.great = great; env.shock = shock; env.level = level;
     // (at the foot of a thing, or a step beside what stays: the ground next to it gives)
     if (env.floor(at.x, at.z) === null) { const by = this.beside(at, 0.9, env); if (by) at = by; }
     let had = -dip(this.craters, at.x, at.z), plan = planCrater(at.x, at.z, great ? r : widened(r * (like?.dig || 1), had), env);
@@ -364,7 +366,7 @@ export class Breach {
     const huge = plan && isGreat(plan);
     const defer = this.works.busy && (shock || this.works.list.at(-1)?.work.paint);
     if (!plan) { if (like) yield* this.marking(at, r * 0.9, kind, env, undefined, defer); return false; }
-    shapeDepth(plan, like, deep);
+    shapeDepth(plan, like, deep, level ? -dip(this.craters, plan.x, plan.z) : null);
     this.soilOf(plan);
     if (env.exposed?.length) plan.exposed = env.exposed;
     plan.born = this.time;
@@ -573,7 +575,7 @@ export class Breach {
   }
   // a held blade that reaches the ground (o: great-forms.js bladePlane, whose middle is before the eyes at `head`; more: how much
   // further it goes, m): a cut about as long as the blade is
-  furrow(o, head, more) {
+  furrow(o, head, more, power = 1) {
     if ((!this.on && !this.chaos?.on) || !G.view?.mesh) return false;
     const dx = o.x - head.x, dy = o.y - head.y, dz = o.z - head.z, far = Math.hypot(dx, dy, dz);
     if (!(dy < -0.3 * far)) return false;
@@ -583,7 +585,9 @@ export class Breach {
     const l = Math.hypot(o.n[0], o.n[2]);
     if (!at || l < 0.15 || this.solid(cellOf(at.x), cellOf(at.z))) return false;
     const way = Math.atan2(o.n[0], -o.n[2]);
-    this.trenchesSoon([[at, { way, half: 0.72, r: 0.3, depth: 0.3, run: 0.07, fling: 2.6, much: 0.6, lean: 0.7 * Math.sin(Math.atan2(o.d[2], o.d[0]) - way) }]]);
+    // Keep the stroke length and plane. Spend extra force on the cross-section.
+    const size = 0.3 * Math.sqrt(power);
+    this.trenchesSoon([[at, { way, half: 0.72, r: size, depth: size, run: 0.07, fling: 2.6, much: 0.6, lean: 0.7 * Math.sin(Math.atan2(o.d[2], o.d[0]) - way) }]]);
     return true;
   }
   tear(at, { run = 0.12, fling = 3, side = 0, much = 1 }, c, was) {
@@ -1063,11 +1067,11 @@ export class Breach {
   }
   // Publish the blast footprint before the detailed plots finish. The live
   // surface stays out of history so the blow is never applied twice.
-  openGround(at, radius, cut = null, { great = false, shock = false, kind, deep = 0 } = {}) {
+  openGround(at, radius, cut = null, { great = false, shock = false, kind, deep = 0, level = false } = {}) {
     if (!this.on || this.repair || !G.view?.mesh) return null;
     const env = this.groundEnv(true);
     if (this.wet(at) && !floodedFloor(env, at)) return null;
-    env.great = great; env.shock = shock;
+    env.great = great; env.shock = shock; env.level = level;
     // Use the same nearby floor as the queued edit for impacts on a wall.
     if (great && env.floor(at.x, at.z) === null) at = this.beside(at, 0.9, env) || at;
     const sand = !great && env.floor(at.x, at.z) !== null && stuffOf(this.tone(at.x, at.z)) === 'sand';
@@ -1082,7 +1086,7 @@ export class Breach {
       if (by) plan = planCrater(by.x, by.z, Math.max(1.6, radius - by.d * 0.7), env);
     }
     if (!plan) return null;
-    if (!cut && (great || sand)) shapeDepth(plan, SCARS[kind], deep);
+    if (!cut && (great || sand)) shapeDepth(plan, SCARS[kind], deep, level ? -dip(this.craters, plan.x, plan.z) : null);
     this.soilOf(plan);
     if (env.exposed.length) plan.exposed = env.exposed;
     // Another blast can hit a crater that is already below ordinary bedrock.
@@ -1352,8 +1356,8 @@ export class Breach {
     return res;
   }
   // a blade over a wall's face: a gash along its stroke, no more than seen
-  score(at, dir, line, reach = 0.9) {
-    if (this.chaos?.on) return this.chaos.ray(at, dir, reach, 0.65);
+  score(at, dir, line, reach = 0.9, power = 1) {
+    if (this.chaos?.on) return this.chaos.ray(at, dir, reach, 0.65, power);
     if (!this.on || !G.view?.mesh) return false;
     const f = this.faceAt(at, dir, reach);
     if (!f || G.sandbox?.works?.has(...f.cell) || this.combat.breakables?.on && G.view.mesh.isBlock?.(...f.cell) || this.storied(f) || this.holes.some(h => h.choked && h.cells.some(c => c[0] === f.cell[0] && c[1] === f.cell[1]))) return false;
@@ -1379,16 +1383,27 @@ export class Breach {
     if (!(dir.y < 0) || !G.floorAt || at.y - G.floorAt(at.x / T - 0.5, at.z / T - 0.5) > 0.3) return false;
     return !!this.crater(at, 0.3 + 0.22 * power, false, this.kind, { caster, type });
   }
+  // Combine overlapping ground marks from repeated hits in one 0.2 s slice.
+  // Keep this on the terrain queue, without flushing unrelated explosions.
+  criticalDent(at, radius, type, caster) {
+    if (!this.on || at.y > G.floorAt(at.x / T - 0.5, at.z / T - 0.5) + 1.5) return;
+    const slot = Math.floor(this.time * 5);
+    if (this.dents?.slot !== slot) this.dents = { slot, cells: new Set() };
+    const key = cellKey(cellOf(at.x), cellOf(at.z));
+    if (this.dents.cells.has(key)) return;
+    this.dents.cells.add(key);
+    this.craterSoon(at, radius, 'earth', { caster, type, quiet: true });
+  }
   // a charged blow on the screen's view: at the wall before one, or, looking down, into the ground there
-  swing(head, look, reach) {
+  swing(head, look, reach, power = 2) {
     this.of(null);
-    if (G.sandbox?.works?.hit(head, look, 2, reach)) return true;
+    if (G.sandbox?.works?.hit(head, look, power, reach)) return true;
     if (!this.on && !this.chaos?.on) return false;
-    if (look.y > -0.6) return this.level(head, [head.y - 0.4], { x: look.x, y: 0, z: look.z }, 2, reach);
+    if (look.y > -0.6) return this.level(head, [head.y - 0.4], { x: look.x, y: 0, z: look.z }, power, reach);
     const down = (head.y - G.floorAt(head.x / T - 0.5, head.z / T - 0.5)) / -look.y;
     const p = head.clone().addScaledVector(look, down);
-    if (this.chaos?.on && this.chaos.localFloor(G.map.wrapX(cellOf(p.x)), G.map.wrapY(cellOf(p.z)))) return this.chaos.dentAt(p, 2, 1);
-    return !!this.crater(p, 0.75);
+    if (this.chaos?.on && this.chaos.localFloor(G.map.wrapX(cellOf(p.x)), G.map.wrapY(cellOf(p.z)))) return this.chaos.dentAt(p, power, 1);
+    return !!this.crater(p, 0.75 * Math.sqrt(power / 2));
   }
   // a blow at the height it is dealt, else at what is low before it: a desk, a ledge
   level(at, heights, dir, power, reach) {
@@ -1644,6 +1659,7 @@ export class Breach {
     }
   }
   undo(since, craters, playback = false) {
+    this.dents = null;
     if (this.chaos && since < Infinity) this.chaos.undo(since);
     // (what is all to be whole again is not dug to its end first)
     if (since === -Infinity) { this.surfaces.length = 0; this.cancelContacts(); this.works.drop(); this.repair = null; } else if (!playback) this.works.finish();
@@ -1687,6 +1703,7 @@ export class Breach {
     if (left.length < this.craters.length) this.undo(Infinity, left); else this.layScars();
   }
   clear({ step = false } = {}) {
+    this.dents = null;
     this.jobs.close(); this.surfaces.length = 0; this.basins = null;
     this.cancelContacts(); this.works.drop(); this.repair = null; this.steam = null;
     G.scenery?.water?.mend?.(-Infinity);

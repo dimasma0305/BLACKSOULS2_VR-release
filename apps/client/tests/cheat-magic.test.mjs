@@ -60,7 +60,7 @@ function world(t, rows = HALL) {
 }
 
 test('every cheat spell has its look and its deed, and is none of the game\'s forms', () => {
-  assert.equal(new Set(CHEATS.map(c => c.id)).size, CHEATS.length); assert.equal(CHEATS.length, 49);
+  assert.equal(new Set(CHEATS.map(c => c.id)).size, CHEATS.length); assert.equal(CHEATS.length, 52);
   for (const c of CHEATS) {
     const D = DEEDS[c.id];
     assert.ok(D && (CHEAT_LOOKS[D.form] || LOOKS[D.form]), c.id);
@@ -83,7 +83,7 @@ test('each spell has a positive MP price and stays outside the skill database', 
   assert.ok(cheatOf('cleave').mp < cheatOf('explosion').mp && cheatOf('explosion').mp < cheatOf('doom').mp);
 });
 
-test('all 49 spells check MP before any effect, and equipping never spends it', t => {
+test('all 52 spells check MP before any effect, and equipping never spends it', t => {
   for (const c of CHEATS) {
     const { cheat, run, player, said } = world(t);
     player.mp = c.mp - 1;
@@ -115,7 +115,7 @@ test('automatic fire pays per shot and stops on an empty bar without repeating t
 });
 
 test('upkeep runs only during play and releases sustained powers when MP runs out', t => {
-  for (const c of CHEATS.filter(c => c.upkeep && c.id !== 'time' && c.id !== 'trance')) {
+  for (const c of CHEATS.filter(c => c.upkeep && c.id !== 'time' && c.id !== 'trance' && c.id !== 'echo')) {
     const { cheat, run, player } = world(t);
     player.mp = c.mp + c.upkeep;
     cheat.take(c.id); run(0.2); run(1, true);
@@ -212,14 +212,16 @@ test('all book hits have boss parity, including finishers, while support stays h
   }
 });
 
-test('direct casts retain the opening saw build damage budget without a boss discount', t => {
-  for (const [id, hold, expected, price] of [['lightning', 0.1, 134, 5], ['fire', 1.4, 372, 10], ['explosion', 3, 930, 32]]) {
+test('direct casts beat normal saw pressure across charge and recovery without a boss discount', t => {
+  for (const [id, hold, expected, price] of [['lightning', 0.1, 186, 5], ['fire', 1.4, 775, 10], ['explosion', 3, 2480, 32]]) {
     const { player, enemy, cheat, run } = world(t);
     Object.assign(player, { level: 1, atk: 45, mat: 10, mp: 100 });
     const foes = [enemy(9, 6), enemy(9, 6, { boss: true })];
     for (const e of foes) Object.assign(e.b, { def: 20, mdf: 20 });
     cheat.take(id); run(0.2); run(hold, true); run(2);
     for (const e of foes) assert.equal(e.b.mhp - e.b.hp, expected, id);
+    const c = cheatOf(id);
+    assert.ok(expected / ((c.full || 0) + (c.every || c.wait)) > 140 / (0.32 / (1.025 * 0.9)), id);
     assert.equal(100 - player.mp, price, id);
   }
 });
@@ -574,7 +576,7 @@ test('shock, travelling impacts and props stay together in slow motion, pause an
   assert.deepEqual(hits, ['stone', 'tree']);
 });
 
-test('all 49 spells at extreme stats reach their impact cues without leaving orphaned ground edits', async t => {
+test('all 52 spells at extreme stats reach their impact cues without leaving orphaned ground edits', async t => {
   const { Breach } = await import('../src/combat/breach.js');
   const { showLand, FLAT } = await import('../src/world/land.js');
   t.after(() => showLand(FLAT));
@@ -626,7 +628,7 @@ test('all 49 spells at extreme stats reach their impact cues without leaving orp
     } else w.run(3.2, true);
     w.run(0.5);
     if (c.id === 'time') { w.run(0.1, true); w.run(1); }
-    if (c.id === 'trance') player.mp = 0;
+    if (c.id === 'trance' || c.id === 'echo') player.mp = 0;
     combat.ready = null;
     w.run(Math.max(20, (c.life || 0) + 3));
     assert.ok(w.drawn.length, c.id);
@@ -637,7 +639,7 @@ test('all 49 spells at extreme stats reach their impact cues without leaving orp
     b.clear();
     checked.add(c.id);
   }
-  assert.equal(checked.size, 49);
+  assert.equal(checked.size, 52);
   for (const id of ['explosion', 'beam', 'rail', 'void', 'heaven', 'punch', 'rift']) assert.ok(ground.has(id), id);
   for (const id of ['explosion', 'gather', 'zero', 'singularity']) assert.ok(shocks.has(id), id);
   t.diagnostic('Ground contacts ' + [...ground].join(', '));
@@ -649,7 +651,7 @@ test('every spell from beginning to end, tapped and held, on foes and on none: n
     const w = world(t), foes = held > 1 ? [w.enemy(9, 6), w.enemy(10, 7, { boss: true })] : [], hp = w.player.hp;
     G.three = { camera: new THREE.PerspectiveCamera() };
     assert.ok(w.cheat.take(c.id), c.id); w.run(0.2); w.run(held, true); w.run(0.3);
-    if (c.id === 'time') { w.run(0.1, true); w.run(1); } else if (c.id === 'cleave' || c.id === 'giant') w.combat.ready = null; else if (c.id === 'trance') w.player.mp = 0;
+    if (c.id === 'time') { w.run(0.1, true); w.run(1); } else if (c.id === 'cleave' || c.id === 'giant') w.combat.ready = null; else if (c.id === 'trance' || c.id === 'echo') w.player.mp = 0;
     w.run(Math.max(20, (c.life || 0) + 3));
     assert.equal(w.cheat.live.length, 0, `${c.id} (${held}) is over`); assert.equal(w.cheat.act, null, c.id); assert.equal(w.cheat.flow, 1, c.id);
     assert.equal(w.player.hp, hp, `${c.id} spares its caster`); assert.ok(foes.every(e => !e.swept), c.id); assert.equal(G.screen.cheatTone, null, c.id);

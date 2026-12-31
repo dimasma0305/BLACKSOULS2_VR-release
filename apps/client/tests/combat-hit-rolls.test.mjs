@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { G } from '../src/core/globals.js';
 import { $data } from '../src/data/data.js';
 import { BattlerBase } from '../src/game/state.js';
-import { blowOf, cheatOf } from '../src/world/cheat-forms.js';
+import { CHEATS, blowOf, cheatOf } from '../src/world/cheat-forms.js';
+import { setUserRules, userRules } from '../src/game/userrules.js';
 
 globalThis.addEventListener ||= () => {};
 const { CombatSystem } = await import('../src/combat/combat.js');
@@ -130,6 +131,37 @@ test('Gun Break, reflected hits and deferred hits use the shared spray only when
   assert.equal(target.hp, 700);
 });
 
+test('solo paid skills reward the cast once before resistance and leave weapon replacements alone', t => {
+  const { actor, target, skill, enemy, combat } = environment(t);
+  t.mock.method(Math, 'random', () => 0.5);
+  combat.breach = { chaos: { on: true } };
+  const spell = { ...skill, id: 14, __class: 'RPG::Skill', mp_cost: 6, hit_type: 2,
+    damage: { ...skill.damage, formula: 'a.mat * 5 - b.mdf * 2', element_id: 3, critical: false } };
+  const hit = (s = spell, options = {}) => {
+    target.hp = 1000;
+    return combat.applyUsableToEnemy(enemy, s, null, { seen: true, canCounter: false, ...options });
+  };
+  assert.equal(hit(spell, { normalAttack: true }), 480);
+  assert.equal(hit(spell, { by: actor }), 480);
+  assert.equal(hit({ ...spell, mp_cost: 0 }), 480);
+  assert.equal(hit({ ...spell, __class: 'RPG::Item' }), 480);
+  assert.equal(hit({ ...spell, repeats: 4 }), 480);
+  assert.equal(hit({ ...spell, scope: 6 }), 480);
+  const burst = { ...spell, repeats: 4, note: '<クールタイム:4>' };
+  assert.equal(hit(burst), 689);
+  assert.equal(hit({ ...burst, note: '<クールタイム:12>' }), 689);
+  assert.equal(hit({ ...spell, damage: { ...spell.damage, formula: 'a.mat - b.mdf * 10' } }), 0);
+  assert.equal(hit({ ...spell, damage: { ...spell.damage, formula: 'a.mat + b.hp / 10' } }), 200);
+  assert.equal(combat.computeDamage(actor, target, spell), 480);
+  target.elementRate = () => 0.5;
+  assert.equal(hit(), 794);
+  target.elementRate = () => 0;
+  assert.equal(hit(), 0);
+  target.elementRate = () => 1;
+  combat.breach.chaos.on = false;
+  assert.equal(hit(), 480);
+});
+
 test('Chaos respects normal hits, scales fixed skills and passes Cleave planes only on confirmed death', t => {
   const { actor, target, skill, enemy, combat } = environment(t);
   t.mock.method(Math, 'random', () => 0.5);
@@ -147,7 +179,7 @@ test('Chaos respects normal hits, scales fixed skills and passes Cleave planes o
   const seen = [], cuts = [{ n: [0, 1, 0] }], c = cheatOf('cleave');
   combat.breakables = { shatterEnemy(e, planes) { seen.push([e, planes]); return true; } };
   const cut = () => combat.applyUsableToEnemy(enemy, blowOf(c, c.share), null, { canCounter: false, cuts });
-  target.hp = target.mhp; // Stronger Cleave would finish the wounded target.
+  target.hp = 3000; // Leave enough HP to exercise a nonlethal Cleave before testing revival.
   assert.ok(cut() > 0 && target.hp > 0);
   target.hp = 1;
   combat.autoReviveEnemy = () => { target.hp = 1; return true; };
@@ -195,6 +227,97 @@ test('the original absolute-hit tag bypasses accuracy and evasion without multip
   skill.note = '<絶対命中>'; skill.success_rate = 0; t.mock.method(Math, 'random', () => 0.99);
   assert.equal(combat.applyUsableToEnemy(enemy, skill, null), 100);
   assert.equal(target.hp, 900);
+});
+
+test('solo skill crits use live CRI and CEV once, including charged arts and delayed attacks', t => {
+  const { actor, target, skill, enemy, combat } = environment(t);
+  const saved = userRules();
+  t.after(() => setUserRules(saved));
+  combat.popupAtPlayer = () => {};
+  combat.breach = { chaos: { on: true } };
+  const spell = { ...skill, __class: 'RPG::Skill', id: 14, hit_type: 2,
+    damage: { ...skill.damage, formula: 'a.mat', critical: false } };
+  const hit = (s = spell, options = {}) => combat.applyUsableToEnemy(enemy, s, null, { canCounter: false, canReflect: false, ...options });
+  let roll = 0.079;
+  t.mock.method(Math, 'random', () => roll);
+  assert.equal(hit(), 200);
+  roll = 0.08;
+  assert.equal(hit(), 100);
+  actor.gear.features.push(trait(22, 2, 0.12));
+  target.gear.features.push(trait(22, 3, 0.5));
+  roll = 0.099;
+  assert.equal(hit(), 200);
+  roll = 0.11;
+  assert.equal(hit(spell, { critBonus: 0.08 }), 100, 'no double bonus');
+  assert.equal(hit(spell, { critBonus: 0.35 }), 200, 'keep a fast VR stroke');
+  target.hp = 1000;
+  let resume;
+  combat.fracture = { active: true, defer(fn) { resume = fn; } };
+  hit();
+  assert.equal(target.hp, 1000);
+  combat.fracture.active = false;
+  roll = 0.01;
+  target.gear.features.push(trait(22, 3, 0.5));
+  resume();
+  assert.equal(target.hp, 900, 'critical evasion is checked on impact');
+  target.gear.features = [];
+  assert.equal(hit(spell, { normalAttack: true }), 100);
+  assert.equal(hit(spell, { by: actor }), 100);
+  assert.equal(hit({ ...spell, __class: 'RPG::Item' }), 100);
+  assert.equal(hit({ ...spell, damage: { ...spell.damage, type: 5 } }), 200);
+  setUserRules({ skills: { 14: { damage: { critical: false } } } });
+  assert.equal(hit(), 100);
+  setUserRules({});
+  combat.breach.chaos.on = false;
+  assert.equal(hit(), 100);
+  assert.equal(spell.damage.critical, false);
+});
+
+test('every damaging book spell can crit, while utility casts and falling rubble cannot', t => {
+  const { actor, target, combat, enemy } = environment(t);
+  combat.breach = { chaos: { on: true } };
+  t.mock.method(Math, 'random', () => 0.01);
+  let count = 0;
+  for (const c of CHEATS) {
+    const hit = blowOf(c, c.share);
+    const yes = combat.rollCritical(actor, target, hit, { playerSkill: true });
+    assert.equal(yes, c.share > 0, c.id);
+    if (yes) count++;
+  }
+  assert.equal(count, 47);
+  const bolt = blowOf(cheatOf('wind'), 0.24);
+  const hit = environmental => combat.applyUsableToEnemy(enemy, bolt, null, { canReflect: false, canCounter: false, environmental });
+  assert.equal(hit(false), combat.computeDamage(actor, target, bolt, 2));
+  assert.equal(hit(true), combat.computeDamage(actor, target, bolt));
+});
+
+test('critical spell contacts on resume apply stagger and scenery once without a second damage roll', t => {
+  const { enemy, combat, target } = environment(t);
+  const impacts = [];
+  combat.breach = { chaos: { on: true, blast(...args) { impacts.push(args); } } };
+  delete combat.groggyHit;
+  combat.groggyMax = () => 1000;
+  combat.inDuel = () => false;
+  enemy.grog = 1000;
+  t.mock.method(Math, 'random', () => 0.01);
+  const bolt = blowOf(cheatOf('fire'), 0.25);
+  const hit = () => combat.applyUsableToEnemy(enemy, bolt, null, { canCounter: false, canReflect: false });
+  let resume;
+  combat.fracture = { active: true, defer(fn) { resume = fn; } };
+  hit();
+  assert.equal(target.hp, 1000);
+  assert.equal(enemy.grog, 1000);
+  assert.equal(impacts.length, 0);
+  combat.fracture.active = false;
+  resume();
+  assert.equal(target.hp, 810);
+  assert.equal(enemy.grog, 950);
+  assert.equal(impacts.length, 1);
+  assert.deepEqual(impacts[0].slice(1), [1.8, 2, 2, undefined]);
+  target.elementRate = () => 0;
+  hit();
+  assert.equal(impacts.length, 1);
+  assert.equal(enemy.grog, 950);
 });
 
 test('critical evasion changes the damage of an actual weapon attack and does not cancel the underlying hit', t => {

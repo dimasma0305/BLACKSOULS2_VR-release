@@ -2,6 +2,10 @@
 // World effects use metres. Combat remains the sole owner of HP and rewards.
 import { G } from '../core/globals.js';
 
+// The contact receiver applies physical impact once. Do not multiply reach
+// or the number of contacts. A fast, uncharged VR swing keeps its usual bite.
+export const swingWear = (charged, strong = false) => charged ? 1 + 3 * charged : strong ? 2 : 1;
+
 export function bookDestruction(c) {
   const mode = c.share === 0 ? 'support' : c.sever ? 'cut' : c.wave ? 'wave' : 'contact';
   return Object.freeze({ mode, type: c.blade ? 1 : 2, damaging: c.share > 0, wave: c.wave, gain: c.waveGain || 0 });
@@ -45,6 +49,22 @@ export function skillBurst(combat, skill, at, radius, props = 3, ground = props,
   if (!rule.damaging || !(radius > 0)) return;
   combat.breakables?.blast(at, radius, props, caster, rule.type);
   combat.breach?.blast(at, radius, ground, skill, caster);
+}
+
+// A confirmed critical hits the material around the victim. Never replay a
+// spell's area, cast its effects again or run a second combat damage roll.
+// Keep the caster argument absent on player hits: Chaos uses it to protect
+// scripted events from enemies, as well as to resolve their own stats.
+export function criticalImpact(combat, skill, at, windup = 0, caster) {
+  const b = combat.breach, chaos = b?.chaos;
+  if (!chaos?.on || !at || !Number.isFinite(at.x) || !Number.isFinite(at.z)) return;
+  const { type, damaging } = destructionOf(skill);
+  if (!damaging) return;
+  const power = 2 + 2 * windup, radius = 1.8;
+  combat.breakables?.blast?.(at, radius, power, caster, type);
+  chaos.blast?.(at, radius, power, type, caster);
+  G.sandbox?.works?.blast?.(at, radius, power, caster, type);
+  b.criticalDent?.(at, 0.75 + 0.35 * windup, type, caster);
 }
 
 // A shallow nick leaves the footing intact. Use the committed terrain for

@@ -4,6 +4,7 @@
 import { G } from '../core/globals.js';
 import { $data } from '../data/data.js';
 import { runRuby } from '../game/rubyexpr.js';
+import { chaosDepthCommands } from '../game/chaos-depth.js';
 
 export const reverseDir = d => 10 - d;
 const DX = { 1: -1, 2: 0, 3: 1, 4: -1, 6: 1, 7: -1, 8: 0, 9: 1 };
@@ -270,6 +271,9 @@ export class GameCharacter {
 // Game_Event
 // ---------------------------------------------------------------------------
 export class GameEvent extends GameCharacter {
+  posNt(x, y) {
+    return super.posNt(x, y) && !G.breach?.chaos?.brokenBlade?.(this);
+  }
   constructor(mapId, event) {
     super();
     this.isEvent = true;
@@ -348,7 +352,7 @@ export class GameEvent extends GameCharacter {
   // true when it really starts (an empty page does not, as in RPG Maker: the action button then goes on to the
   // cell in front - the rabbit hole's Cheshire talks through an invisible event there)
   start() {
-    if (this.empty()) return false;
+    if (this.empty() || G.breach?.chaos?.brokenBlade?.(this)) return false;
     if (G.combat?.eventInBattle?.(this)) return false;       // its fight is still going
     // no other event fight starts while one is on (a corridor of twin boss triggers would restart the scene) - the
     // roaming monsters' own fights do not count: a boss's trigger works with monsters still after the player
@@ -438,6 +442,9 @@ export class GameEvent extends GameCharacter {
     this.checkEventTriggerTouch(this.x + dirX(this.direction), this.y + dirY(this.direction));
   }
   update() {
+    // Pause the broken trap's own route, including its swing sound and
+    // autonomous touch check. Rewind can resume the same page and phase.
+    if (this.trigger === 2 && G.breach?.chaos?.brokenBlade?.(this)) return;
     // (a co-op phantom's copy of another player's world: its events stand and move where the host's do - coop.js; on a
     // map the host is not on that it leads, they move as in its own game - none starts by itself, but a beaten or
     // escaped monster comes back as in its own game: what that switches is the host's world's too, coop.js recording)
@@ -482,5 +489,6 @@ export class GameEvent extends GameCharacter {
 }
 
 export function commonEventList(id) {
-  return $data.commonEvents[id]?.list || null;
+  const list = $data.commonEvents[id]?.list || null;
+  return id === 283 ? chaosDepthCommands(G.state, list) : list;
 }

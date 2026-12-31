@@ -32,6 +32,7 @@ function opaqueRatio(img) {
 export class PictureLayer {
   constructor(ui, camera) {
     this.ui = ui;
+    this.camera = camera;
     this.pics = new Map();           // picture number -> state
     this.battlePics = new Map();     // each original troop Game_Screen owns its picture numbers
     this.endedBattles = new WeakSet();
@@ -48,7 +49,7 @@ export class PictureLayer {
     // the original tints only the map (viewport 1) - a picture shown on a screen toned black is seen
     this.mesh.renderOrder = 2991.5;
     this.mesh.visible = false;
-    ui.root.add(this.mesh);
+    camera.add(this.mesh);
     this.backdrop = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 12), new THREE.MeshBasicMaterial({
       color: 0x000000, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false, fog: false,
     }));
@@ -234,12 +235,22 @@ export class PictureLayer {
   render() {
     const pictures = this.displayedPictures();
     const any = pictures.size > 0;
-    if (any) {
-      if (this.wasEmpty) this.ui.placeRoot(true);      // a new picture scene starts where the player looks
-      else this.ui.placeRoot();
+    // Desktop dialogue fits its bounds to each page. Sharing that root moved
+    // the painting every time a name, choice or message appeared. Keep the
+    // canvas centred in the camera instead. Command 232 still moves its art.
+    const parent = G.vr ? this.ui.root : this.camera;
+    if (this.mesh.parent !== parent) parent.add(this.mesh);
+    if (any && G.vr) {
+      this.ui.placeRoot(this.wasEmpty);
+      this.mesh.scale.setScalar(1);
+      this.mesh.position.set(0, 0.25, -(DIST - 1.35));
+    } else if (any) {
+      const height = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.getEffectiveFOV()) / 2);
+      const width = height * Math.min(this.camera.aspect, SW / SH);
+      this.mesh.scale.setScalar(width / WIDTH);
+      this.mesh.position.set(0, 0, -1);
     }
     this.wasEmpty = !any;
-    this.mesh.position.set(0, 0.25, -(DIST - (G.vr ? 1.35 : 1.15)));
     if (!this.dirty) return;
     this.dirty = false;
     const ctx = this.ctx;

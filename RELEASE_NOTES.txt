@@ -1,29 +1,40 @@
-BLACK SOULS II VR 0.2.63
+BLACK SOULS II VR 0.2.64
 
-## Break the scenery and rewind the damage
+## Three new spells for gravity, space and time
 
-- **Billingsgate Fish Market** has rebuilt market stalls, awnings and boats.
-  Aim under an awning to shoot through the opening, or aim high to cut the cloth.
-  Crates, barrels and boats are separate targets.
-- **Liddell Cemetery** has a raised cathedral tower and sloping side roofs.
-  You can cut a side roof without taking down the tower.
-- **Lutwidge Town** has a suspended timber passage and a tiled alley awning.
-  Hit them directly or break their last support. Use **Time** to restore them.
-- Bridge rails and boards can break separately. Damaged stairs keep a walkable
-  slope. Breaking a ferry leaves a keel you can still use to board.
+Solo play and the sandbox now have 52 spells. Press **R** and choose **Cheat magic**.
 
-These changes use the usual solo damage and MP rules. Original events still
-control quests and travel. Scenery improvements are ongoing. Some objects
-still use generic shapes.
+- **Weight of the Sky** (48 MP): hold to widen it, then let go. The sky falls
+  and presses the land flat. In the sandbox it crushes buildings from the top.
+- **Folded Space** (10 MP): tap to appear where you look, up to 60 meters away.
+  Hold and pay 16 MP more to open two gates for 40 seconds. You can walk through
+  them and shots pass through too. It only reaches places you could walk to.
+- **Echoing Moment** (24 MP, then 4 MP per second): each attack is made again
+  three more times by golden after-images. A normal swing costs 3 MP more.
+  Many book spells repeat as well. Cast it again to stop.
 
-## Menus and fixes
+## Stronger attacks in solo play
 
-- Press **R** to see skill descriptions and casting instructions ahead of
-  active effects. Scroll over the details or use **Page Up** and **Page Down**.
-- The HUD and menus use artwork from your installed game. A pale blue diamond
-  marks a prepared shortcut and a red diamond marks an unavailable one.
-- Fixed how **Gather** handles debris near water and map edges.
-  Rewinding a strike also clears its water effects.
+- Hold a melee attack for 1.15 seconds to deal up to 6 times the damage of a
+  tap. A full charge also breaks scenery and staggers foes faster.
+- Damaging skills and spells can land critical hits. Criticals hit the scenery
+  around the target. Enemy criticals do this too and can interrupt you.
+- Many paid skills and book spells deal more damage. Full **Explosion** deals
+  about 2.7 times as much for the same 32 MP.
+
+## Scenes, traps and travel
+
+- Click **Skip scene** or tap **Ctrl** to move quickly through a conversation.
+  In VR, point at the button and squeeze the trigger. Choices still wait for you.
+- Break the swinging axes in the Atrium and Chaos Dungeon and the moving saws
+  in Sick Clock Tower.
+- Walk across empty floor that used to block you for no visible reason.
+  If the walls close around you after a step, keep moving to step back out.
+- Each ten layers of the Chaos Dungeon now always give one Depth.
+- You can examine the Sick Clock Tower portrait from where you see it best.
+- Scene pictures stay centered when the text box moves.
+- Fixed a fight that could start again after you killed the last enemy while
+  time was stopped.
 
 ## Updating
 

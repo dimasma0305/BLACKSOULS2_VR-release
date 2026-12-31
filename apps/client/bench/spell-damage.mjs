@@ -15,9 +15,9 @@ const repeat = (n, share) => Array(n).fill(share);
 function sample(c) {
   const hit = c.share;
   switch (c.id) {
-    case 'fire': return ['Full fireball', [hit * 1.5]];
-    case 'wind': return ['Full gust', [hit * 1.2]];
-    case 'singularity': return ['Full release', [hit * (0.35 + 0.5 * c.size[1] / 1.4)]];
+    case 'fire': return ['Full fireball', [c.opening ? hit : hit * 1.5]];
+    case 'wind': return ['Full gust', [c.opening ? hit : hit * 1.2]];
+    case 'singularity': return ['Full release', [c.opening ? hit : hit * (0.35 + 0.5 * c.size[1] / 1.4)]];
     case 'frost': return ['8 ticks', repeat(8, hit)];
     case 'tornado': return ['4 pulses (3 s)', repeat(4, hit)];
     case 'cleave': return ['3 overlapping cuts', repeat(3, hit)];
@@ -46,6 +46,8 @@ function sample(c) {
     case 'pyre': return ['2 ticks (1 s)', [hit, hit]];
     case 'forge': return ['4 cannon hits', repeat(c.shots, hit * 0.7)];
     case 'march': return ['1 contact', [hit]];
+    case 'crush': return ['Full press', [hit]];
+    case 'warp': return ['Arrival', [hit]];
     default: return hit ? ['Full single hit', [hit]] : ['Utility, no direct damage', []];
   }
 }

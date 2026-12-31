@@ -58,6 +58,52 @@ function environment(t) {
   return { actor, enemy, combat, hit, flush, projectiles, killed };
 }
 
+test('solo melee charge scales the actual hit and stagger, with one capped allowance for repeats', t => {
+  const { actor, enemy, combat, flush } = environment(t);
+  combat.breach = { chaos: { on: true } };
+  delete combat.groggyHit;
+  combat.groggyMax = () => 1000;
+  const swing = (charge, damage, groggy) => {
+    enemy.grog = 1000;
+    const before = enemy.b.hp;
+    combat.playerHitEnemy(enemy, 1, false, new THREE.Vector3(), { melee: true, charge });
+    flush();
+    assert.equal(before - enemy.b.hp, damage, String(charge));
+    assert.ok(Math.abs(1000 - enemy.grog - groggy) < 1e-6, String(charge));
+  };
+  assert.equal(actor.atk, 30);
+  for (const [q, mult] of [[0, 1], [0.349, 1], [0.35, 2.5], [0.5, 3.25], [0.625, 3.875], [0.75, 4.5], [1, 6], [2, 6]]) {
+    swing(q, Math.round(100 * mult), 30 * mult);
+  }
+  $data.skills[1].repeats = 4;
+  swing(0, 400, 100);
+  swing(0.5, 1300, 200);
+  swing(1, 2400, 300);
+  combat.breach.chaos.on = false;
+  swing(1, 800, 100);
+});
+
+test('a weapon critical doubles buildup and a repeated charged critical shares the higher stagger cap', t => {
+  const { enemy, combat, flush } = environment(t);
+  const powers = [];
+  combat.breach = { chaos: { on: true, blast(at, radius, power) { powers.push(power); } } };
+  delete combat.groggyHit;
+  combat.groggyMax = () => 1000;
+  const hit = (crit, charge) => {
+    enemy.grog = 1000;
+    combat.playerHitEnemy(enemy, 1, crit, new THREE.Vector3(), { charge, melee: true });
+    flush();
+    return Math.round(1000 - enemy.grog);
+  };
+  assert.equal(hit(false, 0), 30);
+  assert.equal(hit(true, 0), 60);
+  assert.equal(hit(true, 1), 360);
+  assert.deepEqual(powers, [2, 4]);
+  $data.skills[1].repeats = 4;
+  assert.equal(hit(true, 1), 450);
+  assert.equal(hit(false, 1), 300);
+});
+
 test('equipped ATK and MAT change the actual selected normal-attack formula', t => {
   const { actor, enemy, hit } = environment(t);
   let hp = enemy.b.hp; hit(); assert.equal(hp - enemy.b.hp, 100);

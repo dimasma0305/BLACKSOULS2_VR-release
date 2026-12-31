@@ -36,6 +36,7 @@ import { BonfireTravel } from './bonfire-travel.js';
 import { SkillProfile } from './skill-profile.js';
 import { SkillBrowser } from './skill-browser.js';
 import { ScrollText } from './scroll-text.js';
+import { SceneSkip } from './scene-skip.js';
 import { cleanChat, clipChatText } from '../network/coopchat.js';
 import { voiceCode, voiceMarksReady, voiceMarksSize, drawVoiceMarks } from '../network/voicemarks.js';
 
@@ -998,6 +999,7 @@ export class UI {
     }));
     this.backdrop.renderOrder = 3000; this.backdrop.visible = false; this.camera.add(this.backdrop);
     this.msgPanel = new Panel(1088, 300, 1.25);
+    this.sceneSkip = new SceneSkip(new Panel(344, 84, 0.31));
     this.root.add(this.msgPanel.mesh);
     this.namePanel = new Panel(512, 72, 0.59);
     this.root.add(this.namePanel.mesh);
@@ -1222,6 +1224,7 @@ export class UI {
     }
   }
   clearDialoguePresentation() {
+    this.sceneSkip.reset();
     this.dialogue = null;
     G.player?.dialogueCamera?.cancel();
     this.hideHeldMessage();
@@ -1248,7 +1251,8 @@ export class UI {
   }
   sceneBusy() { return !!this.sceneOpen || this.menuOpen; }
   pointerBusy() {
-    return this.sceneBusy() || this.messageBusy() || this.dialogueActive() || this.list.visible || this.grid.visible || this.keyboard.visible || this.chatKeyboard?.visible || this.choice.visible;
+    return this.sceneBusy() || this.messageBusy() || this.dialogueActive() || this.sceneSkip.panel.mesh.visible ||
+      this.list.visible || this.grid.visible || this.keyboard.visible || this.chatKeyboard?.visible || this.choice.visible;
   }
 
   showMessage(msg, source = null) {
@@ -3642,6 +3646,7 @@ export class UI {
     this.consumedConfirm = false;
     this.pointerTarget = false;
     if (G.movies?.busy()) {
+      this.sceneSkip.reset();
       this.consumedConfirm = true;
       G.input.syncPointerUi?.(true);
       return;
@@ -3662,7 +3667,8 @@ export class UI {
       }
       this.drawBanner();
     }
-    if (G.input.skillMenuPressed?.() && this.toggleSkillsMenu()) this.consumedConfirm = true;
+    if (this.sceneSkip.update(this)) this.consumedConfirm = true;
+    else if (G.input.skillMenuPressed?.() && this.toggleSkillsMenu()) this.consumedConfirm = true;
     else if (this.msg) this.updateMessage(dt);
     else if (this.menuOpen || this.sceneOpen) {
       if (this.navigation.open) this.updateMap();
@@ -3743,7 +3749,7 @@ export class UI {
   blocksTurning() { return this.menuOpen || !!this.sceneOpen || this.msg?.state === 'choice' || this.msg?.state === 'number' || !!this.prompt?.shown; }
   updatePointerLine() {
     const c = G.input.controllers.right;
-    const need = G.vr && c && (this.msg || this.menuOpen || this.sceneOpen || this.prompt?.shown);
+    const need = G.vr && c && (this.msg || this.sceneSkip.panel.mesh.visible || this.menuOpen || this.sceneOpen || this.prompt?.shown);
     if (!this.pointerLine && c) {
       const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -3)]);
       this.pointerLine = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xe8d8a8, transparent: true, opacity: 0.6 }));

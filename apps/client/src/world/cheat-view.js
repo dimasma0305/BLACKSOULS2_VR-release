@@ -11,6 +11,7 @@ import { smooth } from './cheat-forms.js';
 import { powerLooks } from './power-view.js';
 import { wonderLooks } from './wonder-view.js';
 import { legendLooks } from './legend-view.js';
+import { lawLooks } from './law-view.js';
 
 const C = hex => new THREE.Color(hex), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1);
 const SOLID = { depthWrite: true };
@@ -358,6 +359,7 @@ export const CHEAT_LOOKS = {
   ...powerLooks({ circle, streak, flock, jag, crackle, gust, lance }),
   ...wonderLooks({ circle, streak, gust }),
   ...legendLooks({ circle, streak, jag, crackle, gust }),
+  ...lawLooks({ circle, streak, gust }),
 };
 // one of each, made ready while nothing happens (the great spells' own forms that are used here are made there)
 export const KINDS = Object.keys(CHEAT_LOOKS);

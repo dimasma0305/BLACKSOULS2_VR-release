@@ -24,6 +24,7 @@ function environment(t) {
   const saved = { ...G }, data = { ...$data }, doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   t.after(() => {
     G.combat?.allies?.reset?.();
+    if (!('breach' in saved)) delete G.breach;
     Object.assign(G, saved); Object.assign($data, data);
     if (doc) Object.defineProperty(globalThis, 'document', doc); else delete globalThis.document;
   });
@@ -98,6 +99,54 @@ test('critical multiplier follows the active parsed difficulty column and falls 
   e.b.gear.features.push(trait(22, 2, 1));
   e.combat.enemyStrikePlayer(e.enemy, action(9, { damage: critical() })); assert.equal(e.actor.hp, 9700);
   setMultiplier(); e.combat.enemyStrikePlayer(e.enemy, action(9, { damage: critical() })); assert.equal(e.actor.hp, 9400);
+});
+
+test('a landed enemy crit uses its caster for destruction and breaks idle poise without stun-locking', t => {
+  const { actor, combat, enemy, b } = environment(t);
+  const walls = [], props = [], dents = [];
+  combat.breach = G.breach = { chaos: { on: true, blast(...args) { walls.push(args); } }, criticalDent(...args) { dents.push(args); } };
+  combat.breakables = { blast(...args) { props.push(args); } };
+  const hit = () => combat.enemyStrikePlayer(enemy, action(209, { damage: critical() }));
+  hit();
+  assert.equal(actor.hp, 9900);
+  assert.equal(combat.staggered(), false);
+  assert.equal(walls.length, 0);
+  b.gear.features.push(trait(22, 2, 1));
+  hit();
+  assert.equal(actor.hp, 9700);
+  assert.equal(combat.staggered(), true);
+  assert.equal(combat.staggerUntil, G.time + 0.6);
+  assert.deepEqual(walls[0].slice(1), [1.8, 2, 1, b]);
+  assert.deepEqual(props[0].slice(1), [1.8, 2, b, 1]);
+  assert.deepEqual(dents[0].slice(1), [0.75, 1, b]);
+  assert.equal(walls[0][0].z, 6.75, 'impact at the player');
+  G.time += 0.7;
+  hit();
+  assert.equal(combat.staggered(), false, 'post-stagger protection');
+  G.time += 0.4;
+  combat.swing = {};
+  hit();
+  assert.equal(combat.poiseWear, 0.25);
+  assert.equal(combat.staggered(), false);
+  hit();
+  assert.equal(combat.staggered(), true);
+  assert.equal(combat.swing, null);
+  assert.equal(walls.length, 4);
+});
+
+test('dodge, guard, critical evasion and zero HP damage prevent enemy critical impact', t => {
+  const { combat, b, enemy } = environment(t);
+  combat.breach = G.breach = { chaos: { on: true, blast() { assert.fail('unexpected impact'); } } };
+  combat.poiseHit = () => assert.fail('unexpected stagger');
+  b.gear.features.push(trait(22, 2, 1));
+  const hit = (formula = '100') => combat.enemyStrikePlayer(enemy, action(209, { damage: { ...critical(), formula } }));
+  G.player.invuln = 1; hit(); G.player.invuln = 0;
+  combat.isBlocking = () => true;
+  combat.guardRaisedAt = -10; hit();
+  combat.guardRaisedAt = G.time; hit();
+  combat.isBlocking = () => false;
+  hit('0');
+  $data.actors[1].features.push(trait(22, 3, 1)); hit();
 });
 
 test('actual R skills and ordinary projectile landings roll native CRI and target CEV', t => {

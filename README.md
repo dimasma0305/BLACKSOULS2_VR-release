@@ -14,7 +14,7 @@ This free community fork modifies [Lobewarms’ original VR mod](https://github.
 
 ## Your first five minutes
 
-On Windows, run the [v0.2.63 installer](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/download/v0.2.63/BLACKSOULS_VR_Setup_0.2.63.exe), select **Play on PC** and click **Launch on PC**. [Other downloads and setup](#download)
+On Windows, run the [v0.2.64 installer](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/download/v0.2.64/BLACKSOULS_VR_Setup_0.2.64.exe), select **Play on PC** and click **Launch on PC**. [Other downloads and setup](#download)
 
 - **Play the story.** Explore familiar places at street level. Spot an enemy through the trees, take the first shot from a distance or step in close and time a perfect guard. [See the world](#in-the-story)
 - **Try Sandbox.** Give yourself 300 ATK, cut a tower in half and rewind the collapse. Sandbox has its own character and leaves your story save alone. [Try the tower challenge](#cut-a-tower-in-half-then-put-it-back)
@@ -68,7 +68,7 @@ Open **Sandbox** from the title screen. Find the red roof across the lake. Can y
 
 ### Pick a spell for your build
 
-Press **R** to browse normal skills and [49 solo spells](docs/game-mechanics.md#cheat-magic-and-mp). Try **/** to search or **F** to favorite a spell. The [details panel](docs/game-mechanics.md#navigating-menus) shows how to cast it and how much MP you'll have left.
+Press **R** to browse normal skills and [52 solo spells](docs/game-mechanics.md#cheat-magic-and-mp). Try **/** to search or **F** to favorite a spell. The [details panel](docs/game-mechanics.md#navigating-menus) shows how to cast it and how much MP you'll have left.
 
 | Spell | Base cost | What to try |
 | --- | --- | --- |

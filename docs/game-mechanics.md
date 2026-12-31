@@ -12,6 +12,14 @@ Press **Tab** during desktop play to open the main menu. When traveling alone yo
 
 In **R**, the list shows a two-line preview. The details panel starts with the selected skill's description or casting instructions. Longer descriptions continue before the active effects. Use **Page Down** and **Page Up**, scroll over the details panel or select the page arrows to read more. Selecting a different skill returns to its first page.
 
+## Skipping a scene
+
+In a solo conversation or timed picture scene, click **Skip scene** or tap **Ctrl** once on PC. In VR, aim at the button with the right controller and squeeze the trigger. Select **Stop skipping**, tap **Ctrl** again or use **Esc** on PC or **B** in VR to resume reading.
+
+Skip advances ordinary dialogue and shortens pauses between pictures and lines. It stops at a choice, number prompt, menu, battle, transfer or the end of the event. You still choose the answer. Scripted walks, fades and protected scrolling text can take their normal time. Movies have their own Skip control. Co-op keeps its normal pace.
+
+The desktop picture stays centred when text moves between the top and bottom of the screen. The original scene can still move the artwork. Interactive pictures such as the Sick Clock Tower portrait keep their own timing and exit controls.
+
 ## Reading the HUD
 
 The HUD and menus use artwork from your BLACK SOULS II installation. A pale blue diamond marks a prepared shortcut and a red diamond warns when a shortcut is unavailable. The gold highlight, prices and cooldowns remain visible even if the game lacks the optional artwork.
@@ -81,12 +89,25 @@ Save the game to keep changes for that character in that VR save. Co-op suspends
 ## Combat and survival
 
 - **Attack.** Left-click on desktop or make a deliberate weapon stroke in VR. The active motion and its recovery are separate. A burst may land several hits while still representing one action. Keeping a controller still inside a target does not create new swings.
+- **Charge a melee attack.** Hold left click and release on desktop. In VR, hold the right trigger while swinging. Charge starts after 0.15 seconds. The first heavy blow is available at 0.50 seconds and full charge at 1.15 seconds. A longer hold adds nothing. A heavy attack costs 20% stamina divided by weapon pace and no MP. Low stamina can weaken a swing.
 - **Defend.** Guard with the right mouse button or present the shield with the left grip in VR. A well-timed guard has its own payoff. Attacks, guarding a blow, dodging and combat running compete for stamina. Exhaustion delays recovery. Walking gives the player a way to recover.
 - **Break.** On desktop hold F or the middle mouse button and attack. In VR use the left trigger and swing with the right hand when the loadout allows it. The weapon-tip cue indicates readiness. Preparing Break by itself cannot stagger a foe. A real hit must land.
 - **Use a native skill.** R opens Skills on desktop. Learned skills and owned weapon arts use their own requirements, effects, repeats, resource costs and cooldowns. A borrowed weapon art uses the selected weapon for that action, including delayed effects. A valid cast into empty space can still consume resources.
 - **Resolve the result.** Let the normal hit, resistance, damage, state and death checks finish. Respect Grit and revival. Only confirmed deaths can release body pieces. Rewards and scripted battle outcomes belong to combat and the event interpreter.
 
 Start in `combat/combat.js`, `combat/menu-weapon-skills.js` and `game/state.js`. Check `entities/player.js` for movement, dodge and interaction.
+
+### Charged melee in solo Chaos and the sandbox
+
+| Hold time | Charge | Basic hit damage | Prop and wall wear | Stagger cap before criticals |
+| --- | ---: | ---: | ---: | ---: |
+| Under 0.50 s | Below 35% | 1× | 1× | 10% |
+| 0.50 s | 35% | 2.5× | 2.05× | 17% |
+| 0.65 s | 50% | 3.25× | 2.5× | 20% |
+| 0.90 s | 75% | 4.5× | 3.25× | 25% |
+| 1.15 s | 100% | 6× | 4× | 30% |
+
+Values interpolate between heavy rows. The weapon's damage formula, physical impact against scenery and the enemy's defenses still apply. A fast uncharged VR stroke can still deliver 2× wear. Downward blows make deeper cuts within the weapon's existing reach. On weapons that build stagger, charge scales buildup with the hit. Repeats share the cap per enemy. Stun immunity, weapon status chances and the separate Break command stay intact. Armed weapon arts keep their previous charge damage bonus, up to 2×. Co-op and restricted stages keep their previous rules.
 
 ### Perfect Dodge and Dodge Counter
 
@@ -156,6 +177,19 @@ All normal skills, weapon arts and cheat spells use the same skill library. A sk
 
 Native entries retain their database IDs, damage formulas, repeats and effects. Book spells have separate IDs. Basic swings and the dedicated Dodge command keep their existing stamina rules. Sandbox Free Magic only waives costs for the sandbox party. It never grants enemies free casts.
 
+### Skill critical hits
+
+In solo Chaos and the sandbox, the leader's offensive native skills and all 47 damaging book spells can critically hit enemies. Each landed HP damage or HP drain contact rolls once. This includes charged releases, individual beam ticks and repeated strikes. The chance is `(current CRI + 8 percentage points) × (1 − target CEV)`, limited to 0–100%. For an armed weapon art, use the higher of the swing bonus and 8 points. Gear and temporary buffs count at impact, including after Time Stop. The active difficulty sets the critical damage multiplier.
+
+At 5% CRI against zero critical evasion, the chance is 13%. With 50% critical evasion it falls to 6.5%. Falling rubble, support magic, healing, items, enemy attacks and companions get no added chance. A native skill explicitly set to disallow criticals in the rule editor keeps that setting.
+
+**Critical impacts.** When a player or enemy critical takes HP in solo Chaos, the same roll produces a local impact around the victim. It starts at 1.8 m radius with 2 extra wear, rising to 4 wear for a fully charged basic strike. Near the ground, the base dent radius rises from 0.75 to 1.10 m. The attacker's usual impact and material rules apply. Ground hits in one tile share a dent within each 0.2-second window. A critical never repeats the original cast or increases its MP cost.
+
+- Weapon attacks that normally build stagger apply twice the buildup on a critical. The shared cap rises by half, from 10% to 15% for a tap or 30% to 45% for a full charge. An offensive critical without a weapon-state effect can also build stagger, capped at 5% per contact. Stun immunity and locked boss moves still apply.
+- Enemy attacks keep their native critical eligibility and CRI. An unblocked enemy critical takes 0.25 poise. Idle poise is 0.20, rising to `0.35 / weapon pace^2.2` during a swing or charge. Broken poise interrupts the player for 0.6 seconds with another 0.4 seconds of protection afterward. Unspent poise wear expires after 3 seconds without a hit. Dodge or block the hit to stop the added effects. Enemy impacts use enemy stats and retain the original event protections.
+
+Charge behavior depends on the skill. An armed weapon art uses the weapon hold bonus up to 2× before criticals. Ordinary aimed native skills normally fire on press. In the sandbox, eligible great spells can grow up to 1.7× size over 1.4 seconds without a universal damage multiplier. Book spells follow their own release rules. For example, Serious Punch rises from 40% to 100% power over 1.2 seconds, while Explosion requires the entire 2.8 seconds.
+
 ### Shared destruction rules
 
 Large groups of visual debris can keep using GPU culling during Time on WebGPU. Pieces follow the rewind clock and receive the world tint. The reflection of a stationary view can reuse a recent frame while the actual water continues to move. A lake level change invalidates the reflection. Wave steps, the amount of water, freeze and thaw rules and damage timing are unchanged.
@@ -171,7 +205,7 @@ An overlapping blast digs into the surface left by the previous hit. Protected f
 Use [the destruction library](../apps/client/src/game/destruction-library.js) alongside [the skill library](../apps/client/src/game/skill-library.js). The skill library owns eligibility, price, recovery and combat formulas. The destruction library chooses the impact type, footprint, wave front, surface response and debris detail. The map still decides where an opening is safe. Damage, revival, rewards and quest events stay with their original systems.
 
 - Native skills resolve from the current database entry. Types 1 and 2 use physical and magical scaling respectively. Type 0 favors the higher offensive stat. Damage types 1, 2, 5 and 6 can trigger an ordinary destructive burst. Healing and support actions keep their authored effects.
-- Each of the 49 book entries receives an immutable profile. Its menu entry, damage ticks and delayed hits share the same type. A blade favors ATK. Other spells favor MAT. Time, Growth, Return and Illusion have zero damage share. They retain their special behavior without gaining a generic blast.
+- Each of the 52 book entries receives an immutable profile. Its menu entry, damage ticks and delayed hits share the same type. A blade favors ATK. Other spells favor MAT. Time, Growth, Return, Illusion and Echoing Moment have zero damage share. They retain their special behavior without gaining a generic blast.
 - The aim, cut plane, impact time, MP cost and damage do not change with graphics load. Cleave splits geometry along the drawn planes. Ordinary repeated shatters can reuse a prepared fracture.
 - A weakened building row gives way below 30% remaining support. For each equivalent row of surviving stones above the first three, the threshold rises by one percentage point, up to 38%. Clean cuts use the existing support connections. Heavy sections tip more slowly and can crush loose logs when landing.
 - A hit removing at least 12% of an enemy's maximum HP can leave a trail as the target moves. Up to eight trails last 0.75 seconds plus the square root of the lost HP fraction in seconds. A nonlethal slash can leave a brief mark on the drawing. Drops can merge on the floor or stick to a wall until it breaks. Trails, stains and spray share 192 slots. They add no damage or cost.
@@ -192,7 +226,7 @@ For pools with at least 256 debris slots, the game spreads routine rewind record
 
 ## Cheat magic and MP
 
-Press **R** or choose **Skills** from the main menu. **All** includes both normal skills and the 49 solo spells. **Cheat magic** filters to the spells. Use **← / →** to switch categories, **↑ / ↓** to inspect a row and **/** to search the current category. Clear the search with **×**. Click the star or press **F** to favorite either kind of skill. Use **Q** to assign a quick slot. The menu remembers the last category, search, selection and favorites for each character.
+Press **R** or choose **Skills** from the main menu. **All** includes both normal skills and the 52 solo spells. **Cheat magic** filters to the spells. Use **← / →** to switch categories, **↑ / ↓** to inspect a row and **/** to search the current category. Clear the search with **×**. Click the star or press **F** to favorite either kind of skill. Use **Q** to assign a quick slot. The menu remembers the last category, search, selection and favorites for each character.
 
 Click the row or press **Enter** to use a normal skill or ready a cheat spell. In VR point and confirm, or use the stick and confirm. A spell goes into your hand for aiming. You can prepare it during recovery or with low MP. Casting still requires the listed resources and a finished cooldown. Finish or clear a queued Bonus Action chain before readying a spell. Controller **B** still goes back. Desktop **B** no longer opens a book.
 
@@ -200,7 +234,7 @@ The spell panel shows the casting gesture, MP after the initial payment and norm
 
 Equipping is free. Switching away and back preserves the recovery already running for that spell. Each spell recovers separately during unpaused play. The book and quick slots show the remaining wait. The book, held hint, quick slots and cast all quote the same price through `combat/cheat-cost.js`.
 
-The table lists base prices for all 49 book spells. The book quotes the cost for the current character.
+The table lists base prices for all 52 book spells. The book quotes the cost for the current character.
 
 | Spell ID | Base MP | Additional MP per second | What the player buys |
 | --- | ---: | ---: | --- |
@@ -253,6 +287,9 @@ The table lists base prices for all 49 book spells. The book quotes the cost for
 | `rail` | 30 | — | A coin fired in a straight line through every building |
 | `forge` | 24 | — | Thorns, a stone fist or a cannon, by how long you hold |
 | `march` | 70 | — | Five giants that walk ahead and flatten the way |
+| `crush` | 48 | — | Hold to widen, release to press a whole quarter flat |
+| `warp` | 10 | — | Tap to be where you look. Hold and pay again for two gates |
+| `echo` | 24 | 4 | Every attack you make happens three more times |
 
 The base payment covers the first second of a sustained spell. Each additional second started costs upkeep. At the standard cost rate, 2.5 seconds of Frost costs 12 MP. Vermilion charges for each shot. Explosion checks affordability at the start and spends MP at full charge. Early release fizzles. Resuming Time Stop is always free, even at zero MP.
 
@@ -301,7 +338,15 @@ The actor's MP cost rate applies separately to the cast and upkeep. Each paid am
 - **Stone Shaping** gives thorns below 0.5 seconds, a fist below 1.3 seconds and a cannon after that. The cannon fires four shells where you look. All of it falls apart after seven seconds. It never makes a bridge, because damage must not open a way.
 - **March of Giants** sends five giants, 13 meters tall outdoors and 4.5 meters indoors, for 48 meters past you. Each footfall hurts the foes under it and digs a pit, though not under your feet. A foe can be stepped on again after 0.6 seconds. The giants do not block movement.
 
-The extra MP for a stopped or slipped blow follows the actor's MP cost rate. It is the one price in the book that is paid per event.
+The extra MP for a stopped or slipped blow follows the actor's MP cost rate. It is paid per event, as are the gates and the repeats below.
+
+### The three laws
+
+`combat/law-magic.js` holds the rules and `world/law-view.js` the looks. They are off in co-op and on a stage. None moves or holds a boss.
+
+- **Weight of the Sky** presses land level. The stretch follows your aim while you hold for up to 2.2 seconds. Its radius is three quarters of the wave radius, so 9 to 34.5 meters before the caster's strength. Foes in it are pinned, except bosses. It falls in 0.7 seconds after release and hits each foe once for 30% to 100% of 20 shares. The ground sinks 0.8 to 1.5 meters with a flat floor, and again when pressed again, up to 6 meters. A lake keeps its bank, so pressed land beside it stays dry. In the sandbox buildings are crushed from the top down. Loose pieces are held down for 1.8 seconds.
+- **Folded Space** takes you to the cell nearest to where you look that you could have walked to, up to 60 meters away and 48 cells around you. Walls, shut doors and events keep what they keep. Arriving hits foes within 2.6 meters for 3.5 shares and pulls those you left behind together. You are safe for 0.4 seconds. Hold for 0.45 seconds and pay 16 MP more for two gates that stand 40 seconds. Walk into one to come out of the other. You must step away before it takes you back. Shots go through as well, yours and theirs. Without the extra MP you go there yourself.
+- **Echoing Moment** leaves your hands free. Each attack is made again three times by after-images, 0.32 seconds apart, from where you made it. A weapon blow or shot repeats at 60% of its strength, charge included, and costs 3 MP for all its repeats. A burst counts as one attack. A weapon art or skill repeats at full strength and adds 1.5 times its MP and half its TP cost, as MP. A book spell that ends when released repeats twice at 60% damage, 0.8 seconds apart, for its base MP. Repeats hit whoever stands there by then. They never set off follow-ups, extra actions or an NPC's choice, and are not repeated themselves. Thrown items, held powers and spells that move you do not repeat. Cast it again to end it for free. It also ends when you cannot pay.
 
 ### Rewinding scenery with Time
 
@@ -318,8 +363,10 @@ Loose masonry, ground chunks, falling trees, airborne props and chips still in t
 **Against an enemy**, the book uses the caster's current stats on each hit. Cleave, Shrine, Armory, Flash, Punch, Heaven's Sword, Thousand Petals, No Mind and Dissection Room favor ATK and use target DEF. Other damaging book spells favor MAT and use target MDF.
 
 - Specialty power is 80% of the favored stat plus 20% of the other. Spell power averages that specialty with the higher of ATK and MAT.
-- Each contact deals `4 × spell power × hit share × 100 / (100 + relevant defense)` before combat modifiers and rounding. With equal ATK and MAT and zero defense, one share equals an ordinary uncharged four-ATK strike. A full Explosion has 9 shares, a Cleave stroke 2.5 and each Final Light tick 0.39. A miss or early release can cost part of the total.
+- For power P and defense D, one share is the larger of `400 × P / (100 + D)` and `4 × P − 2 × D`. This keeps high offense effective against moderate armor and allows some damage through heavy armor. Each contact multiplies this value by its share count before combat modifiers and rounding. Full Explosion has 24 shares, each Cleave stroke 5 and each Final Light tick 0.9. Fire, Wind, Singularity, Gather, Zenith and Nadir have separate early and full release strengths.
 - Bosses take the same shares as ordinary enemies. Their own defenses, resistances, phase rules and immunity to forced movement remain. Sea of Trees can squeeze them and Absolute Zero can build exposure without restraining them. Perfect Illusion uses the redirected attacker's own damage. Growth, Time, Return by Death and Perfect Illusion deal no direct spell damage.
+
+**Paid native attacks** in solo Chaos reward spending MP, TP or HP on a leader skill. For positive enemy HP damage or drain based on ATK or MAT, the target per cast is `4.5 + min(3, cooldown seconds × 0.5)` shares. MAT-only attacks use the magical share and ATK or mixed attacks use the physical share. Divide by repeats and random target draws. Each hit gains 90% of any shortfall from that target before elements, damage rates and guard. Stronger formulas keep their damage. Basic swings, weapon replacements, resource-based formulas, zero damage, items, healing, companions and enemy attacks receive no such bonus.
 
 **Against scenery**, `game/destruction-library.js` uses a weighted offense. Physical hits favor ATK, magical hits favor MAT and untyped hits favor the higher stat. The favored stat contributes 80% and the other 20%.
 
@@ -327,13 +374,13 @@ Loose masonry, ground chunks, falling trees, airborne props and chips still in t
 
 In solo Chaos, impact equals raw up to 1.25. Above that it grows as `min(4, 1.25 + ln(1 + raw - 1.25))`. The radius multiplier equals impact up to 1, then grows as the square root of impact up to 2. Individual spells, terrain geometry and simulation limits can reduce the actual reach. Outside Chaos the previous caps of 1.25 impact and 1 radius still apply.
 
-Impact controls wear. In Chaos, the leader's eligible native damage and drain formulas with no caster reference also get impact scaling. Formulas already using the caster keep their own scaling.
+Impact controls wear. In Chaos, the leader's eligible native damage and drain formulas with no caster reference also get impact scaling. Caster-based formulas skip this impact multiplier.
 
 **Blast destruction.** Explosion, Singularity, Gather, Zenith, Spear, a large Vermilion shot, Gaze, Nadir, Mind's heavy landings and a downward Punch use the same expanding wave for the animation and the scenery. Punch uses physical impact. The other nine use magical impact. Charge, pulse or thrown size and the caster's impact set the radius, up to 56 meters. The inner half can excavate a crater up to 28 meters in radius and 6 meters deep per blast. The inner three quarters strike masonry. The outer band hits props and trees. Material strength still matters. Gaze starts with surface blows before it breaks masonry. Enemy damage, MP and charge time keep each spell's own rules.
 
 At full charge, Explosion starts from a 34-meter wave before stat scaling. At level 1 with 10 ATK and MAT, the wave reaches 10.4 meters and the crater can reach 5.2 meters. At level 30 with 100 of each, they reach 34.2 and 17.1 meters in solo Chaos or 34 and 17 meters outside Chaos. In solo Chaos, the full crater includes foundations exposed by the inner wave. Exits and events keep their triggers. Uneven floors can change the shape of a crater. Stairs, looping ground and underwater beds use the rules below.
 
-**Worked example.** At level 1 with 10 ATK and 10 MAT, impact is about 0.306. One Cleave stroke deals about 1.225 wear to each intersected Chaos tile. A simple invisible barrier needs 1.2 and masonry needs 4. The first breaks in one stroke. The wall needs four strokes. One drawing holds up to three strokes, so that wall needs at least two drawings at these stats. Each stroke charges a given tile once, regardless of its width. Each ray stops at its first wall while physical impact is below 1.
+**Worked example.** At level 1 with 10 ATK and 10 MAT, impact is about 0.306. One Cleave stroke deals about 1.225 wear to each intersected Chaos tile. A timber rail needs 1.2 and masonry needs 4. The first breaks in one stroke. The wall needs four strokes. One drawing holds up to three strokes, so that wall needs at least two drawings at these stats. Each stroke charges a given tile once, regardless of its width. Each ray stops at its first wall while physical impact is below 1.
 
 **Overworld buildings in solo Chaos.** Cleave costs the usual 22 MP per drawing before cost modifiers. At physical impact 1 or higher, each ray can split up to `floor(4 × impact)` consecutive eligible wall cells, from 4 to 16. Its reach still limits the stroke. The blade stops at a gap. It can slice the facing masonry at an event, exit or switch gate, but the ray ends there. The result depends on the line you draw. A level cut lifts the upper section, a vertical one separates the sides and crossing lines can quarter the same section. Each released cell takes wear once per stroke. Cross-cuts on a loose piece give no extra damage or rewards.
 
@@ -401,11 +448,17 @@ Waves with a radius of at least 28 meters can splinter dense groups of props dir
 
 ## Enemy difficulty and solo Chaos
 
+**Chaos Dungeon Depth.** Each ten layers guarantee one Depth. Layer 10 gives Depth 1, layer 20 gives Depth 2, and layer 30 gives Depth 3. Skipping past a milestone counts. Each increase moves enemies up one column in the original difficulty table. There is no extra resource cost.
+
+The dungeon's original boss gate still holds Depth at 9. Once the gate opens, the next descent counts any missed milestones, up to Depth 19 at layer 190. Older runs also catch up on their next descent. For example, choose **Resume** on a suspended layer 22 run at Depth 0 and reach Depth 2 on layer 23. The game announces a catch-up once. The Space-Time Dungeon keeps its original rules.
+
 ### Opening a fight from a distance
 
 In ordinary solo encounters, the group you see is the group you fight. Fixed groups and recognized random groups such as Carroll River's one to three Fungi from Yuggoth appear before they notice you. Aim at any visible member. A ranged hit can start the encounter from outside its detection range. A blast can hurt several members before they move. Approaching them keeps their positions, HP and deaths. The original event still handles victory and rewards.
 
 Desktop and VR aiming can pick up a visible enemy up to 40 m away for ordinary ranged attacks and aimed projectile skills. The empty-ground marker still defaults to 15 m. Walls, terrain, projectile travel, accuracy, resistances and each spell's own range still matter. Looking at a target costs nothing and does not start a fight.
+
+In fights that allow retreat, stay more than 15 m from every living, visible enemy for over 1.5 seconds of battle time to escape. Time Stop pauses that timer. If you kill the last enemy while time is stopped, the collapse finishes when time resumes and the encounter awards victory once.
 
 Hidden members and scripted reinforcements still enter when their event calls for them. Boss introductions, quest-dependent groups, stage battles and co-op keep their original encounter rules.
 
@@ -451,7 +504,11 @@ Inert cannons, snowmen and barred gates can break on eligible solo maps. Time ca
 
 Aim at the stem of a giant mushroom, the trunk of a lemon tree or the base of a tea set. These objects, the ruined well, the station signal, stationary winter lights and the Slaughterhouse worktops use the event cell for damage. The whole prop on that cell breaks together. A projecting cap or saucer adds no invisible barrier on a neighboring tile. Rewinding restores the same page and its collision. Winter chests and metal chests keep their original opening sequence. A mimic or moving trap still runs its encounter.
 
-At Sick Clock Tower, aim at the wheel's hub. Its support disappears with it and rewind brings both back. A turning wheel still occupies its original cell. A traveling saw remains a live hazard until its event stops it. Once stopped, the blade can break. A wheel rim over the path adds no collision.
+At Sick Clock Tower, take one step from the “Time required ahead” message toward the portrait. Face the painting and press **E** or **Enter**. In VR, point at it and flick the right stick down. Watch the picture while the clock runs. Close it with **X** or **Esc** on PC or **B** in VR. The adjacent number input still requires you to walk up to it.
+
+In solo play, hit the swinging axes in the Atrium and Chaos Dungeon or the moving saws in Sick Clock Tower. Aim at the visible blade, even on the backswing. A weapon strike, Cleave or a blast can break it at **1.2 accumulated wear**. A chipped blade still hurts. A broken blade disappears and stops dealing contact damage for this visit. Each trap breaks separately. Rewind can bring it back once its current and destination tiles are clear. Attack costs and stat scaling are unchanged.
+
+At Sick Clock Tower, aim at the wheel's hub. Its support disappears with it and rewind brings both back. A turning wheel still occupies its original cell. A stopped saw can also break. A wheel rim over the path adds no collision.
 
 In Queen’s Castle, each throne takes damage separately. Aim at either arm or the cushion. A completed family portrait, university gate, telescope or hanging cage breaks as one piece. The cage includes its chain. The nearby cauldron and lectern are independent targets. Rewind restores the active drawing. A quest can still replace a drawing or open a passage through its original event.
 
@@ -611,7 +668,10 @@ The installed game's new-game event runs on Map 185 and transfers to Map 7 at (1
 | --- | --- |
 | Supported solo maps and sandbox | Chaos is permanent. It starts automatically on arrival and after rest, and resumes when solo play is available again. Old off settings are ignored. Open **R → Cheat magic** for the solo spell list. |
 | Fallback terrain where Chaos is unavailable | Normal wall breaches and cleared props use the existing two-way route checks. A visibly damaged wall can remain impassable. |
-| Timber and iron rails, unmarked directional blocks | A crossing between ordinary dry cells takes 1.2 accumulated wear from either side. Breaking one span leaves the adjacent spans intact. A height difference above 0.8 m, a switch, an exit or a protected event can still prevent passage. |
+| Empty floor in solo play | Walk across unmarked tile edges and blank stationary placeholders without attacking or spending MP. The crossing needs dry ground on both sides, no physical obstruction or protected event and at most 0.8 m of height difference. Rewind leaves these paths open. |
+| Walkable water beside a broken wall | At Serpent God's Altar and other shallow channels, walk through a demolished wall from either side if the original shore allows a step toward the opening. Deep water still requires its usual crossing. |
+| Trapped after taking a step | If all four exits close, hold movement for 0.8 seconds. When the previous square is still safe, the game steps you back onto it. This requires a recent ordinary step on the same map. Loading or teleporting clears that step. |
+| Timber and iron rails | A crossing between ordinary dry cells takes 1.2 accumulated wear from either side. Breaking one span leaves the adjacent spans intact. A height difference above 0.8 m, a switch, an exit or a protected event can still prevent passage. |
 | Stationary scenery events | Eligible tile decorations and recognized physical props with no commands take 1.2 wear. A destroyed overlay stops blocking player movement and shots. Any underlying wall, event or gate still applies. Changing the page or moving the event cancels its old damage. |
 | Scripted invisible barrier | Damage belongs to one event, page and position. Breaking collision preserves interaction, touch, battle and transfer logic. If a two-way route around the gate cannot be confirmed, only the approach side can open where the ground permits it. |
 | Water | In solo play with the water simulation active, a blast or blade can carve a lakebed up to 6.5 m deep. In walkable water the extra depth is capped at 0.65 m. The water fills the cut and keeps its original travel rules. |

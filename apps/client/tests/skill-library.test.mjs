@@ -3,8 +3,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { G } from '../src/core/globals.js';
 import { blastRadii, footprint } from '../src/combat/impact.js';
-import { CHEATS, canPay, cheatOf, defineSpells, enemyBlow, registerEffects, scaleNativeDamage, skillCosts, skillOf, spellType, spend, waveOf } from '../src/game/skill-library.js';
+import { CHEATS, canPay, chargedShare, cheatOf, defineSpells, enemyBlow, registerEffects, scaleNativeDamage, skillCosts, skillOf, spellType, spend, waveOf } from '../src/game/skill-library.js';
 import { evalFormula } from '../src/game/rubyexpr.js';
+
+test('early release earns partial damage and holding past full charge stops adding damage', () => {
+  for (const id of ['fire', 'wind', 'singularity', 'gather', 'zenith', 'nadir']) {
+    const c = cheatOf(id);
+    const partial = chargedShare(c, 0.5);
+    assert.equal(chargedShare(c, -0.01), c.opening, id);
+    assert.ok(0 < c.opening && c.opening < partial && partial < c.share, id);
+    assert.equal(chargedShare(c, 1.01), c.share, id);
+  }
+});
 
 test('the mechanics guide lists each registered spell once with its base MP and upkeep', () => {
   const guide = readFileSync(new URL('../../../docs/game-mechanics.md', import.meta.url), 'utf8');
@@ -61,7 +71,7 @@ test('every spell respects live MP, offence, defence and wave limits at three st
   t.after(() => { G.breach = old; });
   G.breach = { chaos: { on: true } };
   const target = { def: 20, mdf: 60 };
-  const waves = { explosion: 34, singularity: 35, gather: 46, zenith: 42, gaze: 17, spear: 28, vermilion: 20, nadir: 40, mind: 20, punch: 48, dragon: 26, drift: 24 };
+  const waves = { explosion: 34, singularity: 35, gather: 46, zenith: 42, gaze: 17, spear: 28, vermilion: 20, nadir: 40, mind: 20, punch: 48, dragon: 26, drift: 24, crush: 46 };
   for (const [level, atk, mat] of [[1, 10, 8], [30, 80, 100], [99, 100000, 90000]]) {
     const actor = { level, atk, mat, mp: 100 };
     for (const c of CHEATS) {
@@ -72,7 +82,8 @@ test('every spell respects live MP, offence, defence and wave limits at three st
       assert.equal(skillCosts(actor, s, { free: true }).mp, 0);
       const blade = ['armory', 'punch', 'flash', 'cleave', 'shrine', 'heaven', 'petals', 'trance', 'chamber'].includes(c.id);
       const specialty = blade ? 0.8 * atk + 0.2 * mat : 0.8 * mat + 0.2 * atk;
-      const base = 2 * (Math.max(atk, mat) + specialty) / (1 + (blade ? target.def : target.mdf) / 100);
+      const raw = 2 * (Math.max(atk, mat) + specialty), defense = blade ? target.def : target.mdf;
+      const base = Math.max(raw / (1 + defense / 100), raw - 2 * defense);
       for (const share of [c.share, c.last, c.pass, c.squeeze, c.knock].filter(n => n !== undefined)) {
         const hit = enemyBlow(c, share);
         const expected = base * share;

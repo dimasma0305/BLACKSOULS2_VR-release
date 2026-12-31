@@ -5,6 +5,7 @@ import { G } from '../src/core/globals.js';
 import { Input } from '../src/core/input.js';
 import { Interpreter } from '../src/game/interpreter.js';
 import { GameMap } from '../src/world/gamemap.js';
+import { PictureLayer } from '../src/ui/pictures.js';
 import { MapGrid } from '../src/world/mapmesh.js';
 import { $data } from '../src/data/data.js';
 import { desktopEquipmentHidden } from '../src/combat/desktop-weapon.js';
@@ -99,6 +100,128 @@ function exploration(frame) {
   assert.equal(frame.hud, true); assert.equal(frame.mini, true); assert.equal(frame.backdrop, false);
   assert.equal(frame.equipmentHidden, false); assert.equal(frame.pointerPaused, false);
 }
+
+test('desktop picture stays centred across top/bottom dialogue, choices, camera changes and VR return', t => {
+  const { ui, map, frame, until } = environment(t);
+  const layer = G.pictures = new PictureLayer(ui, ui.camera);
+  layer.pics.set(1, { img: { width: 320, height: 200 }, opacity: 255, x: 20, y: 40, zx: 100, zy: 100 });
+  layer.dirty = true;
+  function projected() {
+    layer.render();
+    ui.placeRoot();
+    ui.camera.updateMatrixWorld(true);
+    const point = new THREE.Vector3();
+    return [-1, 0, 1].map(side => {
+      point.set(side * 1.3, side * 0.975, 0);
+      layer.mesh.localToWorld(point).project(ui.camera);
+      return [point.x, point.y].map(n => +n.toFixed(6) || 0);
+    });
+  }
+  const before = projected();
+  assert.deepEqual(before[1], [0, 0]);
+  map.interpreter.setup([command(101, ['', 0, 0, 0]), command(401, ['Test']), ...message('Next'),
+    command(102, [['Yes', 'No'], 0]), end()]);
+  frame(); assert.deepEqual(projected(), before);
+  until(() => ui.msg?.state === 'waitInput'); frame(['Enter']); frame();
+  ui.camera.rotation.x = 0.5;
+  until(() => ui.msg?.state === 'choice');
+  assert.deepEqual(projected(), before);
+  layer.move([1, '', 0, 0, 30, 60, 100, 100, 255, 0, 2]); layer.update();
+  assert.equal(layer.pics.get(1).y, 50, 'authored movement still interpolates');
+  G.vr = true; layer.render(); assert.equal(layer.mesh.parent, ui.root);
+  G.vr = false; assert.deepEqual(projected(), before);
+  ui.camera.aspect = 0.7; ui.camera.updateProjectionMatrix();
+  assert.ok(projected().flat().every(n => Math.abs(n) <= 1));
+});
+
+test('click Skip scene, run the event once, leave the next question and its outcome to the player', t => {
+  const { ui, map, frame, input, until } = environment(t);
+  const writes = [];
+  G.state.setSw = (...args) => writes.push(args);
+  map.interpreter.setup([...message('A long story.'), command(121, [6, 6, 0]), command(230, [240]),
+    ...message('Next page.'), ...message('Choose.'), command(102, [['Stay', 'Leave'], 0]),
+    command(402, [0, 'Stay']), ...message('You stayed.', 1),
+    command(402, [1, 'Leave']), ...message('You left.', 1), command(404), end()]);
+  frame();
+  const button = ui.sceneSkip.panel;
+  assert.ok(button.mesh.visible);
+  input.pointer = { x: 1170, y: 45, seen: true }; input.mousePresses = 1;
+  frame();
+  assert.ok(ui.sceneSkip.active); assert.equal(ui.msg, null);
+  frame(); assert.equal(map.interpreter.waitCount, 0);
+  frame(); frame();
+  assert.equal(ui.msg.lines[0], 'Choose.');
+  assert.equal(button.mesh.visible, false);
+  until(() => ui.msg?.state === 'choice');
+  frame(['ControlLeft']); assert.equal(map.interpreter.branch[0], undefined);
+  frame(); frame(['Enter']); frame();
+  assert.equal(ui.msg.lines[0], 'You stayed.');
+  assert.deepEqual(writes, [[6, true]]);
+});
+
+test('Ctrl stops on numeric input, a replacement execution, co-op and unskippable scrolling text', t => {
+  const { ui, map, frame, until } = environment(t);
+  map.interpreter.setup([...message('First.'), ...message('Enter a number'), command(103, [2, 4]), end()]);
+  frame(['ControlLeft']); assert.equal(ui.msg, null);
+  frame(); assert.equal(ui.sceneSkip.active, false);
+  until(() => ui.msg?.state === 'number');
+  assert.equal(ui.msg.number.digits, 4);
+  ui.closeMessage();
+  map.interpreter.setup([...message('Second.'), ...message('more'), end()]);
+  frame(['ControlLeft']); assert.ok(ui.sceneSkip.active);
+  map.interpreter.setup([...message('Different event'), end()]); frame();
+  assert.equal(ui.msg.lines[0], 'Different event');
+  assert.equal(ui.sceneSkip.active, false);
+  G.coop = { active: true }; frame(['ControlLeft']);
+  assert.ok(ui.msg); assert.equal(ui.sceneSkip.panel.mesh.visible, false);
+  G.coop = null; ui.closeMessage(); frame();
+  map.interpreter.setup([command(105, [2, true]), command(405, ['Slow']), end()]);
+  frame(['ControlLeft']); assert.ok(ui.msg.scroll); assert.equal(ui.sceneSkip.panel.mesh.visible, false);
+});
+
+test('VR can point at Skip scene and cancel before the next line without shortening a forced route', t => {
+  const { ui, input, map, frame } = environment(t);
+  G.vr = true;
+  map.interpreter.setup([...message('First.'), command(230, [60]), ...message('Second.'), end()]);
+  frame();
+  const mesh = ui.sceneSkip.panel.mesh;
+  assert.equal(mesh.parent, ui.root);
+  const ray = new THREE.Object3D();
+  ray.position.set(0, 1.6, 0); ray.lookAt(mesh.getWorldPosition(new THREE.Vector3()));
+  ray.rotateY(Math.PI); ray.updateMatrixWorld(true);
+  input.controllers.right = { ray };
+  input.btn.right[0] = true; frame();
+  assert.ok(ui.sceneSkip.active);
+  input.btn.right[0] = false;
+  map.anyForcedRoute = () => true;
+  frame(); assert.ok(map.interpreter.waitCount > 0);
+  input.btn.right[5] = true; frame();
+  assert.equal(ui.sceneSkip.active, false);
+  assert.ok(map.interpreter.waitCount > 0);
+});
+
+test('timed picture scenes finish their move at the scripted position and keep the following event intact', t => {
+  const { map, frame, ui } = environment(t);
+  const old = { pictures: G.pictures, screen: G.screen };
+  t.after(() => Object.assign(G, old));
+  const layer = G.pictures = new PictureLayer(ui, ui.camera);
+  G.screen = {
+    showPicture: p => layer.show(p), movePicture: p => layer.move(p), erasePicture: n => layer.erase(n),
+  };
+  const image = command(231, [1, '', 0, 0, 0, 0, 100, 100, 255, 0]);
+  const move = command(232, [1, '', 0, 0, 12, 60, 100, 100, 255, 0, 120, true]);
+  map.interpreter.setup([image, command(230, [300]), move, command(235, [1]), end()]);
+  frame(); assert.ok(ui.sceneSkip.panel.mesh.visible);
+  frame(['ControlRight']); assert.equal(map.interpreter.waitCount, 0);
+  frame(); layer.update();
+  assert.equal(layer.pics.get(1).y, 60);
+  frame(); frame();
+  assert.equal(layer.pics.size, 0); assert.equal(ui.sceneSkip.panel.mesh.visible, false);
+  map.interpreter.setup([...message('New scene'), end()]); frame();
+  assert.equal(ui.msg.lines[0], 'New scene');
+  ui.clearDialoguePresentation();
+  assert.equal(ui.sceneSkip.panel.mesh.visible, false);
+});
 
 test('desktop speaker focus starts once per real conversation and leaves later pages under manual control', t => {
   const { ui, map, frame, waitInput } = environment(t), calls = [];

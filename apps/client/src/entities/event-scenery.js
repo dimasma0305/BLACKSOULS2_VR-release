@@ -266,10 +266,31 @@ export function characterPropProfile(ch) {
   return null;
 }
 
+// These contact pages are the trap itself. A matching sprite on a switch,
+// cutscene actor or any other command list must keep its original behavior.
+// The pendulum toggles Through mid-swing, even while the blade is visible.
+export function bladeTrap(e, sceneActors) {
+  if (e.characterName !== '$振り子' && e.characterName !== '!歯刃') return false;
+  if (!e.page?.move_route?.repeat || e.moveType !== 3 || e.trigger !== 2 || e.priorityType !== 1 ||
+      e.erased || e.tileId || e.symbolId != null || e.acting || e.moveRouteForcing || sceneActors?.has(e.id)) return false;
+  const list = e.list;
+  if (e.characterName === '$振り子') {
+    // Atrium and Chaos Dungeon signal the pendulum hit via switch 94.
+    const p = list?.[0]?.parameters;
+    return e.characterIndex === 0 && list?.length === 2 && list[0].code === 121 && list[1].code === 0 &&
+      p?.[0] === 94 && p[1] === 94 && p[2] === 0;
+  }
+  // Sick Clock Tower plays a sound, flashes, removes HP and calls event 56.
+  return e.characterIndex === 5 && list?.length === 5 && list[0].code === 250 && list[1].code === 224 &&
+    list[2].code === 311 && list[2].parameters?.[2] === 1 && list[3].code === 117 &&
+    list[3].parameters?.[0] === 56 && list[4].code === 0;
+}
+
 // The ! prefix controls foot placement. Several people and animals use it,
 // so only accept the same physical props the renderer knows how to ground.
 // Leave scene stand-ins, operable doors, chests and pickup commands alone.
 export function sceneryBarrier(e, sceneActors) {
+  if (bladeTrap(e, sceneActors)) return true;
   if (boats.has(e.characterName)) return !!boatRole(e, sceneActors);
   const profile = characterPropProfile(e);
   const physical = profile && !profile.interactive && (e.priorityType === 1 ||
@@ -297,6 +318,8 @@ export function rememberEventMaterial(e, material) {
 }
 export function eventMaterial(e) {
   const look = materials.get(e);
+  if (bladeTrap(e)) return { surface: 'metal', colours: look?.name === e.characterName ? look.material.colours :
+    [[52, 54, 66], [115, 123, 143], [189, 196, 208]] };
   const profile = characterPropProfile(e);
   if (profile?.kind === 'model') return { surface: scenerySurface(profile.style),
     colours: look?.name === e.characterName ? look.material.colours : [[103, 101, 96], [160, 161, 161]] };

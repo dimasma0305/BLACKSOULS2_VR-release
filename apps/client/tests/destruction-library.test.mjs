@@ -27,9 +27,9 @@ function scene(t) {
   return { stats, debris };
 }
 
-test('all 49 registered spells, menu proxies and damage shares resolve the same frozen rules', t => {
+test('all 52 registered spells, menu proxies and damage shares resolve the same frozen rules', t => {
   scene(t);
-  assert.equal(CHEATS.length, 49);
+  assert.equal(CHEATS.length, 52);
   for (const c of CHEATS) {
     const rule = destructionOf(c);
     assert.ok(Object.isFrozen(rule), c.id);
