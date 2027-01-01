@@ -14,7 +14,7 @@ This free community fork modifies [Lobewarms’ original VR mod](https://github.
 
 ## Your first five minutes
 
-On Windows, run the [v0.2.64 installer](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/download/v0.2.64/BLACKSOULS_VR_Setup_0.2.64.exe), select **Play on PC** and click **Launch on PC**. [Other downloads and setup](#download)
+On Windows, run the [v0.2.65 installer](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/download/v0.2.65/BLACKSOULS_VR_Setup_0.2.65.exe), select **Play on PC** and click **Launch on PC**. [Other downloads and setup](#download)
 
 - **Play the story.** Explore familiar places at street level. Spot an enemy through the trees, take the first shot from a distance or step in close and time a perfect guard. [See the world](#in-the-story)
 - **Try Sandbox.** Give yourself 300 ATK, cut a tower in half and rewind the collapse. Sandbox has its own character and leaves your story save alone. [Try the tower challenge](#cut-a-tower-in-half-then-put-it-back)
@@ -73,7 +73,7 @@ Press **R** to browse normal skills and [52 solo spells](docs/game-mechanics.md#
 | Spell | Base cost | What to try |
 | --- | --- | --- |
 | **Cleave** | 22 MP per drawing | Raise ATK to cut through tougher walls. Cross two strokes to split the same section into quarters. |
-| **Explosion** | 32 MP at full charge | Raise MAT for a bigger impact. Give yourself enough room to finish the charge. |
+| **Explosion** | All your MP, 32 at least | Raise MAT for a bigger impact. You collapse for four seconds afterwards, so give yourself room. It rests for a minute. |
 | **Time** | 25 MP + 6 MP per second | Stop the world, then rewind only as far as you need. |
 
 Turn off **Free magic** in Sandbox to practice with costs. In solo play, [regeneration gear](docs/game-mechanics.md#passive-hp-and-mp-recovery) works every six seconds, even outside battle. HP and MP each need their own recovery source.
@@ -107,6 +107,7 @@ PC play now defaults to the built-in **Electrobun** window with WebView2. On upg
 | Menu / cancel | Tab / Esc |
 | Area map | N |
 | Skills, favorites and solo spells | R |
+| Select the next / previous spell in quick slots | Mouse wheel down / up |
 | Time Fracture with stored Bonus Actions | Y |
 | Mod tools | F1 while the menu is open |
 

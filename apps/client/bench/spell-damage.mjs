@@ -8,7 +8,8 @@ const { CombatSystem } = await import('../src/combat/combat.js');
 const { CheatMagic } = await import('../src/combat/cheat-magic.js');
 const combat = Object.create(CombatSystem.prototype);
 const magic = new CheatMagic(combat);
-const target = { def: 20, mdf: 20, pdr: 1, mdr: 1, elementRate: () => 1 };
+// (no greatest HP: the blow alone. The part of it that a blow takes besides is given for itself, foe_hp and boss_hp)
+const target = { def: 20, mdf: 20, mhp: 0, pdr: 1, mdr: 1, elementRate: () => 1 };
 const swing = { hit_type: 1, damage: { type: 1, formula: 'a.atk * 4 - b.def * 2', element_id: 0, variance: 0 } };
 const repeat = (n, share) => Array(n).fill(share);
 
@@ -31,17 +32,16 @@ function sample(c) {
     case 'mind': return ['Collision at strength 1', [hit]];
     case 'arise': return ['1 soldier strike', [hit]];
     case 'punch': return ['Full downward punch at full MP', [hit]];
-    case 'infinity': return ['Release pulse', [hit]];
     case 'mark': return ['Knife + warp', [hit * 0.3, hit]];
     case 'beam': return ['10 beam ticks (1 s)', repeat(10, hit)];
-    case 'grove': return ['Initial hit + 4 squeezes', [hit, ...repeat(4, c.squeeze)]];
+    case 'grove': return ['Initial hit + 7 squeezes', [hit, ...repeat(7, c.squeeze)]];
     case 'dragon': return ['2 passes + full dive', [c.pass, c.pass, hit]];
     case 'petals': return ['6 ticks', repeat(6, hit)];
-    case 'rift': return ['Full near hit (no falloff)', [hit]];
+    case 'rift': return ['Full near hit, without the waves', [hit]];
     case 'giant': return ['Slam', [hit * 1.7]];
     case 'trance': return ['1 counter', [hit]];
     case 'bounce': return ['Full direct + blast (no rebounds)', [hit * 0.5, hit]];
-    case 'bomb': return ['Attached bomb + blast', [hit * 0.8, hit]];
+    case 'bomb': return ['Its carrier', [hit]];
     case 'chamber': return ['6 cuts resolved together', [hit * c.many]];
     case 'pyre': return ['2 ticks (1 s)', [hit, hit]];
     case 'forge': return ['4 cannon hits', repeat(c.shots, hit * 0.7)];
@@ -74,9 +74,10 @@ for (const [level, atk, mat, mp] of [[1, 45, 10, 100], [30, 94, 55, 132], [99, 2
       for (const share of contacts) magic.hurt({ c }, enemy, share, { x: 0, y: 0, z: 0 });
       return damage;
     };
+    const part = i => +hits.reduce((n, share) => n + (c.fate ? c.fate[i] * share / c.share : 0), 0).toFixed(3);
     const cost = skillCosts(actor, cheatSkill(c.id));
     rows.push({ level, atk, mat, basic, id: c.id, name: tr(c.name), sample: sampleName,
-      mp: cost.mp, upkeep: cost.upkeep, normal: total(false), boss: total(true) });
+      mp: cost.mp, upkeep: cost.upkeep, normal: total(false), boss: total(true), foe_hp: part(0), boss_hp: part(1) });
   }
 }
 console.log(JSON.stringify(rows, null, 2));

@@ -65,6 +65,8 @@ export class Breakables {
     // A switch can replace the whole drawing while reusing the event IDs.
     if (prop.eventKey) return prop.eventKey;
     if (prop.eventTiles) return 'events:' + prop.eventTiles.map(p => p.id).join(',');
+    // Two independently drawn objects may share a foot and elevation.
+    if (prop.damageKey) return prop.damageKey;
     return `${prop.kind}:${prop.feet[0][0]},${prop.feet[0][1]}${prop.hung ? `:${prop.base}` : ''}`;
   }
   copies(seat) {
@@ -187,7 +189,7 @@ export class Breakables {
   sweep(at, r, burnt = false, type = 2) {
     // At low power even the centre of a blast must overcome material strength.
     if (impact(type) < 0.85) { this.blast(at, r, 5, undefined, type); return 0; }
-    r *= footprint(type);
+    r *= footprint(type); this.combat?.cheat?.topple?.(at, r);
     const from = new THREE.Vector3(at.x, this.floorAt(at.x, at.z), at.z), list = this.within(at, r).filter(o => this.allowed(o.prop) && (o.d < 2 || G.sandbox?.active || !this.walled({ x: at.x, y: from.y + 1, z: at.z }, this.middle(o.prop, from.x / T - 0.5, from.z / T - 0.5).setY(from.y + 1))));
     for (const { prop } of list) {
       const k = this.key(prop), st = this.state.get(k) || { prop, wear: 0, heat: 0 };
@@ -290,11 +292,13 @@ export class Breakables {
     let top = 0;
     const row = y => { for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 100) return true; return false; };
     while (top < h && !row(top)) top++;
-    const seen = materialOf(px), { drawn } = seen;
-    let { material } = seen;
+    let { material, drawn } = materialOf(px);
     if (prop.model?.model.skin === 'clay') material = 'other';      // (a brown jar is no wood)
     if (prop.model?.look?.fixed && prop.model.model.skin === 'wood') material = 'wood';
     if (prop.model?.look?.model === 'scenery') {
+      // Some solid markers have no ink at all. Count the visible model
+      // as present without inventing sprite pixels for the debris palette.
+      if (!drawn && prop.model.model.wood?.attributes.position?.count) drawn = 1;
       material = ['wood', 'plant', 'stone'].includes(prop.material) ? prop.material : prop.material === 'metal' ? 'stone' : 'other';
     }
     // The seat and market awnings fold forward from their painted silhouettes.
@@ -802,7 +806,7 @@ export class Breakables {
     // On a diagonal stroke the far corners can lie outside both half extents.
     const wide = o.round ? o.half : Math.hypot((o.to - o.from) / 2, o.half * Math.hypot(o.u[0], o.u[2]));
     const n = Math.ceil(wide / T) + 1;
-    let cut = 0;
+    let cut = this.combat?.cheat?.hewn?.(c => meets(o, c)) || 0;       // (stone that a spell raised)
     const loose = this.lying(0.08);                       // (not what it cuts loose itself)
     const from = c => (o.round ? new THREE.Vector3(o.x, o.y, o.z) : new THREE.Vector3(c.x - o.d[0] * 1.2, Math.max(o.y, c.y + 0.5), c.z - o.d[2] * 1.2)), open = c => !this.walled(from(c), { x: c.x, y: c.y + 0.6, z: c.z });
     for (const prop of this.near(fx, fy, n)) {
@@ -890,6 +894,7 @@ export class Breakables {
   // magic or an explosion over a spot of the floor, r metres round it
   blast(at, r, power = 3, caster, type = 2) {
     r *= footprint(type, caster);
+    if (power >= 2) this.combat?.cheat?.topple?.(at, r);
     if (!this.on || !(r > 0)) return;
     if (power >= 2) this.crush(at, r);
     this.chunks?.blast(at, r, power);
@@ -974,6 +979,9 @@ export class Breakables {
   }
   // what stood on it comes down with it
   over(prop, from, burnt, splinters = false) {
+    // The terrace carries the objects above it. A rail only runs along
+    // the edge, even when the tree on the terrace has the same tile.
+    if (prop.edgeRail) return;
     for (const [x, y] of prop.feet) for (const o of this.byCell.get(`${x},${y}`) || []) {
       if (o === prop || !(o.base > prop.base + 0.2) || this.state.get(this.key(o))?.broken || !this.allowed(o)) continue;
       const k = this.key(o), other = this.state.get(k) || { prop: o, wear: 0, at: this.time, heat: 0 };

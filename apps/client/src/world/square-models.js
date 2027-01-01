@@ -131,6 +131,28 @@ function castleGrate(s) {
   }
 }
 
+function cityPorch(s) {
+  const tiles = [0x854228, 0x733a21, 0x904c28].map(color);
+  for (const x of [-1.18, 1.18]) {
+    s.beam([x, 0.81, -1.45], [0.09, 0.81, 0.105], stain);
+    s.beam([x, 0.69, -0.61], [0.083, 0.089, 1.04], edge, tilt(-0.59));
+    s.beam([x, 1.16, 0], [0.087, 0.104, 1.57], beam, tilt(0.28));
+    for (const h of [0.13, 1.42]) s.beam([x, h, -1.44], [0.1, 0.046, 0.119], iron);
+  }
+  for (let j = 0; j < 7; j++) {
+    const z = j * 0.43 - 1.29;
+    s.beam([0, 1.285 - z * 0.288, z], [1.49, 0.056, 0.24], beam, tilt(0.28));
+    for (let i = 0; i < 8; i++)
+      s.beam([(i - 3.5) * 0.375, 1.379 - z * 0.288, z], [0.184, 0.059, 0.24], tiles[(j + 2 * i) % 3], tilt(0.18));
+  }
+  s.beam([0, 0.79, 1.428], [1.5, 0.082, 0.066], stain);
+  s.beam([0, 0.73, 0.96], [0.024, 0.29, 0.024], iron);
+  s.beam([0, 0.33, 0.96], [0.121, 0.163, 0.121], color(0xf2bc67));
+  for (const h of [0.15, 0.51]) s.beam([0, h, 0.96], [0.157, 0.029, 0.157], iron);
+  for (const x of [-0.115, 0.115]) for (const z of [0.845, 1.075])
+    s.beam([x, 0.33, z], [0.018, 0.176, 0.018], iron);
+}
+
 function tiledAwning(s) {
   for (let i = 0; i < 4; i++) {
     const z = i * 1.5 - 2.25;
@@ -223,4 +245,4 @@ function tackleStand(s) {
   }
 }
 
-export const squareModels = { gallows, pillory, planterHedge, townArch, townGallery, castleGrate, tiledAwning, coveredWalk, tackleStand };
+export const squareModels = { gallows, pillory, planterHedge, townArch, townGallery, castleGrate, cityPorch, tiledAwning, coveredWalk, tackleStand };

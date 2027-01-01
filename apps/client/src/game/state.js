@@ -6,6 +6,7 @@ import { normalizeMoveSpeed } from './movement-speed.js';
 import { originalEnvironmentState } from './environment-state.js';
 import { canPay, skillCosts, spend } from './skill-library.js';
 import { actorEquipment } from './actor-equipment.js';
+import { shadowsFrom } from './shadow-army.js';
 
 // Identity of one live state application. Never serialized: a removed/cured
 // state cannot lend its identity to a later application of the same state ID.
@@ -1081,7 +1082,7 @@ export class GameState {
       switches: this.switches, variables: this.variables, selfSwitches: [...this.selfSwitches.keys()],
       actors: [...this.actorMap.values()].map(a => a.toJSON()), party: this.party.toJSON(),
       system: this.system, mapId: this.mapId, start: this.start, importedFrom: this.importedFrom,
-      quickSlots: this.quickSlots || null, macros: this.macros || null,
+      quickSlots: this.quickSlots || null, macros: this.macros || null, ...(this.shadows?.list?.length ? { shadows: this.shadows } : {}),
     };
   }
   static fromJSON(o) {
@@ -1095,6 +1096,7 @@ export class GameState {
     s.mapId = o.mapId; s.start = o.start; s.importedFrom = o.importedFrom;
     s.quickSlots = Array.isArray(o.quickSlots) ? o.quickSlots : null;
     s.macros = Array.isArray(o.macros) ? o.macros : null;
+    s.shadows = shadowsFrom(o.shadows);
     return s;
   }
 }

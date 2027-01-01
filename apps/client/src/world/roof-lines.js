@@ -80,7 +80,7 @@ export function roofView(source) {
     }
   }
   if (!panels.size) return { grid: source, panels };
-  return { panels, grid: Object.assign(Object.create(source), {
+  return { panels, covered, grid: Object.assign(Object.create(source), {
     tile(x, y, z) {
       if (!source.valid(x, y)) return 0;
       const i = x + w * y;

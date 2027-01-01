@@ -9,6 +9,7 @@ import { fieldModels } from './field-models.js';
 import { botanicalModels } from './botanical-models.js';
 import { groveModels } from './grove-models.js';
 import { squareModels } from './square-models.js';
+import { districtModels } from './district-models.js';
 import { yardModels } from './yard-models.js';
 import { coastalModels } from './coastal-models.js';
 import { gardenFence } from './garden-fence.js';
@@ -28,6 +29,60 @@ import { millModels } from './mill-models.js';
 import { campModels } from './campsite-models.js';
 import { castletownModels } from './castletown-models.js';
 import { clinicModels } from './clinic-models.js';
+import { infirmaryModels } from './infirmary-models.js';
+import { queenModels } from './queen-models.js';
+import { snowfieldModels } from './snowfield-models.js';
+import { manorModels } from './manor-models.js';
+import { insideModels } from './inside-models.js';
+import { regalModels } from './regal-models.js';
+import { quadModels } from './quad-models.js';
+import { foundryModels } from './foundry-models.js';
+import { botanicModels } from './botanic-models.js';
+import { officeModels } from './office-models.js';
+import { seasideModels } from './seaside-models.js';
+import { courtModels } from './royal-court-models.js';
+import { streetModels } from './bell-street-models.js';
+import { railwayModels } from './railway-models.js';
+import { outsideSmallModels } from './outside-smalls-models.js';
+import { rampartTower } from './rampart-models.js';
+import { boroughModels } from './borough-models.js';
+import { treatsModels } from './treats-models.js';
+import { phantomModels } from './phantom-models.js';
+import { pageantModels } from './pageant-models.js';
+import { depthsModels } from './depths-models.js';
+import { nurseryModels } from './nursery-models.js';
+import { marinaModels } from './marina-models.js';
+import { spireModels } from './spire-models.js';
+import { frostlineModels } from './frostline-models.js';
+import { entertainModels } from './entertain-models.js';
+import { cavernsModels } from './caverns-models.js';
+import { heartwayModels } from './heartway-models.js';
+import { giantModels } from './giant-models.js';
+import { academyModels } from './academy-models.js';
+import { wildwoodModels } from './wildwood-models.js';
+import { sweetModels } from './sweet-models.js';
+import { tavernModels } from './tavern-models.js';
+import { thicketModels } from './thicket-models.js';
+import { expressModels } from './express-models.js';
+import { gourdModels } from './gourd-models.js';
+import { lodgingModels } from './lodging-models.js';
+import { coveModels } from './cove-models.js';
+import { folioModels } from './folio-models.js';
+import { bowerModels } from './bower-models.js';
+import { azureModels } from './azure-models.js';
+import { oysterModels } from './oyster-models.js';
+import { hearthModels } from './hearth-models.js';
+import { riponModels } from './ripon-models.js';
+import { starlightModels } from './starlight-models.js';
+import { loggiaModels } from './loggia-models.js';
+import { terraceModels } from './terrace-parapet-models.js';
+import { cobaltModels } from './cobalt-models.js';
+import { giftModels } from './gift-market-models.js';
+import { carnivalModels } from './carnival-models.js';
+import { seaTempleModels } from './sea-temple-models.js';
+import { lamentModels } from './lament-models.js';
+import { outskirtsModels } from './outskirts-models.js';
+import { hallModels } from './frost-hall-models.js';
 import { cabinModels } from './cabin-models.js';
 import { spores } from './spore-forest.js';
 import { forestMushroom } from './spore-models.js';
@@ -375,7 +430,7 @@ function toy(s, style, pose) {
   }
 }
 
-function readingRoom(s, style, [dark, wood, light]) {
+function readingRoom(s, style, [dark, wood, light], pose) {
   if (style === 'scrolls') {
     for (let i = -1; i <= 1; i++) {
       const z = i * 0.26;
@@ -395,8 +450,16 @@ function readingRoom(s, style, [dark, wood, light]) {
     return;
   }
   const count = style === 'bookTower' ? 14 : style === 'bookPile' ? 9 : 3;
+  const shelf = pose === 1 && count > 3;
+  if (shelf) {
+    // Carry the books all the way back to the masonry, even while
+    // the interactive case below them is changing pages.
+    s.beam([0, 0.073, -0.088], [0.746, 0.073, 0.683], wood);
+    s.beam([0, 0.071, 0.59], [0.746, 0.048, 0.031], dark);
+    s.beam([0, 0.083, 0.625], [0.74, 0.009, 0.006], light);
+  }
   for (let i = 0; i < count; i++) {
-    const c = books[(i * 5 + count) % books.length], y = 0.095 + i * 0.19;
+    const c = books[(i * 5 + count) % books.length], y = (shelf ? 0.146 : 0) + 0.095 + i * 0.19;
     const x = Math.sin(i * 3.7) * 0.061, r = new THREE.Matrix4().makeRotationY(0.17 * Math.cos(2 * i));
     const w = 0.47 + 0.046 * (i % 3);
     for (const d of [-1, 1]) s.beam([x, y + d * 0.082, 0], [w, 0.013, 0.397], c, r);
@@ -703,6 +766,7 @@ export function buildScenery(s, { style, wide, deep, pose }, colors) {
   else if (Object.hasOwn(botanicalModels, style)) botanicalModels[style](s, pose, round);
   else if (Object.hasOwn(groveModels, style)) groveModels[style](s, pose, round);
   else if (Object.hasOwn(squareModels, style)) squareModels[style](s, wide);
+  else if (Object.hasOwn(districtModels, style)) districtModels[style](s, wide);
   else if (Object.hasOwn(heartModels, style)) heartModels[style](s, round, pose, style);
   else if (Object.hasOwn(mountainModels, style)) mountainModels[style](s, round, pose, style);
   else if (Object.hasOwn(yardModels, style)) yardModels[style](s, pose, round, style);
@@ -724,6 +788,61 @@ export function buildScenery(s, { style, wide, deep, pose }, colors) {
   else if (Object.hasOwn(campModels, style)) campModels[style](s, round, pose);
   else if (Object.hasOwn(castletownModels, style)) castletownModels[style](s, round, pose);
   else if (Object.hasOwn(clinicModels, style)) clinicModels[style](s, round, pose, style, deep);
+  else if (Object.hasOwn(infirmaryModels, style)) infirmaryModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(queenModels, style)) queenModels[style](s, round, pose, style);
+  else if (Object.hasOwn(snowfieldModels, style)) snowfieldModels[style](s, round, pose);
+  else if (Object.hasOwn(manorModels, style)) manorModels[style](s, round, pose);
+  else if (Object.hasOwn(insideModels, style)) insideModels[style](s, round, pose);
+  else if (Object.hasOwn(regalModels, style)) regalModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(quadModels, style)) quadModels[style](s, round, pose);
+  else if (Object.hasOwn(foundryModels, style)) foundryModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(botanicModels, style)) botanicModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(officeModels, style)) officeModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(seasideModels, style)) seasideModels[style](s, wide, deep, pose);
+  else if (Object.hasOwn(courtModels, style)) courtModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(streetModels, style)) streetModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(railwayModels, style)) railwayModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(outsideSmallModels, style)) outsideSmallModels[style](s, round, pose, wide, deep);
+  else if (style === 'rampartTower') rampartTower(s, round, pose);
+  else if (Object.hasOwn(boroughModels, style)) boroughModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(treatsModels, style)) treatsModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(phantomModels, style)) phantomModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(pageantModels, style)) pageantModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(depthsModels, style)) depthsModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(nurseryModels, style)) nurseryModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(marinaModels, style)) marinaModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(spireModels, style)) spireModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(frostlineModels, style)) frostlineModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(entertainModels, style)) entertainModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(cavernsModels, style)) cavernsModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(heartwayModels, style)) heartwayModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(giantModels, style)) giantModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(academyModels, style)) academyModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(wildwoodModels, style)) wildwoodModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(sweetModels, style)) sweetModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(tavernModels, style)) tavernModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(thicketModels, style)) thicketModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(expressModels, style)) expressModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(gourdModels, style)) gourdModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(lodgingModels, style)) lodgingModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(coveModels, style)) coveModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(folioModels, style)) folioModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(bowerModels, style)) bowerModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(azureModels, style)) azureModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(oysterModels, style)) oysterModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(hearthModels, style)) hearthModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(riponModels, style)) riponModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(starlightModels, style)) starlightModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(loggiaModels, style)) loggiaModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(terraceModels, style)) terraceModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(cobaltModels, style)) cobaltModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(giftModels, style)) giftModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(carnivalModels, style)) carnivalModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(seaTempleModels, style)) seaTempleModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(lamentModels, style)) lamentModels[style](s, round, pose, wide, deep);
+  else if (Object.hasOwn(outskirtsModels, style)) outskirtsModels[style](s, round, pose, wide, deep);
+  else if (style === 'quadArch') winterArch(s, false, false);
+  else if (Object.hasOwn(hallModels, style)) hallModels[style](s, round, pose, style);
   else if (Object.hasOwn(cabinModels, style)) cabinModels[style](s, round, wide, deep, pose);
   else if (spores.has(style)) forestMushroom(s, round, spores.get(style), pose || 1);
   else if (Object.hasOwn(reefModel, style)) reefModel[style](s, pose, round, wide, deep);
@@ -817,7 +936,7 @@ export function buildScenery(s, { style, wide, deep, pose }, colors) {
       box([0, 0.75, i * (Z - 0.14)], [X - 0.19, 0.04, 0.03], stone);
     }
   }
-  else if (style === 'seaChair') diningChair(s, pose, colors);
+  else if (style === 'seaChair' || style === 'regalDiningChair') diningChair(s, pose, colors);
   else if (['sideTable', 'candleTable', 'seaTable'].includes(style)) {
     const r = style === 'seaTable' ? Math.min(1.31, X) : 0.57;
     round(s, 0, 0, 0, [[0, 0, dark], [0.37, 0, dark], [0.32, 0.1, wood], [0.105, 0.18, dark],
@@ -830,7 +949,7 @@ export function buildScenery(s, { style, wide, deep, pose }, colors) {
       [0.04, 1.34, wood], [0.34, 1.34, brass], [0.34, 1.38, ivory], [0.235, 1.78, ivory],
       [0.233, 1.8, brass], [0, 1.8, ivory]], 14);
   }
-  else if (['books', 'openBook', 'bookPile', 'bookTower', 'scrolls'].includes(style)) readingRoom(s, style, colors);
+  else if (['books', 'openBook', 'bookPile', 'bookTower', 'scrolls'].includes(style)) readingRoom(s, style, colors, pose);
   else if (['iceChest', 'iceBlock', 'fishBin', 'grill', 'shellTray', 'lobsterTray', 'fishPlatter'].includes(style)) fishCounter(s, style, colors, deep);
   else if (['bookcase', 'cupboard', 'bottles', 'drawers', 'wardrobe'].includes(style)) cabinet(s, style, X, colors);
   else if (['bars', 'ironFence', 'gate'].includes(style)) fence(s, style, wide);
@@ -867,10 +986,10 @@ export function buildScenery(s, { style, wide, deep, pose }, colors) {
       box([0, 2.577, 0], [0.353, 0.043, 0.353], frost);
       round(s, 0, 2.97, 0, [[0.16, 0, shadow], [0.148, 0.144, frost], [0, 0.441, frost]], 6);
     }
-  } else if (['headstone', 'crossMarker', 'snowGrave', 'snowCross'].includes(style)) {
+  } else if (['headstone', 'crossMarker', 'snowGrave', 'snowCross', 'quadTablet', 'quadCross'].includes(style)) {
     const snow = style === 'snowGrave' || style === 'snowCross';
     box([0, 0.11, 0], [0.56, 0.11, 0.286], slate);
-    const cross = style === 'crossMarker' || style === 'snowCross';
+    const cross = style === 'crossMarker' || style === 'snowCross' || style === 'quadCross';
     if (snow) {
       box([0, 0.23, 0], [0.569, 0.041, 0.298], frost);
       box([0, cross ? 1.367 : 1.542, 0], [cross ? 0.131 : 0.303, 0.044, 0.138], frost);
@@ -971,7 +1090,12 @@ export function buildScenery(s, { style, wide, deep, pose }, colors) {
     }
     round(s, 0, 0, 0, [[r, 0.228, mid], [r, h - 0.228, mid]], post ? 6 : 12);
     for (const y of [0.31, h - 0.31]) box([0, y, 0], [r + 0.05, 0.049, r + 0.05], steel);
-  } else if (style === 'lamp' || style === 'tripleLamp' || style === 'winterLamp' || style === 'parkLantern') {
+  } else if (style === 'lamp' || style === 'tripleLamp' || style === 'winterLamp' || style === 'parkLantern' || style === 'quadLamp') {
+    if (style === 'quadLamp') {
+      round(s, 0, 0, 0, [[0.56, 0, slate], [0.56, 0.15, stone], [0.47, 0.25, slate], [0.15, 0.28, stone]], 10);
+      for (const sign of [-1, 1]) for (const v of [-1, 1])
+        box([sign * 0.16, 1.92 + v * 0.19, 0], [0.038, 0.256, 0.039], iron, turn(sign * v * 0.67));
+    }
     if (style === 'winterLamp') {
       round(s, 0, 0, 0, [[0.578, 0, slate], [0.578, 0.31, stone], [0.621, 0.347, shadow],
         [0.562, 0.446, frost], [0.141, 0.47, frost]], 10);
@@ -1164,13 +1288,17 @@ export function buildScenery(s, { style, wide, deep, pose }, colors) {
         rgb(style === 'planter' ? 0x567847 : 0xc98337), turn(angle));
     }
   } else throw new Error(`Unknown scenery style: ${style}`);
-  if (style === 'familyPortrait' || style === 'changedPortrait') return style;
+  if (style === 'familyPortrait' || style === 'changedPortrait' || style === 'treatsPortrait') return style;
+  if (style === 'courtPortrait' || style === 'courtPanel') return 'courtArt';
+  if (['riponFrame', 'riponAngel', 'riponGlass', 'riponCrest', 'riponTablet', 'riponAltar'].includes(style)) return 'riponArt';
+  if (style === 'starWindow') return 'starlightArt';
+  if (style === 'giftWindow' || style === 'snowBooth' && (pose === 68 || pose === 99)) return 'giftArt';
   if (style.endsWith('Balloon') || style === 'balloonBunch' || style === 'balloonGate' ||
       style === 'pinkParasol' || style === 'redPavilion' || style === 'fairBowl') return 'clay';
   if (style === 'campTent' || style === 'mistBank' || style === 'toyGrove' || style === 'toyPond' || style === 'cafeChair' ||
       style === 'swingRide' || style === 'crownRide' || style === 'ochreTent' || style === 'cafeParasol' || style === 'beachParasol' ||
       fungi.has(style) || spores.has(style) || style === 'lemonTree' ||
-      Object.hasOwn(botanicalModels, style) && surface === 'plant' ||
+      Object.hasOwn(botanicModels, style) || Object.hasOwn(botanicalModels, style) && surface === 'plant' ||
       Object.hasOwn(groveModels, style) && surface === 'plant' ||
       Object.hasOwn(coastalModels, style) && surface !== 'wood') return 'clay';
   return surface === 'wood' || surface === 'plant' ? 'wood' : surface === 'clay' ? 'clay' : 'stone';

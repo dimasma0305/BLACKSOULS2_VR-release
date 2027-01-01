@@ -221,6 +221,10 @@ export const MAP_HINTS = {
   // 하얀 성시 ３－１ BOSS (흑기사 린다메아): from the castle's back door a canyon runs down between snow plateaus to the hollow where
   // she waits - the plateaus' rock faces painted on ground all at one level: it lay flat, the faces boards standing about on it
   350: { highGround: { from: [16, 7], height: 2 } },
+  // White Castletown. Two mirrored flights and a front stair meet the
+  // same landing. Leave both door centres at their original events.
+  352: { floors: [[7, 0, 17, 9, 0.9, 0.9], [11, 10, 13, 12, 0.9, 0],
+    [5, 7, 7, 9, 0, 0.9, 'x'], [17, 7, 19, 9, 0.9, 0, 'x']] },
   // 하얀 성시 ７ (윈터벨): white houses with flat roofs and terraces, stairs between them drawn as A5 floor tiles -
   // all of it one flat level otherwise (the stairs joined every level)
   353: { terraces: { stairs: [8, 9, 10, 16, 17, 18], sideStairs: [3, 4, 11, 12, 13, 22, 23, 30, 31, 37, 38, 43, 44] } },
@@ -253,7 +257,7 @@ const BS2_MAPS = {
   134: [40, 40, 76], 142: [25, 55, 77], 154: [44, 50, 87], 155: [110, 38, 80], 159: [70, 30, 86], 161: [140, 170, 89],
   165: [39, 35, 96], 167: [35, 40, 96], 169: [21, 20, 97], 170: [41, 30, 97], 171: [37, 28, 2], 173: [26, 22, 1], 174: [25, 22, 1], 184: [24, 40, 31],
   260: [25, 35, 94], 274: [26, 22, 1], 275: [40, 25, 94], 276: [30, 20, 41], 313: [90, 40, 123], 346: [23, 50, 124],
-  350: [26, 45, 127], 353: [60, 110, 133], 356: [80, 25, 133], 372: [44, 50, 19], 373: [44, 50, 100], 374: [35, 22, 96],
+  350: [26, 45, 127], 352: [25, 40, 124], 353: [60, 110, 133], 356: [80, 25, 133], 372: [44, 50, 19], 373: [44, 50, 100], 374: [35, 22, 96],
   389: [60, 20, 100],
 };
 let builtinOn = true;
@@ -302,7 +306,7 @@ export function setUserMap(mapId, entry) {
 
 export function floorHints(mapId) { return hintsOf(mapId)?.floors || null; }
 // Only verified inclined rectangles are flights. Keep the forest clearing smooth.
-const steppedMaps = new Set([46, 57, 60, 101, 154, 155, 165, 170, 174, 184, 313, 346, 372, 373]);
+const steppedMaps = new Set([46, 57, 60, 101, 154, 155, 165, 170, 174, 184, 313, 346, 352, 372, 373]);
 export function stairFloors(mapId) {
   if (!steppedMaps.has(+mapId) || ruleSource(mapId) !== 'bs2') return [];
   return floorHints(mapId).filter(([, , , , a, b]) => a !== b);

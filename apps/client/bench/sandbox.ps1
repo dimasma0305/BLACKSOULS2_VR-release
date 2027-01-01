@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Game, [string]$Client='apps/client/dist', [string]$Second, [switch]$Deep, [switch]$Preview, [switch]$Water, [switch]$Visibility, [switch]$FullHD)
+param([Parameter(Mandatory=$true)][string]$Game, [string]$Client='apps/client/dist', [string]$Second, [switch]$Deep, [switch]$Preview, [switch]$Water, [switch]$Visibility, [switch]$FullHD, [switch]$Foreground)
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath 'apps/launcher/dist').Path
 $env:SOULS_BENCH_GAME = (Resolve-Path -LiteralPath $Game).Path
@@ -8,6 +8,11 @@ if (Get-NetTCPConnection -State Listen -LocalPort 18373 -ErrorAction SilentlyCon
 New-Item -ItemType Directory -Path $root | Out-Null
 Copy-Item -LiteralPath $Client -Destination $app -Recurse
 $probe='<script>'+[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'sandbox.js'))+'</script>'
+if (!$Foreground) {
+    # Silence the game's mixer before it starts, in addition to muting WebView2.
+    # Keep the launcher's language and renderer, including on a paired run.
+    $probe='<script>{const u=new URL(location.href);u.searchParams.set("mute","1");history.replaceState(history.state,"",u)}</script>'+$probe
+}
 $file=Join-Path $app 'index.html'
 if ($Visibility) { $probe='<script>'+[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'visibility.js'))+'</script>'+$probe }
 if ($Preview) { $probe='<script>window.preview=true</script>'+$probe }
@@ -55,6 +60,13 @@ class Runner {
       ((Button)form.Controls.Find("playPcMode",true)[0]).PerformClick();
       var box=(ComboBox)host.GetMethod("Field",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{form,"browserBox"});
       ((Button)form.Controls.Find("toggleAdvanced",true)[0]).PerformClick();
+      // A damaged desktop build must not open the system browser, even
+      // when the probe itself is on an isolated Windows desktop.
+      if (box.SelectedIndex != 0 || !string.Equals(box.Text,"Electrobun",StringComparison.OrdinalIgnoreCase)) {
+        Console.Error.WriteLine("Electrobun unavailable for the benchmark");
+        form.Close();
+        return 2;
+      }
       Console.WriteLine("Selection "+box.SelectedIndex+" "+box.Text+" "+box.Items[0]);
       ((Button)form.Controls.Find("launchGameButton",true)[0]).PerformClick();
       for(int i=0;i<1200;i++) {
@@ -76,10 +88,23 @@ class Runner {
 Write-Verbose $root
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$root\probe.exe" "$root\probe.cs"
 if($LASTEXITCODE -ne 0) { throw 'build' }
-& "$root\probe.exe"
+if ($Foreground) {
+    & "$root\probe.exe"
+} else {
+    & "$PSScriptRoot\quiet-probe.ps1" -ProbeDirectory $root
+}
 $report = Get-Content -LiteralPath "$root\saves\settings.json" -Raw
 $report
 if ((($report | ConvertFrom-Json).rewind -or ($Preview -and ($report | ConvertFrom-Json).picture)) -and $root.StartsWith([IO.Path]::GetFullPath($env:TEMP),[StringComparison]::OrdinalIgnoreCase) -and
     (Split-Path -Leaf $root) -match '^souls-eb-test-[0-9a-f-]{36}$') {
-    Remove-Item -LiteralPath $root -Recurse -Force
+    # WebView2 may still be closing its temporary profile after the host exits.
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        try {
+            Remove-Item -LiteralPath $root -Recurse -Force
+            break
+        } catch {
+            if ($attempt -eq 19) { throw }
+            Start-Sleep -Milliseconds 500
+        }
+    }
 }

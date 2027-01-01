@@ -9,7 +9,8 @@ const methods = { tap: '시전: 누르기', draw: '시전: 그리기', turn: '�
 export function spellDetails(c) {
   const wave = waveOf(c);
   return [c.share && (c.blade ? 'ATK → DEF' : 'MAT → MDF'),
-    tr('재사용 {s}초', { s: recoveryOf(c) }),
+    c.fate && tr('최대 HP 피해: 적 {n}% · 보스 {b}%', { n: +(Math.min(1, c.fate[0]) * 100).toFixed(1), b: +(Math.min(1, c.fate[1]) * 100).toFixed(1) }),
+    tr('재사용 {s}초', { s: c.rest || recoveryOf(c) }),
     wave && tr('최대 충격파 반경 {m}m', { m: blastRadii(wave[0], footprint(spellType(c))).outer.toFixed(1) })].filter(Boolean);
 }
 
@@ -25,7 +26,7 @@ export function spellRow(c, chain) {
   const wait = cd > 0 ? tr('재사용 대기 {s}초', { s: cd.toFixed(1) }) : '';
   const reason = blocked || [wait, !enough && tr('MP가 부족합니다')].filter(Boolean).join(' · ');
   return { kind: 'cheat', id: c.id, text: tr(c.name), desc: tr(c.desc), how: tr(c.how), icon: c.icon,
-    method: tr(methods[c.way]), recovery: tr('재사용 {s}초', { s: recoveryOf(c) }),
+    method: tr(methods[c.way]), recovery: tr('재사용 {s}초', { s: c.rest || recoveryOf(c) }),
     enabled: !blocked, available: !reason, reason: reason || tr('사용 가능'), cost: label, mp };
 }
 

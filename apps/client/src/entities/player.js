@@ -224,7 +224,7 @@ export class Player {
         this.pitch = THREE.MathUtils.clamp(this.pitch - input.mouse.dy * 0.0025, -1.45, 1.45);
       }
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-      this.camera.position.set(0, s.eyeHeight, 0);
+      this.camera.position.set(0, s.eyeHeight * (1 - 0.7 * (G.combat?.cheat?.slump || 0)), 0);
     }
 
     // scripted fall (RPG Maker slides the player down the screen): drop straight down into darkness

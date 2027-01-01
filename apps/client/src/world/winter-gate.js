@@ -18,8 +18,8 @@ export function rampartBlock(sheet, tile) {
   if (sheet === '雪国 (1)') {
     // The masonry strips also appear without a matching turret. A
     // complete turret gets its own windows and roof before this pass.
-    return [57, 65, 72, 73, 80, 81, 165, 166, 173, 174, 181, 182,
-      184, 185, 192, 193, 200, 201].includes(tile & 255);
+    return [41, 49, 57, 64, 65, 72, 73, 80, 81, 165, 166, 172, 173, 174, 181, 182,
+      184, 185, 189, 190, 192, 193, 197, 200, 201, 205, 221, 222, 229, 230, 238, 239].includes(tile & 255);
   }
   return sheet === 'ウィンターベル (1)' &&
     [56, 59, 60, 64, 67, 68, 72, 75, 76, 80, 83, 84].includes(tile & 255);

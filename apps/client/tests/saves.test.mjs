@@ -58,3 +58,13 @@ test('write failures and connection loss are reported to the caller', async t =>
   fetch.mock.mockImplementation(async () => { throw new Error('connection closed'); });
   await assert.rejects(writeSaveFile(1, {}), /connection closed/);
 });
+
+test('the shadow army is saved and loaded with the game, and a save without one has no trace of it', () => {
+  const game = new GameState();
+  game.mapId = 12; game.start = { x: 2, y: 3, dir: 2 };
+  assert.ok(!('shadows' in game.toJSON()));
+  game.shadows = { out: true, list: [{ id: 183, h: 2.5, r: 0.5, boss: true, power: 3 }] };
+  const back = GameState.fromJSON(JSON.parse(JSON.stringify(game.toJSON())));
+  assert.deepEqual(back.shadows, game.shadows);
+  assert.notEqual(back.shadows.list[0], game.shadows.list[0], 'the sandbox has its own');
+});

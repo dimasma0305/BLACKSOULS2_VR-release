@@ -12,17 +12,38 @@ import { isGrille } from '../src/world/timber-walls.js';
 import { cityFort, cityLandmarks, cityMaterials, cityRoofs } from '../src/world/townhouses.js';
 import { cityFronts, cityMask } from '../src/world/city-fronts.js';
 import { rampartBlock, snowHouses, winterTowers } from '../src/world/winter-gate.js';
+import { galleryCourse, quadRoofs } from '../src/world/quad.js';
 import { districtCourse, plasterFrame } from '../src/world/district-walls.js';
+import { seasideCourse } from '../src/world/seaside.js';
 import { autumnSurface } from '../src/world/autumn.js';
 import { forestKind } from '../src/world/forest-walls.js';
 import { courtRails, stoneCrossings } from '../src/world/court-rails.js';
 import { carved } from '../src/world/memorials.js';
 import { cavernFace, columnCourse, maskRole, nightmareEye, reliefProfile, snowRim } from '../src/world/wall-relief.js';
 import { castleRoofs } from '../src/world/castle-roofs.js';
+import { winterFragments } from '../src/world/winter-fragments.js';
+import { goldRoofs } from '../src/world/gold-roofs.js';
 import { groundStain, pondSurface } from '../src/world/breakables.js';
 import { bridgeSides, deckBoards, gratingCells, isBridgeDeckTile } from '../src/world/bridges.js';
 import { marketView } from '../src/world/market.js';
-import { silkSheet, gardenSheet } from '../src/world/silk.js';
+import { silkSheet, gardenSheet, silkStain } from '../src/world/silk.js';
+import { LIBRARY_ART } from '../src/world/scenery-catalog.js';
+import { azureSurface } from '../src/world/azure.js';
+import { boroughSurface } from '../src/world/borough.js';
+import { treatsSurface, treatsMargin } from '../src/world/treats.js';
+import { pageantSurface } from '../src/world/pageant.js';
+import { depthsSurface } from '../src/world/depths.js';
+import { nurserySurface, nurseryMargin } from '../src/world/nursery.js';
+import { marinaCrest, marinaSurface } from '../src/world/marina.js';
+import { frostlineSurface } from '../src/world/frostline.js';
+import { entertainSurface } from '../src/world/entertain.js';
+import { heartwaySurface } from '../src/world/heartway.js';
+import { academyMargin } from '../src/world/academy.js';
+import { wildwoodSurface } from '../src/world/wildwood.js';
+import { thicketSurface } from '../src/world/thicket.js';
+import { expressSurface } from '../src/world/express.js';
+import { gourdSurface, gourdMargin } from '../src/world/gourd.js';
+import { lodgingSurface } from '../src/world/lodging.js';
 import { ropeBridge } from '../src/world/walkways.js';
 import { roofView } from '../src/world/roof-lines.js';
 import { villageRoofs } from '../src/world/village.js';
@@ -32,6 +53,18 @@ import { shapeOfTile } from '../src/world/shape-list.js';
 import { F, isWallSide, isWallType } from '../src/world/tiles.js';
 import { wallFixture } from '../src/world/wall-fixtures.js';
 import { fixtureSheet, millSurface } from '../src/world/mill.js';
+import { botanicMargin } from '../src/world/botanics.js';
+import { officeRug } from '../src/world/office.js';
+import { courtSurface } from '../src/world/royal-court.js';
+import { railwaySurface } from '../src/world/railway.js';
+import { lamentMargin } from '../src/world/lament.js';
+import { carnivalMargin } from '../src/world/carnival.js';
+import { streetSurface } from '../src/world/bell-street.js';
+import { outskirtsArt } from '../src/world/outskirts.js';
+import { wardFloor, wardArt } from '../src/world/ward-fittings.js';
+import { hallFrieze } from '../src/world/frost-hall.js';
+import { queenStep, queenMargin } from '../src/world/queen.js';
+import { stairFloors } from '../src/world/maphints.js';
 import { fieldBank } from '../src/world/field.js';
 import { webTread } from '../src/world/nightmare.js';
 import { ladderFoot, ladderStyle } from '../src/world/stairs.js';
@@ -95,6 +128,12 @@ const shipSurfaces = new Map([
 // These exceptions describe source art only. Never use them to clear a
 // collision bit. In particular the transparent ward tiles close a perimeter.
 function surfaceRole(id, grid, x, y, sheet, t) {
+  if (sheet === 'Outside_C' && (t & 255) === 119 && isWallType(grid.tile(x, y, 0)) &&
+      grid.tile(x, y + 1, 2) === t + 8 && grid.anyPassable(x, y + 1)) return 'recessed entrance lintel';
+  if (sheet === 'Outside_C' && (t & 255) === 127 && grid.anyPassable(x, y) &&
+      y && grid.tile(x, y - 1, 2) === t - 8 && isWallType(grid.tile(x, y - 1, 0))) return 'open entrance threshold';
+  if (sheet === 'evilcastle_B' && (t & 255) === 204 && isWallType(grid.tile(x, y, 0)))
+    return 'transparent banner margin';
   if (sheet === 'クリミア (5)' && [17, 18].includes(t & 255) &&
       grid.anyPassable(x, y) && !isWallType(grid.tile(x, y, 0))) return 'fallen petals';
   if (sheet === 'ウィンターベル (1)') {
@@ -179,6 +218,10 @@ function surfaceRole(id, grid, x, y, sheet, t) {
   if ([178, 191, 192, 373].includes(id) && sheet === '少女の悪夢' && [41, 48, 59, 26].includes(k) &&
       grid.tile(x, y, 0) === 1561) return 'nightmare lettering';
   if (sheet === silkSheet) {
+    if ([187, 194, 195].includes(k)) return 'transparent web margin';
+    if (k === 231) return 'single strand end';
+    const stain = silkStain(grid, x, y, t);
+    if (stain) return stain;
     if ([186, 236, 238, 244, 246, 248].includes(k)) return 'transparent margin';
     if ([232, 233, 234, 237, 239, 240, 241, 242, 245, 247].includes(k) &&
         isWallType(grid.tile(x, y, 0))) return 'wall stain';
@@ -211,12 +254,6 @@ function surfaceRole(id, grid, x, y, sheet, t) {
     if (k >= 61 && k <= 63) return 'arch threshold';
     if (k >= 128 && k <= 164 && k % 8 < 5 && grid.tile(x, y, 0) === 1585) return 'ritual floor inlay';
   }
-  if (sheet === silkSheet &&
-      (k > 0 && k <= 19 && k !== 8 || [131, 132, 133, 134, 135, 249, 250, 252, 253, 254, 255].includes(k)) &&
-      !isWallType(grid.tile(x, y, 0)) && !isWallType(grid.tile(x, y, 1)))
-    return 'blood pool decal';
-  if (sheet === 'TileD_exterior1' && [189, 190, 191, 197].includes(k) &&
-      grid.tile(x, y, 0) >= 3200 && grid.tile(x, y, 0) < 3280) return 'nest litter';
   if (id === 291 && t === 768 && !sheet) return 'empty drawing slot';
   if (id === 34 && sheet === '天界 (2)' && k === 208 ||
       (id === 34 || id === 56) && sheet === 'VXTileD' && k === 8 ||
@@ -328,6 +365,27 @@ function reviewedPage(sheet, frame, ev, page, grid) {
   return null;
 }
 
+// Non-prefixed character sheets can look like loose props in a name
+// inventory. Annotate only the fallback, after actor, movement and model
+// checks. These labels never change page selection or collision.
+function characterRole(ch, id) {
+  const { characterName: name, characterIndex: i } = ch;
+  if (name === '死体・血・サイン') return ['body pose', 'blood decal', 'floor message'][i];
+  if (name === 'Hexagram') return i === 5 ? 'inscribed message' : 'sigil';
+  if (name === 'フロア') return 'floor number';
+  if (name === '目02') return 'eye overlay';
+  if (name === '$ギロチン' || name === '$ギロチン_2') return 'execution tableau';
+  if (name === '$チェス') return 'battle piece';
+  if (name === '$プレゼント' && id === 323) return 'present sequence';
+  if (name === '$時計２') return 'clock interaction';
+  if (name === '$蓄音機') return 'phonograph state';
+  if (name === '$雪だる') return 'speaking snowman';
+  if (name === 'くるまいす') return 'wheelchair scene';
+  if (name === 'ホテル２' || name === 'ホテル') return 'hotel actor';
+  if (name === 'fountain2') return 'fountain frame';
+  return null;
+}
+
 export function auditScenery({ byMap = false } = {}) {
   const rows = new Map();
   const mapIds = new Set();
@@ -358,7 +416,9 @@ export function auditScenery({ byMap = false } = {}) {
     const skyline = cityFronts(roofs.grid, city, () => true);
     winterTowers(roofs.grid, city, () => true);
     const tips = castleRoofs(roofs.grid, city, () => true);
+    for (const tip of winterFragments(roofs.grid, city, () => true)) tips.add(tip);
     const edges = bridgeSides(roofs.grid), assigned = new Map();
+    for (const i of roofs.covered || []) if (!roofs.panels.has(i)) assigned.set(i, 'projected gable');
     const snow = new Map();
     const rural = new Map();
     for (const i of villageRoofs(roofs.grid, rural, () => true)) assigned.set(i, 'village roof candidate');
@@ -367,9 +427,16 @@ export function auditScenery({ byMap = false } = {}) {
       !support || isWallType(roofs.grid.tile(i % w, Math.floor(i / w), 0)));
     for (const i of roofTips) assigned.set(i, 'snow roof candidate');
     for (const [i, p] of snow) if (p.run.art.has(i)) assigned.set(i, 'snow roof candidate');
+    const quad = new Map();
+    for (const i of quadRoofs(roofs.grid, quad, () => true)) assigned.set(i, 'oak roof candidate');
+    for (const [i, p] of quad) if (p.run.art.has(i)) assigned.set(i, 'oak roof candidate');
+    const gold = new Map();
+    for (const i of goldRoofs(roofs.grid, gold, () => true)) assigned.set(i, 'gold roof candidate');
+    for (const i of gold.keys()) assigned.set(i, 'gold roof candidate');
     for (const i of courtRails(roofs.grid).keys()) assigned.set(i, 'court railing candidate');
     for (const i of stoneCrossings(roofs.grid).keys()) assigned.set(i, 'stone span candidate');
     for (const i of gratingCells(roofs.grid)) assigned.set(i, 'iron grate candidate');
+    for (const side of edges.values()) if (side.gap != null) assigned.set(side.gap, 'catwalk gap');
     for (const [i, side] of edges) if (side.leg) {
       for (let j = 0; j <= side.leg; j++) assigned.set(i + w * j, 'catwalk support');
     }
@@ -377,8 +444,21 @@ export function auditScenery({ byMap = false } = {}) {
       assigned.set(i, 'stone parapet');
       if (side.dy) assigned.set(side.floor, 'parapet detail');
     }
-    for (const i of market.projection || []) assigned.set(i,
-      names[5 + (grid.tile(i % w, Math.floor(i / w), 2) >> 8)] === 'mapc_01' ? 'empty ship margin' : 'ship sail projection');
+    for (const [i, t] of market.portraitArt || []) if (!t) assigned.set(i, 'gallery projection');
+    for (const [i, label] of market.ward?.hidden || []) assigned.set(i, label);
+    for (const [i, panel] of market.panels || []) if (panel[3]) assigned.set(i - 3 * w, 'altarpiece finial');
+    for (const i of market.projection || []) {
+      const sheet = names[5 + (grid.tile(i % w, Math.floor(i / w), 2) >> 8)];
+      assigned.set(i, sheet === 'mapc_01' ? 'empty ship margin' :
+        sheet === 'Inside_B' ? 'interior projection' :
+        sheet === 'do10' ? 'empty marker over existing terrain' :
+        ['食肉園 (8)', 'ラドウィッジ下層 (4)', 'クリミア (4)', 'tileb_interior', 'RoyalTileset-TileE', '廃駅３'].includes(sheet) ?
+          'mounted wall art' :
+        sheet === 'オイスターＣ' ? 'oyster wall art' :
+        sheet === 'TileE_interior2' || sheet === 'フリッセル' ? 'window projection' :
+        sheet === 'PirateShipD' || sheet === 'PirateShipC' || sheet === 'PirateShipB' ? 'ship sail projection' :
+        'mounted wall art');
+    }
     for (const [i, sheet] of market.boards || [])
       assigned.set(i, names[sheet] === 'ウィンターベル (1)' ? 'winter paving' :
         names[sheet] === 'ウィンターベル (7)' ? 'winter boardwalk' :
@@ -389,7 +469,11 @@ export function auditScenery({ byMap = false } = {}) {
     for (const p of market.pieces) {
       // Only the fixed corners of an arch or the fixed upper rail
       // belong to the map layer. Events can cover independent props.
-      if (p.pages && !p.compound) continue;
+      // An archive case has a fixed upper tile and a separate lower event.
+      if (p.pages && !p.compound && p.style !== 'academyCase') continue;
+      // This compound's event occupies the very same cell as its fixed countertop.
+      if (p.style === 'writingDesk' && p.fixedFeet) for (const [x, y] of p.feet)
+        assigned.set(x + y * w, 'writing desk base');
       if (p.style === 'castleGrate') for (const [x, y] of p.supports)
         assigned.set(x + y * w, 'gate pier candidate');
       const pages = new Set(p.pages?.map(q => q.x + q.y * w));
@@ -410,7 +494,7 @@ export function auditScenery({ byMap = false } = {}) {
       if (!t || t >= 1024) continue;
       const k = x + y * w, sheet = names[5 + (t >> 8)];
       const treatment = assigned.get(k) || (roofs.panels.has(k) && 'roof') ||
-        cityMask(sheet, t) || skyline.get(k) || maskRole(id, sheet, t) || (snowRim(sheet, t) && 'snow rim candidate') ||
+        (!city.has(k) && cityMask(sheet, t)) || skyline.get(k) || maskRole(id, sheet, t) || (snowRim(sheet, t) && 'snow rim candidate') ||
         (tips.has(k) && 'castle tip candidate') ||
         (overhangs.has(k) && 'town overhang candidate') || city.get(k)?.run.landmark ||
         (city.get(k)?.run.castle && 'castle roof candidate') ||
@@ -419,8 +503,40 @@ export function auditScenery({ byMap = false } = {}) {
         (rampartBlock(sheet, t) && !grid.anyPassable(x, y) && 'rampart candidate') ||
         (districtCourse(sheet, t) && !grid.anyPassable(x, y) && 'district wall candidate') ||
         plasterStrip(grid, x, y, sheet, t) ||
+        seasideCourse(grid, x, y, sheet, t) ||
         dockSurface(grid, x, y, sheet, t) ||
+        (queenStep(sheet, t) && stairFloors(id).some(([x0, y0, x1, y1, , , axis]) =>
+          axis === 'x' && x >= x0 && x <= x1 && y >= y0 && y <= y1) && 'palace stair candidate') ||
+        (queenMargin(sheet, t) && 'side stair margin') ||
+        botanicMargin(grid, x, y, t) || officeRug(grid, x, y, t) ||
+        courtSurface(grid, x, y, t) || railwaySurface(grid, x, y, t) ||
+        lamentMargin(grid, x, y, t) ||
+        carnivalMargin(grid, x, y, t) ||
+        streetSurface(grid, x, y, sheet, t) || outskirtsArt(grid, x, y, t) ||
+        wardFloor(grid, x, y, t) || wardArt(grid, x, y, t) ||
         millSurface(grid, x, y, t) ||
+        boroughSurface(grid, x, y, t) ||
+        treatsSurface(grid, x, y, t) || treatsMargin(grid, x, y, t) ||
+        pageantSurface(grid, x, y, t) ||
+        depthsSurface(grid, x, y, t) ||
+        nurserySurface(grid, x, y, t) || nurseryMargin(grid, x, y, t) ||
+        marinaSurface(grid, x, y, t) || marinaCrest(grid, x, y, t) ||
+        frostlineSurface(grid, x, y, t) ||
+        entertainSurface(grid, x, y, t) ||
+        heartwaySurface(grid, x, y, t) ||
+        academyMargin(grid, x, y, t) ||
+        wildwoodSurface(grid, x, y, t) ||
+        thicketSurface(grid, x, y, t) ||
+        expressSurface(grid, x, y, t) ||
+        gourdSurface(grid, x, y, t) || gourdMargin(grid, x, y, t) ||
+        lodgingSurface(grid, x, y, t) ||
+        (sheet === LIBRARY_ART && [162, 163, 167, 254, 255].includes(t & 255) &&
+          grid.anyPassable(x, y) && 'transparent margin') ||
+        azureSurface(grid, x, y, t) ||
+        (sheet === 'オイスターＣ' && (t & 255) === 255 && grid.anyPassable(x, y) && 'transparent passage marker') ||
+        (sheet === 'オイスターＣ' && (t & 255) === 108 && grid.anyPassable(x, y) && 'portal opening') ||
+        (sheet === 'フリッセル' && (t & 255) === 53 && grid.flag(t) & F.STAR &&
+          grid.anyPassable(x, y) && 'window floor light') ||
         surfaceRole(id, grid, x, y, sheet, t) ||
         (deckBoards(sheet, t) && grid.anyPassable(x, y) && 'wood deck candidate') ||
         (columnCourse(sheet, t) && (!grid.anyPassable(x, y) || isWallSide(grid.tile(x, y, 0))) && 'column relief candidate') ||
@@ -432,10 +548,13 @@ export function auditScenery({ byMap = false } = {}) {
         (ladderFoot(grid, x, y, t) && 'ladder landing') ||
         (grid.isLadder(x, y) && ladderStyle(sheet, t) && 'ladder candidate') ||
         (gardenTile(grid, x, y, t) && 'garden candidate') ||
+        (galleryCourse(grid, x, y, t) && 'balcony course candidate') ||
         ((isWallSide(grid.tile(x, y, 0)) || isWallSide(grid.tile(x, y, 1)) ||
+          hallFrieze(sheet, t, grid.tile(x, y, 0)) ||
           sheet === 'do5' && !grid.anyPassable(x, y) ||
           (sheet === '少女の悪夢' || sheet === 'mapc_01' || fixtureSheet(sheet)) &&
-          isWallType(grid.tile(x, y, 0))) &&
+          (isWallType(grid.tile(x, y, 0)) || !grid.tile(x, y, 0) && !grid.anyPassable(x, y) &&
+            wallFixture(sheet, t) === 'ribbed duct')) &&
           wallFixture(sheet, t) && 'wall fixture candidate') ||
         (sheet === 'Outside_B' && fieldBank(grid, x, y, t) && 'bank plant or wall fixture') ||
         (sheet === 'ウィンターベル (8)' && (t & 255) === 193 && !grid.tile(x, y, 0) && 'cave fill') ||
@@ -456,6 +575,7 @@ export function auditScenery({ byMap = false } = {}) {
           priorityType: page.priority_type, through: page.through, moveType: page.move_type,
           stepAnime: page.step_anime, list: page.list }, names);
         const style = encounterTile(page) ? 'enemy event' :
+          part && sheet === '本棚' ? 'interactive shelf' :
           part ? part.style || (part.snow ? 'snow figure' : sheet === '雪国 (1)' ? 'gateBell' : 'shade') :
           replacement ? replacement.style + ' alternate candidate' : single?.style || reviewedPage(sheet, t & 255, ev, page, grid);
         record('tile event', sheet, t & 255, style || tileFurniture(t, names)?.kind ||
@@ -472,7 +592,7 @@ export function auditScenery({ byMap = false } = {}) {
         const treatment = originalEventRole(name) || originalFrameRole(ch) || (preserveEventArt(name) ? 'original effect' :
           remainsOnFloor(ch) ? 'floor remains' : profile?.style || profile?.kind ||
           (page.move_type ? 'moving' : page.step_anime ? 'animated' : fourSides(name, ch.characterIndex) ? 'directional actor' :
-            doorSheet(name) ? 'door candidate' : name.startsWith('!') ? 'object sheet' : 'character sheet'));
+            doorSheet(name) ? 'door candidate' : name.startsWith('!') ? 'object sheet' : characterRole(ch, id) || 'character sheet'));
         record('page', name, [g.character_index, g.direction, g.pattern].join('/'), treatment, id, ev.x, ev.y);
       }
     }

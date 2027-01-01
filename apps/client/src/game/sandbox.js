@@ -196,7 +196,7 @@ export class Sandbox {
   // all that was broken, burnt, frozen or dug whole again, at once and wherever one stands
   whole() {
     const c = G.combat;
-    c.breakables?.restore(-Infinity); c.breach?.undo(-Infinity, []); this.works?.restore(-Infinity); c.groundMagic?.field?.clear(); c.breach?.chunks?.clear();
+    c.breakables?.restore(-Infinity); c.breach?.undo(-Infinity, []); this.works?.restore(-Infinity); c.groundMagic?.field?.clear(); c.breach?.chunks?.clear(); c.cheat?.unmake?.();
     for (const b of [c.breakables?.debris, c.breach?.debris, this.works?.debris].filter(Boolean)) b.pull({ x: 0, y: 0, z: 0 }, 1e5, 0, 0, { eat: 1e5 });      // (what lies about, swept up)
     this.mend();
     G.audio?.playSe?.(G.seAt('Saint3', 80, 120));
@@ -268,10 +268,10 @@ export class Sandbox {
     return false;
   }
 
-  // ---- at hand: the wheel changes the spell, G makes all whole, V lightens everything (PC); a spell let go comes back
+  // ---- at hand: G makes all whole, V lightens everything (PC); a spell let go comes back
   // into the hand, till one puts it away -----------------------------------------------------------------------
   keys(dt) {
-    // (a cheat spell in the hand: it stays there and turns its own pages - cheat-magic.js)
+    // Cheat spells stay in hand. CombatSystem.updateQuick handles scrolling for both kinds.
     const cheat = G.combat.ready?.kind === 'cheat';
     if (cheat) this.last = this.back = 0;
     const input = G.input, c = G.combat, held = c.ready?.kind === 'skill' ? c.ready.obj : null;
@@ -284,8 +284,6 @@ export class Sandbox {
     if (G.vr) return;
     if (input.keyPressed('KeyG')) { this.whole(); G.ui?.toast?.(tr('모든 것이 처음 그대로입니다')); }
     if (input.keyPressed('KeyV')) { this.setDream(!this.dream); G.ui?.toast?.(tr(this.dream ? '꿈속처럼 가벼워집니다' : '무게가 돌아옵니다')); }
-    const turn = cheat ? 0 : Math.sign(input.mouse?.wheel || 0);
-    if (turn) { input.mouse.wheel = 0; this.pick(turn); }
   }
   // the next of the game's spells, or the one before, into the hand
   pick(turn) {

@@ -35,7 +35,7 @@ test('none of the three goes off in co-op, costs anything there, moves a boss or
   for (const id of Object.keys(LAWS)) {
     const w = world(t), e = w.enemy(8, 6), boss = w.enemy(9, 7, { boss: true }); let held = false;
     w.cast(id, 1.5, 0); for (let i = 0; i < 80; i++) { w.run(STEP); held ||= !!boss.swept; }
-    w.combat.ready = null; w.player.mp = 0; w.run(60);
+    w.combat.ready = null; w.player.mp = 0; w.run(cheatOf('warp').life + 3);
     assert.ok(!held, id); assert.deepEqual([boss.fx, boss.fy], [9, 7], id); assert.ok(!e.swept, id); assert.equal(w.cheat.live.length, 0, id); assert.equal(w.cheat.echo, null, id);
     const v = world(t), was = G.coop; G.coop = { active: true };
     try { v.player.mp = 1000; v.cheat.take(id); v.run(0.2); v.run(1, true); v.run(1); assert.equal(v.player.mp, 1000, id); } finally { G.coop = was; }
@@ -77,24 +77,24 @@ test('Folded Space held: two gates one can walk through once at a time, and shot
   assert.ok(!poor.cheat.live.some(s => s.gate)); assert.ok(poor.pc.fx > 7, 'with too little for the gates one goes oneself');
 });
 
-test('Echoing Moment: a move is made again three times, for one toll, and never by a repeat of itself', t => {
+test('Echoing Moment: a move is made again as often as it says, for one toll, and never by a repeat of itself', t => {
   const w = world(t), c = cheatOf('echo'), done = []; assert.equal(w.cheat.loops(() => done.push(0)), false);
   w.cast('echo', 0.05, 0.2); assert.ok(w.cheat.echo); assert.equal(w.combat.ready, null, 'the hands are free');
   const had = w.player.mp; assert.ok(w.cheat.loops(k => { done.push([k, w.cheat.time]); assert.equal(w.cheat.loops(() => done.push('again')), false); }, { cost: 5 }));
-  w.run(0.25); assert.equal(done.length, 0); w.run(1.2);
+  w.run(c.gap - 0.1); assert.equal(done.length, 0); w.run(c.gap * c.echoes + 0.2);
   assert.equal(done.length, c.echoes); assert.ok(done.every(d => d[0] === c.part)); assert.ok(done[1][1] - done[0][1] > c.gap - 0.06);
   assert.ok(had - w.player.mp >= c.toll + 5 && had - w.player.mp <= c.toll + 5 + 2 * c.upkeep, String(had - w.player.mp));
   w.player.mp = 1; w.cheat.loops(() => done.push('poor')); w.run(1); assert.ok(!done.includes('poor')); assert.equal(w.cheat.echo, null, 'and it ends when it cannot be paid');
   w.cast('echo', 0.05, 0.2); const left = w.player.mp; w.cheat.readyAt.clear(); w.cheat.take('echo'); w.run(0.8); w.run(0.05, true); w.run(0.1); assert.equal(w.cheat.echo, null); assert.ok(left - w.player.mp <= c.upkeep, 'ending it is free');
 });
 
-test('Echoing Moment repeats the book: weaker, to the same place, and leaves its own charge and recovery alone', t => {
+test('Echoing Moment repeats the book: to the same place, and leaves its own charge and recovery alone', t => {
   for (const id of ['fire', 'lightning', 'rail', 'rift', 'bounce', 'void', 'beam', 'wind', 'heaven', 'crush', 'spear', 'tide', 'forge', 'vermilion']) {
-    const w = world(t), e = w.enemy(9, 6); e.b.hp = e.b.mhp = 1e9; w.cast('echo', 0.05, 0.2); w.run(0.8); w.struck.length = 0; w.cast(id, ['vermilion', 'lightning'].includes(id) ? 0.05 : 1.2, STEP);
+    const w = world(t), e = w.enemy(9, 6, { boss: true }); e.b.mhp = 1000; e.b.hp = 1e9; w.cast('echo', 0.05, 0.2); w.run(0.8); w.struck.length = 0; w.cast(id, ['vermilion', 'lightning'].includes(id) ? 0.05 : 1.2, STEP);
     const own = w.cheat.live.filter(s => s.id === id && !s.by).length; assert.ok(own >= 1, id); const paid = 1000 - w.player.mp;
     Object.assign(w.look, { x: 3, y: 1 }); let most = 0; for (let i = 0; i < 160; i++) { w.run(STEP); most = Math.max(most, w.cheat.live.filter(s => s.id === id && s.by).length); }
     assert.ok(most >= 1, `${id} is not repeated`); assert.ok(paid >= cheatOf(id).mp, id); assert.ok(hits(w, e).length >= 2, `${id}: ${hits(w, e).length} hits`); assert.equal(w.cheat.looping, false);
-    w.player.mp = 0; w.combat.ready = null; w.run(40); assert.equal(w.cheat.live.length, 0, `${id} left something`); assert.ok(!e.swept, id);
+    w.player.mp = 0; w.combat.ready = null; w.run(40); if (id === 'forge') { assert.ok(w.cheat.live.length <= cheatOf(id).most, 'stone that stays, and only so much'); w.cheat.clear(); } assert.equal(w.cheat.live.length, 0, `${id} left something`); assert.ok(!e.swept, id);
   }
 });
 

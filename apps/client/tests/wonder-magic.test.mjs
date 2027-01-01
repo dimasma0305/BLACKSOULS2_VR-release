@@ -47,14 +47,14 @@ test('none of the eight moves the player or a boss, none holds a boss, and none 
   }
 });
 
-test('boss immunity to restraint does not cancel exposure, squeeze or slam damage', t => {
+test('boss immunity to restraint does not cancel exposure, squeeze or slam damage: it only loses a smaller part', t => {
   for (const id of ['grove', 'zero', 'drift']) {
     const w = world(t), x = id === 'grove' ? 9 : 5;
     const normal = w.enemy(x, 6), boss = w.enemy(x, 6, { boss: true });
     w.cast(id, 4, 6);
     const damage = e => hits(w, e).map(h => h.v);
-    assert.ok(damage(normal).length === (id === 'grove' ? 5 : 1), id);
-    assert.deepEqual(damage(boss), damage(normal), id);
+    const c = cheatOf(id); assert.ok(damage(normal).length >= 1 && (id === 'grove' ? damage(boss).length >= 6 : damage(boss).length === 1), `${id} ${damage(boss).length}`);
+    assert.ok(Math.abs(damage(boss)[0] / damage(normal)[0] - c.fate[1] / c.fate[0]) < 1e-3, id);
     assert.ok(!boss.swept && !boss.lift, id);
     assert.deepEqual([boss.fx, boss.fy], [x, 6]);
   }
@@ -65,7 +65,7 @@ test('none of the eight goes off in co-op, or costs anything there', t => {
 });
 
 test('Final Light: many small burns while it lasts, longer the longer it was gathered, and shots in it are gone', t => {
-  const burns = held => { const w = world(t), e = w.enemy(9, 6), off = w.enemy(9, 11), p = shot(w, e, 6, 6); w.cast('beam', held, 4); assert.equal(off.b.hp, off.b.mhp); assert.ok(p.life <= 0 || !w.combat.projectiles.includes(p)); return hits(w, e).length; };
+  const burns = held => { const w = world(t), e = w.enemy(9, 6, { boss: true }), off = w.enemy(9, 11), p = shot(w, e, 6, 6); w.cast('beam', held, 4); assert.equal(off.b.hp, off.b.mhp); assert.ok(p.life <= 0 || !w.combat.projectiles.includes(p)); return hits(w, e).length; };
   const few = burns(0.3), many = burns(2); assert.ok(few >= 3 && many > few * 2, `${few} ${many}`);
 });
 
@@ -118,7 +118,7 @@ test('Great Tide carries foes along, hits each once, and breaks on a wall', t =>
 });
 
 test('Sea of Trees holds foes for a time and squeezes them, then lets them go', t => {
-  const w = world(t), e = w.enemy(9, 6), c = cheatOf('grove'); w.cast('grove', 1.6, 1.5); assert.ok(e.swept, 'held'); const first = hits(w, e).length;
+  const w = world(t), e = w.enemy(9, 6), c = cheatOf('grove'); e.b.hp = 1e9; w.cast('grove', 1.6, 1.5); assert.ok(e.swept, 'held'); const first = hits(w, e).length;
   w.run(c.bind); assert.ok(!e.swept, 'and let go'); assert.ok(hits(w, e).length > first); assert.equal(w.cheat.live.length, 1, 'the forest stands on'); w.run(c.life + 2); assert.equal(w.cheat.live.length, 0);
 });
 

@@ -19,7 +19,7 @@ export function wallBoards(names, kind) {
 
 export function isGrille(sheet, tile) {
   if (sheet === 'クリミア (5)') return [200, 208, 216, 224, 232].includes(tile & 255);
-  return sheet === 'InsideBhai2a2' && [208, 209, 210, 216, 217, 218, 224, 225, 226].includes(tile & 255);
+  return sheet === 'InsideBhai2a2' && [201, 208, 209, 210, 216, 217, 218, 224, 225, 226].includes(tile & 255);
 }
 
 // Shallow raised trim. Local x runs along the face, y down it and depth

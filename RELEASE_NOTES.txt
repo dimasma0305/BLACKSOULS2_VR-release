@@ -1,40 +1,53 @@
-BLACK SOULS II VR 0.2.64
+BLACK SOULS II VR 0.2.65
 
-## Three new spells for gravity, space and time
+## Cheat magic by the rules of its ideas
 
-Solo play and the sandbox now have 52 spells. Press **R** and choose **Cheat magic**.
+Solo play and the sandbox. Press **R** and choose **Cheat magic**. Eleven spells
+now work the way the powers that inspired them do, limits included.
 
-- **Weight of the Sky** (48 MP): hold to widen it, then let go. The sky falls
-  and presses the land flat. In the sandbox it crushes buildings from the top.
-- **Folded Space** (10 MP): tap to appear where you look, up to 60 meters away.
-  Hold and pay 16 MP more to open two gates for 40 seconds. You can walk through
-  them and shots pass through too. It only reaches places you could walk to.
-- **Echoing Moment** (24 MP, then 4 MP per second): each attack is made again
-  three more times by golden after-images. A normal swing costs 3 MP more.
-  Many book spells repeat as well. Cast it again to stop.
+- **Infinity** (14 MP, then 5 per second): shots slow down, hang in the air and
+  drop. Nothing flies back any more. Foes on foot slow down near you.
+- **Thunder Mark** (8 MP): leave up to eight marked knives. Look at a mark and
+  cast to be there. Marks stay until you leave the map.
+- **Worldbreaker** (52 MP): outdoors, two huge waves crash in after the crack.
+- **Undying Black Fire** (12 MP, then 6 per second): burns foes until they are
+  dead and spreads by touch. Looking also costs 2% of your maximum HP per second.
+- **Stone Shaping** (24 MP): thorns, fist and cannon stay until broken and block
+  foes and their shots. Up to six can stand at once.
+- **Shrine** (52 MP): cuts strike foes all round you, up to 45 meters away.
+- **Bomb Touch** (14 MP): one bomb that waits as long as you like. A common foe
+  that carries it is gone without a trace.
+- **Arise** (38 MP): your shadow army stays for good, follows you to other maps
+  and is kept in your save. Each shadow rises again for 3 MP.
+- **March of Giants** (70 MP): three ranks of giants about 50 meters tall.
+- **Explosion**: spends all your MP, 32 at least. You collapse for four seconds
+  afterwards and it rests for a minute.
+- **Return by Death** (40 MP): brings you back from every death you can pay for,
+  at 20 MP each.
 
-## Stronger attacks in solo play
+## Stronger spells
 
-- Hold a melee attack for 1.15 seconds to deal up to 6 times the damage of a
-  tap. A full charge also breaks scenery and staggers foes faster.
-- Damaging skills and spells can land critical hits. Criticals hit the scenery
-  around the target. Enemy criticals do this too and can interrupt you.
-- Many paid skills and book spells deal more damage. Full **Explosion** deals
-  about 2.7 times as much for the same 32 MP.
+- A full blow of a damaging cheat spell now takes a part of the target's maximum
+  HP, less from bosses. The spell panel shows how much.
+- **Echoing Moment** repeats each attack five times instead of three. A normal
+  swing costs 4 MP more.
+- **Folded Space** reaches 90 meters and its gates stand for 90 seconds.
+- **Perfect Illusion** lasts 30 seconds and fools bosses too.
 
-## Scenes, traps and travel
+## Scenery with depth
 
-- Click **Skip scene** or tap **Ctrl** to move quickly through a conversation.
-  In VR, point at the button and squeeze the trigger. Choices still wait for you.
-- Break the swinging axes in the Atrium and Chaos Dungeon and the moving saws
-  in Sick Clock Tower.
-- Walk across empty floor that used to block you for no visible reason.
-  If the walls close around you after a step, keep moving to step back out.
-- Each ten layers of the Chaos Dungeon now always give one Depth.
-- You can examine the Sick Clock Tower portrait from where you see it best.
-- Scene pictures stay centered when the text box moves.
-- Fixed a fight that could start again after you killed the last enemy while
-  time was stopped.
+- Every fixed piece of scenery on all 410 maps has been reviewed. Furniture,
+  statues, arches, market stalls, boats, rail cars and much more are now solid
+  objects with their own shape.
+- Many break on their own. Shoot through an archway, or aim higher to bring it
+  down. Pictures and shelves come down with their wall.
+- Rewind puts broken scenery back. Breaking it never opens a locked way or
+  changes a quest.
+
+## Controls
+
+- Scroll the mouse wheel to choose the next or previous spell in your quick
+  slots.
 
 ## Updating
 

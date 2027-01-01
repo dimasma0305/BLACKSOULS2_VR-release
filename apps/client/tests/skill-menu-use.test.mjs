@@ -11,6 +11,7 @@ const { $data } = await import('../src/data/data.js');
 const { GameState, BattlerBase } = await import('../src/game/state.js');
 const { GameMap } = await import('../src/world/gamemap.js');
 const { CombatSystem } = await import('../src/combat/combat.js');
+const { CheatMagic } = await import('../src/combat/cheat-magic.js');
 const { UI } = await import('../src/ui/ui.js');
 const { entryStatus } = await import('../src/ui/quickslots.js');
 const { T } = await import('../src/world/mapmesh.js');
@@ -93,6 +94,98 @@ function environment(t, obj = skill()) {
   };
   return { actor, combat, ui, state, map, obj, toasts, bursts, animations, selectUse, addTarget, blockedEdges, advance };
 }
+
+function wheelGame(t) {
+  const e = environment(t, skill(101, { scope: 1, hit_type: 2 }));
+  e.ui.menuOpen = false;
+  e.combat.quick = { isOpen: false };
+  e.combat.cheat = new CheatMagic(e.combat);
+  Object.assign(G.input, { mouse: { wheel: 0 }, quickPressed: () => false, digitPressed: () => 0,
+    mouseHeld: () => false, attackPressed: () => false });
+  e.state.quickSlots = [{ kind: 'item', id: 77 }, { kind: 'cheat', id: 'fire' }, null, { kind: 'macro', id: 1 },
+    { kind: 'skill', id: 101 }, { kind: 'skill', id: 102 }, { kind: 'cheat', id: 'lightning' }, null];
+  $data.skills[102] = skill(102); e.actor.learnSkill(102);
+  const scroll = (steps, paused = false) => {
+    G.input.mouse.wheel = steps;
+    e.combat.updateQuick(paused);
+    const r = e.combat.ready;
+    return r?.cheat?.id ?? r?.obj.id;
+  };
+  return { ...e, scroll };
+}
+
+test('scrolling follows equipped spells in both directions and only prepares them', t => {
+  const { scroll, actor, combat, state } = wheelGame(t);
+  const before = JSON.stringify(state.quickSlots);
+  assert.equal(scroll(1), 'fire');
+  assert.equal(G.input.mouse.wheel, 0);
+  assert.equal(scroll(1), 101);
+  assert.equal(scroll(1), 'lightning');
+  assert.equal(scroll(1), 'fire');
+  assert.equal(scroll(-1), 'lightning');
+  assert.equal(scroll(-2), 'fire');
+  combat.cancelReady();
+  assert.equal(scroll(-1), 'lightning');
+  assert.deepEqual([actor.hp, actor.mp, actor.tp], [400, 100, 50]);
+  assert.equal(JSON.stringify(state.quickSlots), before);
+  assert.equal(combat.cheat.readyAt.size, 0);
+});
+
+test('scrolling skips unavailable and instant actions, respects co-op and keeps the selected spell recovery', t => {
+  const { scroll, actor, combat, state } = wheelGame(t);
+  combat.cheat.readyAt.set('fire', 4);
+  assert.equal(scroll(1), 'fire');
+  actor.mp = 0;
+  assert.equal(scroll(1), 'lightning');
+  assert.equal(scroll(1), 'fire');
+  assert.equal(combat.cheat.cool, 4);
+  actor.mp = 100;
+  G.coop = { active: true };
+  assert.equal(scroll(1), 101);
+  const held = combat.ready;
+  assert.equal(scroll(-1), 101);
+  assert.equal(combat.ready, held);
+  combat.cancelReady();
+  G.coop = null;
+  combat.lastFiredSkill = 101;
+  assert.equal(scroll(1), 'lightning');
+  state.quickSlots[4] = { kind: 'cheat', id: 'invalid' };
+  assert.equal(scroll(-1), 'fire');
+});
+
+test('scrolling leaves menus, VR, charging and ongoing casts alone', t => {
+  const { scroll, combat, ui } = wheelGame(t);
+  assert.equal(scroll(1), 'fire');
+  const held = combat.ready;
+  assert.equal(scroll(1, true), 'fire');
+  for (const [owner, key, value] of [[G, 'vr', true], [ui, 'menuOpen', true], [G.map, 'transferring', true],
+    [G.input, 'pointerBusy', () => true], [G.input, 'mouseHeld', () => true], [G.input, 'attackPressed', () => true],
+    [combat, 'deskCharge', 0], [combat, 'swing', {}], [combat, 'macroRun', {}], [combat.cheat, 'act', {}], [held, 'hold', 0]]) {
+    const old = owner[key];
+    owner[key] = value;
+    assert.equal(scroll(1), 'fire', key);
+    owner[key] = old;
+    assert.equal(combat.ready, held);
+  }
+  assert.equal(scroll(1), 101);
+});
+
+test('sandbox scrolling prefers assigned spells and falls back to browsing only when none are assigned', t => {
+  const { state, scroll, combat } = wheelGame(t);
+  const turns = [];
+  const saved = G.sandbox;
+  t.after(() => { G.sandbox = saved; });
+  G.sandbox = { active: true, free: () => false, pick: step => turns.push(step) };
+  assert.equal(scroll(1), 'fire');
+  combat.cancelReady();
+  state.quickSlots = [null, { kind: 'skill', id: 101 }];
+  combat.setSkillCooldown(101, 1);
+  assert.equal(scroll(1), undefined);
+  assert.deepEqual(turns, []);
+  state.quickSlots = [];
+  scroll(-1);
+  assert.deepEqual(turns, [-1]);
+});
 
 test('menu support casts heal directly and pay HP, MP and TP once before resuming the field action', t => {
   const e = environment(t, skill(101, { note: '<消費HP 30>', repeats: 2 }));

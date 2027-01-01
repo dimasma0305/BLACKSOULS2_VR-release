@@ -29,27 +29,56 @@ import { plant } from './trees.js';
 import { solidPictures } from './picture-bodies.js';
 import { shapeOfPicture, shapeOfTile } from './shape-list.js';
 import { marketView, addMarketProps } from './market.js';
-import { gardenBasins } from './silk.js';
+import { gardenBasins, silkStain } from './silk.js';
 import { autumnPool } from './autumn.js';
 import { portraitMaps } from './interior-models.js';
 import { roofView, pairedRoofs, drawRoof } from './roof-lines.js';
 import { villageRoofs } from './village.js';
 import { castleRoofs, drawCastleRoof } from './castle-roofs.js';
-import { cityFort, cityLandmarks, cityMaterials, cityRelief, cityRoofs, cityTile, merlon, MERLON_HEIGHT, shopRoof, terraceFace } from './townhouses.js';
-import { chapelFinial, cityFronts } from './city-fronts.js';
+import { winterCliffTowers, winterFragments, winterMasonry, winterWindows } from './winter-fragments.js';
+import { drawStarlight } from './starlight.js';
+import { goldRoofs } from './gold-roofs.js';
+import { cityFort, cityLandmarks, cityMaterials, cityRelief, cityRoofs, cityTile, merlon, MERLON_HEIGHT, riverHouse, shopRoof, terraceFace } from './townhouses.js';
+import { chapelFinial, cityFronts, cityMargin } from './city-fronts.js';
 import { ropeBridge, winterBoards } from './walkways.js';
 import { castleSheetName } from './castletown.js';
 import { coping, courtRails, drawCourtRail, stoneCrossings } from './court-rails.js';
 import { rampartBlock, snowHouses, winterTowers } from './winter-gate.js';
+import { galleryCourse, quadRoofs } from './quad.js';
+import { cabinetToe } from './foundry.js';
 import { cavernFace, cliffTexture, columnCourse, glacial, iceBlocks, lensCap, maskRole, nightmareEye, reliefProfile, snowCourse, snowRim, wallRelief } from './wall-relief.js';
 import { groundStain, pondSurface, uprightBreaks, quadRuns } from './breakables.js';
 import { isGrille, plankFace, wallBoards, wallTrim } from './timber-walls.js';
 import { districtCourse, districtMaterials } from './district-walls.js';
+import { seaSheet, seasideCourse } from './seaside.js';
 import { forestEdge, forestKind, forestPalette, forestSeed, levelWoods, rootCourse } from './forest-walls.js';
 import { wallFixture, fitWall } from './wall-fixtures.js';
 import { fixtureSheet, millSurface } from './mill.js';
+import { botanicMargin } from './botanics.js';
+import { officeRug } from './office.js';
+import { azureSurface } from './azure.js';
+import { treatsMargin, treatsSurface } from './treats.js';
+import { pageantSurface } from './pageant.js';
+import { depthsSurface } from './depths.js';
+import { nurserySurface, nurseryMargin } from './nursery.js';
+import { marinaSurface } from './marina.js';
+import { frostlineSurface } from './frostline.js';
+import { heartwaySurface } from './heartway.js';
+import { wildwoodSurface } from './wildwood.js';
+import { thicketSurface } from './thicket.js';
+import { expressSurface } from './express.js';
+import { gourdSurface } from './gourd.js';
+import { courtSurface } from './royal-court.js';
+import { railwaySurface } from './railway.js';
+import { lamentMargin } from './lament.js';
+import { carnivalMargin } from './carnival.js';
+import { outskirtsArt } from './outskirts.js';
+import { wardFloor, wardArt, wardProjection } from './ward-fittings.js';
+import { hallSheet, hallFrieze } from './frost-hall.js';
 import { bankPlant, fieldBank } from './field.js';
 import { ladderFlight, ladderFoot, ladderStyle, stairFlight } from './stairs.js';
+import { queenMargin, queenStep, stairBanister } from './queen.js';
+import { snowfield } from './snowfield.js';
 import { webFloor, webTread } from './nightmare.js';
 import { gardenTile } from './garden.js';
 import { driftEdge, frostStone, paintRail, railing, railFinish, snowBank, timberTone } from './railings.js';
@@ -534,11 +563,41 @@ export async function buildMapMesh(grid, opts = {}) {
   const basins = opts.solidArt ? gardenBasins(furniture.grid) : new Map();
   for (const i of basins.keys()) flatCell[i] = 1;
   const foliageCell = new Uint8Array(w * h);
+  const wardWalk = new Map();
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t2 = grid.tile(x, y, 2);
     if (!isVisible(t2)) continue;
+    if (opts.solidArt && cabinetToe(grid, x, y, t2)) continue;
+    const tread = opts.solidArt && (wardFloor(grid, x, y, t2) || railwaySurface(grid, x, y, t2));
+    if (tread === 'transparent train margin') continue;
+    if (tread) wardWalk.set(idx(x, y), tread);
+    if (opts.solidArt && botanicMargin(grid, x, y, t2)) continue;
+    if (opts.solidArt && nurseryMargin(grid, x, y, t2)) continue;
+    if (opts.solidArt && treatsMargin(grid, x, y, t2)) continue;
+    if (opts.solidArt && lamentMargin(grid, x, y, t2)) continue;
+    if (opts.solidArt && carnivalMargin(grid, x, y, t2)) continue;
+    if (opts.solidArt && outskirtsArt(grid, x, y, t2)?.startsWith('transparent')) continue;
+    if (opts.solidArt && cityMargin(grid, x, y, t2)) {
+      flatCell[idx(x, y)] = 1;
+      objType[idx(x, y)] = 2; // It is a blocked margin, never overhead door art.
+      continue;
+    }
     // Paint spills into the floor quad so they disappear and return with it.
-    if (groundStain(t2, grid.tileset.tileset_names) || pondSurface(grid, x, y, t2) ||
+    if (groundStain(t2, grid.tileset.tileset_names) || pondSurface(furniture.grid, x, y, t2) ||
+        tread || opts.solidArt && (azureSurface(grid, x, y, t2) || silkStain(grid, x, y, t2) === 'blood pool decal' ||
+          treatsSurface(grid, x, y, t2) ||
+          pageantSurface(grid, x, y, t2) ||
+          depthsSurface(grid, x, y, t2) ||
+          nurserySurface(grid, x, y, t2) ||
+          marinaSurface(grid, x, y, t2) ||
+          frostlineSurface(grid, x, y, t2) ||
+          heartwaySurface(grid, x, y, t2) ||
+          wildwoodSurface(grid, x, y, t2) ||
+          thicketSurface(grid, x, y, t2) ||
+          expressSurface(grid, x, y, t2) ||
+          gourdSurface(grid, x, y, t2) ||
+          officeRug(grid, x, y, t2) || courtSurface(grid, x, y, t2) ||
+          wardArt(grid, x, y, t2) === 'street litter') ||
         opts.solidArt && millSurface(grid, x, y, t2) && !isWallType(grid.tile(x, y, 0))) {
       flatCell[idx(x, y)] = objType[idx(x, y)] = 1;
       continue;
@@ -619,16 +678,20 @@ export async function buildMapMesh(grid, opts = {}) {
   const raisedTop = new Uint8Array(w * h);
   // the top half of a door drawn two rows tall (maphints.js doorTops): a cell of the wall beside it, drawn as itself
   const doorTop = new Set((opts.doorTops || []).filter(([x, y]) => valid(x, y)).map(([x, y]) => idx(x, y)));
+  // The walkable stair art overrides wall autotiles even when the player
+  // entered on a different landing. The source grid still owns passage.
+  for (const i of wardWalk.keys()) if (!doorTop.has(i) && !pit[i]) wallFloor[i] = 1;
   // An event bridge crosses a playable street. Follow its painted ends
   // only as far as the contiguous boards run, keeping the masonry below.
   const abutments = new Set(), winterSpans = [], winterDeck = new Set(), rims = new Map();
-  const parapetSupports = new Set(), modelFeet = new Set(), boardFloor = new Set();
+  const parapetSupports = new Set(), modelFeet = new Set(), boardFloor = new Set(), parallaxFeet = new Set();
   const lookoutDeck = new Set();
-  const pondDrops = new Set();
+  const pondDrops = new Set(), quayFeet = new Set();
   for (const p of market?.pieces || []) {
     // The vertical pond lip belongs to the upper terrace. Removing the
     // painted barrier must not join its elevation to the lower pool.
     if (p.style === 'pondCurb' && p.pose === 245) pondDrops.add(idx(...p.anchor));
+    if (p.style === 'quayArch') for (const cell of p.feet) quayFeet.add(idx(...cell));
     // The crow's nest sits on a black cutaway drawn above the cabin.
     // Follow just its connected roof, retaining the solid deck height
     // and the wall faces (including portholes) underneath each section.
@@ -652,6 +715,7 @@ export async function buildMapMesh(grid, opts = {}) {
           !grid.tile(...foot, 1) && !doorTop.has(i)) wallFloor[i] = 1;
     }
     if (p.boardFloor) for (const cell of p.cells) boardFloor.add(idx(...cell));
+    if (p.parallaxFloor) for (const foot of p.feet) parallaxFeet.add(idx(...foot));
     if (p.foundation && !p.fieldProp) {
       // A star tile can span a real wall, including a raised doorway.
       for (const cell of p.cells) parapetSupports.add(idx(...cell));
@@ -718,7 +782,12 @@ export async function buildMapMesh(grid, opts = {}) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = idx(x, y);
     const t0 = grid.tile(x, y, 0), t1 = grid.tile(x, y, 1), t2 = grid.tile(x, y, 2);
-    if (!isVisible(t0) && !isVisible(t1) && !isVisible(t2)) { empty[i] = 1; continue; }
+    if (!isVisible(t0) && !isVisible(t1) && !isVisible(t2)) {
+      // These pebbles and shale were the only visible tiles over the
+      // painted floor. Keep their support without filling nearby voids.
+      if (!parallaxFeet.has(i)) empty[i] = 1;
+      continue;
+    }
     const wt = isWallType(t1) ? t1 : isWallType(t0) ? t0 : doorTop.has(i) ? wallBeside(x, y) : 0;
     // A blocking tree on an otherwise walkable riverbank isn't a cliff.
     const bankProp = opts.solidArt && !t1 && isWallTop(t0) && !(grid.flag(t0) & (F.STAR | F.ALL)) &&
@@ -795,6 +864,16 @@ export async function buildMapMesh(grid, opts = {}) {
   }
   const balustrades = opts.solidArt ? courtRails(grid) : new Map();
   const crossings = opts.solidArt ? stoneCrossings(grid) : new Map();
+  const mineDecks = new Set();
+  if (opts.solidArt && (grid.tileset.tileset_names.includes('Dungeon_B') || grid.tileset.tileset_names.includes('evilcastle_C'))) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const t = grid.tile(x, y, 2), names = grid.tileset.tileset_names;
+      if (!isBridgeDeckTile(t, names) || !grid.anyPassable(x, y)) continue;
+      const sheet = names[5 + (t >> 8)];
+      if (sheet === 'Dungeon_B' && (t & 255) === 33) mineDecks.add(idx(x, y));
+      if (sheet === 'evilcastle_C') crossings.set(idx(x, y), 1);
+    }
+  }
   for (const [i, rail] of balustrades) {
     if (bridgeRails.has(i) || pit[i] || empty[i] || doorTop.has(i) || wallFloor[i] ||
         (rail.raised ? solid[i] !== SOLID_WALL : solid[i] && solid[i] !== SOLID_RAIL)) {
@@ -994,7 +1073,8 @@ export async function buildMapMesh(grid, opts = {}) {
       const t = grid.tile(x, y, 2), names = grid.tileset.tileset_names;
       const sheet = names[5 + (t >> 8)];
       const hull = t && names[5] === 'PirateShipInsideE' && districtCourse(sheet, t) === 'hull';
-      if (!opts.solidArt || !(hull || cityFort(names, t) || cavernFace(sheet, t))) continue;
+      if (!opts.solidArt || !(hull || cityFort(names, t) || riverHouse(grid, x, y, t) ||
+          winterMasonry(sheet, t) || cavernFace(sheet, t))) continue;
     }
     if (grid.isTableTop(x, y) && !(opts.solidArt && shopRoof(grid, x, y)) || !Number.isNaN(lipH[i])) continue;
     if (onStairTile(x, y)) continue;                     // (a stair's edge piece goes with its stairs)
@@ -1021,6 +1101,13 @@ export async function buildMapMesh(grid, opts = {}) {
           if (!valid(nx, ny)) { touches = true; continue; }
           const k = idx(nx, ny);
           if (solid[k] === SOLID_WALL || empty[k]) touches = true;
+          // The quay drawing originally joined the narrow cloister wall
+          // beside it. Count its blocked feet for terrace fitting only.
+          // Otherwise the upper street height floods across the beach.
+          if (quayFeet.has(k)) {
+            minx = Math.min(minx, nx);
+            maxx = Math.max(maxx, nx);
+          }
           if (cand[k] && !seen[k]) { seen[k] = 1; q.push(k); }
         }
       }
@@ -1033,6 +1120,18 @@ export async function buildMapMesh(grid, opts = {}) {
   const town = roofs && cityMaterials(grid.tileset.tileset_names);
   const fitRoofs = roofs && !opts.sideView && !opts.terraces && !opts.highGround && !opts.caps && !opts.tops && !opts.parallaxWalls;
   if (fitRoofs) {
+    // Small blocked tower bases sometimes look like a single prop or
+    // mound. Retain their masonry so the matched roof has a support.
+    const winter = grid.tileset.tileset_names.indexOf('雪国 (1)', 5);
+    if (winter >= 5) for (let i = 0; i < w * h; i++) {
+      if (solid[i] || !(cand[i] || moundCell[i]) || pit[i] || empty[i] || flatCell[i] || doorTop.has(i)) continue;
+      const tile = grid.tile(i % w, Math.floor(i / w), 2);
+      if (5 + (tile >> 8) !== winter || !winterMasonry('雪国 (1)', tile)) continue;
+      solid[i] = SOLID_MASS;
+      compSize[i] = 1;
+    }
+    roofs.quadTips = quadRoofs(grid, roofs.panels, i =>
+      !empty[i] && !pit[i] && !doorTop.has(i) && (solid[i] === SOLID_MASS || solid[i] === SOLID_WALL));
     roofs.villageTips = villageRoofs(grid, roofs.panels, i =>
       !empty[i] && !pit[i] && !doorTop.has(i) && !balustrades.has(i));
     for (const [i, p] of roofs.panels) if (p.run.rural && !solid[i]) {
@@ -2313,7 +2412,7 @@ export async function buildMapMesh(grid, opts = {}) {
   }
   // Use the established floor solution. Do not infer extra height from
   // stairs painted on a level floor or a transfer marker.
-  const stairX = new Map();
+  const stairX = new Map(), banisters = new Map();
   // Interpolate straight runs on winding terrace stairs. At a turn the
   // solved heights on either side disagree, so keep the level corner.
   if (sideStairTiles.size) for (const flight of stairFlights) for (const i of flight.cells) {
@@ -2337,12 +2436,26 @@ export async function buildMapMesh(grid, opts = {}) {
       if (axis === 'x' && Math.abs(b - a) > 0.01) {
         stairX.set(i, (b - a) / (x1 - x0 + 1));
         slope[i] = 1;
+        const tile = grid.tile(x, y, 2);
+        const sheet = grid.tileset.tileset_names[5 + (tile >> 8)];
+        if (opts.solidArt && (y === y0 || y === y1) && (queenStep(sheet, tile) ||
+            sheet === hallSheet && [8, 9, 11, 12, 24, 28].includes(tile & 255)))
+          banisters.set(i, y === y0 ? 0.12 : T - 0.12);
       }
     }
   }
   const markedSteps = new Set((opts.stairs || []).map(n => TILE.A5 + n));
+  // All three flights on the ice landing use the same floor surface.
+  // The side-view tiles include a diagonal silhouette and the rail.
+  const iceLanding = opts.solidArt && grid.tileset.tileset_names.includes(hallSheet, 5) &&
+    grid.tileset.tileset_names[4] === 'ウィンターベル (5)';
   function stepped(i, x, y, t0, t1, t2) {
     if (!slope[i] || pit[i] || liftCell[i] || chuteCell[i] || isWater(t0) || isWater(t1)) return false;
+    if (t2 && courtSurface(grid, x, y, t2) === 'stair tread') return true;
+    if (t2 && pageantSurface(grid, x, y, t2) === 'stair tread') return true;
+    if (t2 && thicketSurface(grid, x, y, t2) === 'stair tread') return true;
+    if (t2 && expressSurface(grid, x, y, t2) === 'stair tread') return true;
+    if (t2 && gourdSurface(grid, x, y, t2) === 'stair tread') return true;
     if (stairCell[i] || markedSteps.has(t0) || markedSteps.has(t1)) return true;
     return (sideCell[i] || opts.sideView) && grid.anyPassable(x, y) && !grid.isLadder(x, y) &&
       !isBridgeDeckTile(t2, grid.tileset.tileset_names) && !opts.floorHints?.some(([x0, y0, x1, y1]) =>
@@ -2414,6 +2527,16 @@ export async function buildMapMesh(grid, opts = {}) {
     stripOf[i] = null;
     floorE[i] = surfNArr[i] = surfSArr[i] = solidBase[i];
   }
+  // Only cancel the inferred drop behind an intact tower at the south
+  // edge. Keep its normal street-height base for breaches and repair.
+  if (fitRoofs) {
+    const footing = (i, street) => solid[i] === SOLID_WALL && !roofs.panels.has(i) &&
+      !cliffFace[i] && !rimCell[i] && !pit[i] && !slope[i] && !raisedTop[i] &&
+      !liftCell[i] && !chuteCell[i] && !doorTop.has(i) && !sideTop.has(i) &&
+      cliffU[i] === street && cliffL[i] < 0 && solidBase[i] === floorE[street] &&
+      cliffTop[i] === solidBase[i] + PARAPET;
+    for (const i of winterCliffTowers(grid, footing)) cliffTop[i] = NaN;
+  }
   for (let i = 0; i < w * h; i++) if (!Number.isNaN(cliffTop[i])) { solidBase[i] = cliffBase[i]; solidTop[i] = cliffTop[i]; }
   for (const [i, top] of sideTop) { solidTop[i] = Math.max(solidTop[i], top); solidBase[i] = Math.min(solidBase[i], sideAirDepth ?? solidBase[i]); }
   const liftRockTop = new Float32Array(w * h).fill(NaN), liftRockBase = new Float32Array(w * h).fill(Infinity);
@@ -2451,17 +2574,23 @@ export async function buildMapMesh(grid, opts = {}) {
     const level = i => !cliffFace[i] && !pit[i] && !raisedTop[i] &&
       !slope[i] && Number.isNaN(cliffTop[i]) && !liftCell[i] && !chuteCell[i] && !doorTop.has(i);
     const facade = i => solid[i] === SOLID_MASS && level(i);
-    cityRoofs(grid, roofs.panels, town, facade, roofs.overhangs);
+    // Certain rows of city houses are drawn directly over hedge or
+    // masonry tops. They still need a roof and a street-facing facade.
+    cityRoofs(grid, roofs.panels, town, i => facade(i) || solid[i] === SOLID_WALL &&
+      level(i) && cityTile(grid.tileset.tileset_names, grid.tile(i % w, Math.floor(i / w), 2)), roofs.overhangs);
     roofs.cityTips = cityFronts(grid, roofs.panels, i =>
       (solid[i] === SOLID_MASS || solid[i] === SOLID_WALL) && level(i));
     winterTowers(grid, roofs.panels, facade);
-    roofs.caps = castleRoofs(grid, roofs.panels, i => (solid[i] === SOLID_MASS || solid[i] === SOLID_WALL) && level(i));
+    const allowRoof = i => (solid[i] === SOLID_MASS || solid[i] === SOLID_WALL) && level(i);
+    roofs.caps = castleRoofs(grid, roofs.panels, allowRoof);
+    for (const tip of winterFragments(grid, roofs.panels, allowRoof)) roofs.caps.add(tip);
+    roofs.goldTips = goldRoofs(grid, roofs.panels, i => (solid[i] === SOLID_MASS || solid[i] === SOLID_WALL) && level(i));
     pairedRoofs(grid, roofs.panels, i => solid[i] === SOLID_WALL && level(i));
   }
   // Keep the eave continuous across drawings that straddle water and masonry.
   for (const [i, p] of roofs?.panels || []) {
-    const supported = p.run.landmark || p.run.snowHouse || p.run.rural ? solid[i] === SOLID_MASS || solid[i] === SOLID_WALL :
-      p.run.castle || solid[i] === (p.run.city || p.run.winter ? SOLID_MASS : SOLID_WALL);
+    const supported = p.run.city || p.run.landmark || p.run.snowHouse || p.run.rural || p.run.quadRoof || p.run.gold ? solid[i] === SOLID_MASS || solid[i] === SOLID_WALL :
+      p.run.castle || solid[i] === (p.run.winter ? SOLID_MASS : SOLID_WALL);
     if (!supported || pit[i]) { roofs.panels.delete(i); continue; }
     if (p.run.castle) p.run.eave ??= p.run.cells.reduce((top, k) => Math.max(top, solidTop[k], solidBase[k] + 3.75), -Infinity);
     p.run.eave ??= p.run.cells.reduce((top, k) => Math.max(top,
@@ -2507,6 +2636,14 @@ export async function buildMapMesh(grid, opts = {}) {
   const isDoorCell = opts.isDoorCell || (() => false);
   const OPEN = 1.25; // opening height in tiles of a doorway without a door picture
   const stackConsumed = new Uint8Array(w * h);
+  // A pair of foreshortened caps is painted on empty sky behind the
+  // retaining wall. Its real coping belongs to the adjacent masonry.
+  const coastLayer = opts.solidArt ? grid.tileset.tileset_names.indexOf(seaSheet, 5) : -1;
+  if (coastLayer >= 5) for (let y = 0; y + 1 < h; y++) for (let x = 0; x < w; x++) {
+    const tile = grid.tile(x, y, 2);
+    if (5 + (tile >> 8) === coastLayer && ((tile & 255) === 6 || (tile & 255) === 7) &&
+        seasideCourse(grid, x, y, seaSheet, tile) && solid[idx(x, y + 1)]) stackConsumed[idx(x, y)] = 1;
+  }
   for (const i of grates) {
     if (!isFloorIdx(i) || slope[i] || crossRise(i) || clear[i]) grates.delete(i);
     else stackConsumed[i] = 1;
@@ -2515,6 +2652,8 @@ export async function buildMapMesh(grid, opts = {}) {
   for (const i of abutments) if (solid[i]) stackConsumed[i] = 1;
   for (const i of roofs?.caps || []) stackConsumed[i] = 1;
   for (const i of roofs?.snowTips || []) stackConsumed[i] = 1;
+  for (const i of roofs?.quadTips || []) stackConsumed[i] = 1;
+  for (const i of roofs?.goldTips || []) stackConsumed[i] = 1;
   for (const i of roofs?.villageTips || []) stackConsumed[i] = 1;
   for (const [i, p] of roofs?.panels || []) if (p.run.art?.has(i)) stackConsumed[i] = 1;
   for (const i of roofs?.overhangs || []) stackConsumed[i] = 1;
@@ -2528,7 +2667,8 @@ export async function buildMapMesh(grid, opts = {}) {
     if ((!isSolid(x, y - 1) && !shaftBehind) || !isSolid(x - 1, y) || !isSolid(x + 1, y)) continue;
     if (!isFloor(x, y + 1)) continue;
     const t2 = grid.tile(x, y, 2);
-    const hasArt = isVisible(t2) && objType[i] !== 2;
+    // A balcony sill fills the floor below the event's moving door.
+    const hasArt = isVisible(t2) && objType[i] !== 2 && !wardWalk.has(i);
     if (!hasArt && !isDoorCell(x, y)) continue;
     const base = floorE[i];
     const topD = Math.min(solidTop[idx(x - 1, y)], solidTop[idx(x + 1, y)]);
@@ -3212,7 +3352,11 @@ export async function buildMapMesh(grid, opts = {}) {
     const t0 = pond || grid.tile(x, y, 0), t1 = pond ? 0 : grid.tile(x, y, 1), t2 = grid.tile(x, y, 2);
     // The opaque shoreline rows are replaced by the pool. Keep only
     // transparent details on the open water, such as floating leaves.
-    const decal = (!shallows || grid.tile(x, y, 0) === shallows) &&
+    const queenArt = opts.solidArt && t2 && grid.tileset.tileset_names[5 + (t2 >> 8)];
+    const palaceTread = crossRise(i) && queenStep(queenArt, t2);
+    const iceStep = iceLanding && crossRise(i) && t0 === 1559;
+    const iceApron = iceLanding && !slope[i] && queenArt === hallSheet && [24, 28].includes(t2 & 255);
+    const decal = !palaceTread && !iceStep && !iceApron && !queenMargin(queenArt, t2) && (!shallows || grid.tile(x, y, 0) === shallows) &&
       objType[i] && (!taken(i) || (flatCell[i] && !stackConsumed[i])) && !lipMoved.has(i) ? t2 : 0;
     const landing = opts.solidArt && decal && ladderFoot(grid, x, y, decal);
     const ladder = opts.solidArt && !crossRise(i) && decal && !pit[i] && !liftCell[i] &&
@@ -3226,13 +3370,23 @@ export async function buildMapMesh(grid, opts = {}) {
       !lyingAt.has(i) && gardenTile(grid, x, y, decal);
     if (bed) gardens.push({ x, y, bed });
     const span = market?.boards?.get(i);
+    const wardSurface = decal && !pit[i] && !crossRise(i) && wardWalk.get(i);
+    const steelStep = wardSurface === 'ward stairs';
     const stoneDeck = crossings.has(i) && !slope[i] && !crossRise(i);
+    const bridgeFloor = (stoneDeck || grates.has(i) || mineDecks.has(i)) &&
+      !slope[i] && !crossRise(i) && grid.anyPassable(x, y);
+    const underDeck = bridgeFloor && !span && !parUnderFloor && !pond && waterCell(t0, t1, 0);
     let req;
     // The miniature city uses the blank centre of the castle autotile.
     // Continue its own cobblestone paths across the otherwise black board.
     if (boardFloor.size && t0 >= 6800 && t0 < 6848 && !t1 && grid.tileset.tileset_names[4] === 'evilcastle_A5')
       req = requestFloor(1537, 0, decal, grid.shadow(x, y), footShadowAt.get(i) || 0);
+    else if (queenArt === seaSheet && slope[i] && seasideCourse(furniture.grid, x, y, queenArt, t2) === 'plaster stair tread')
+      req = sample(coastLayer, 'lime-stairs', 11, 33, 68, 56) || requestColor(222, 229, 224);
+    else if (palaceTread) req = sample(5 + (t2 >> 8), 'marble-tread', 44, 299, 14, 15) || requestColor(190, 178, 158);
+    else if (iceStep) req = requestFloor(1540, 0, 0, grid.shadow(x, y), footShadowAt.get(i) || 0);
     else if (grates.has(i)) req = requestColor(142, 115, 91);
+    else if (underDeck) req = requestFloor(0, 0, t2, grid.shadow(x, y));
     else if (lookoutDeck.has(i)) req = cabinBoards();
     else if (span && grid.tileset.tileset_names[span] === castleSheetName)
       req = sample(span, 'winter-paving', 387, 416, 26, 30) || requestColor(157, 153, 151);
@@ -3268,7 +3422,21 @@ export async function buildMapMesh(grid, opts = {}) {
     const yn = (surfN(i) + off) * T, ys = (surfS(i) + off) * T;
     const x0 = x * T, x1 = (x + 1) * T, z0 = y * T, z1 = (y + 1) * T;
     // (water to look into, with the richer scenery - water.js: which quads draw it now)
-    const pool = !span && !parUnderFloor && !slope[i]
+    // Crossing and water have independent face ranges. Keep a real A1
+    // bed under the grate even when its metalwork or paving is damaged.
+    if (underDeck) {
+      const bed = requestFloor(t0, t1, 0, grid.shadow(x, y));
+      const c = { x, y, y0: yn, wade: true, noSwim: true, id: underDeck.id,
+        over: underDeck.over, quads: [], parts: [] };
+      waters.push(c);
+      pending.push(() => {
+        const b = bufFor(bed.atlas, false);
+        c.quads.push([b, b.n / 4, b.n / 4 + 1]);
+      });
+      const low = yn - 0.12;
+      addQuad(bed, [[x0, low, z0], [x0, low, z1], [x1, low, z1], [x1, low, z0]], shade, [0, 1, 0]);
+    }
+    const pool = !span && !parUnderFloor && !slope[i] && !bridgeFloor
       ? pond ? { id: pond, over: decal ? [decal] : [] } : waterCell(t0, t1, logs ? 0 : decal) : null;
     if (pool) {
       // A blocking prop on a walkable A1 tile doesn't raise the water by
@@ -3280,6 +3448,7 @@ export async function buildMapMesh(grid, opts = {}) {
       pending.push(() => { const b = bufFor(req.atlas, false); c.quads.push([b, b.n / 4, b.n / 4 + 1]); });
     }
     const rail = ladder && (ladder === 'iron' ? requestColor(150, 154, 157)
+      : ladder === 'vine' ? requestColor(53, 115, 42)
       : ladder === 'wood' ? requestColor(133, 78, 46) : requestColor(162, 118, 65));
     // A level landing has no ramp of its own. Share the shallow
     // damage path with walkable boards, keeping actual inclines sloped.
@@ -3297,10 +3466,17 @@ export async function buildMapMesh(grid, opts = {}) {
         floorQuads[i] = first + 1;
       });
     }
+    const trainTrack = wardSurface === 'track' || wardSurface === 'turntable';
+    if (wardSurface && !pool) (steelStep || trainTrack ? ironFeet : townDecks).add(i);
+    if (mineDecks.has(i) && !slope[i] && !crossRise(i)) townDecks.add(i);
+    const joints = wardSurface === 'turntable' ? 1 : trainTrack && (decal & 255) < 32 ? -3 : 2;
     const deck = !logs && !pool && opts.solidArt && !slope[i] && !crossRise(i) && grid.anyPassable(x, y) &&
-      (span && (grid.tileset.tileset_names[span] === ropeBridge || grid.tileset.tileset_names[span] === 'mapc_01') ? -4 :
-        span || stoneDeck || grates.has(i) ? 2 : decal && deckBoards(grid.tileset.tileset_names[5 + (decal >> 8)], decal));
-    const flight = !ladder && opts.solidArt && stepped(i, x, y, t0, t1, t2);
+      (wardSurface ? steelStep ? 3 : joints :
+        span && (grid.tileset.tileset_names[span] === ropeBridge || grid.tileset.tileset_names[span] === 'mapc_01') ? -4 :
+        span || stoneDeck || grates.has(i) ? 2 : mineDecks.has(i) ? 4 : decal && deckBoards(grid.tileset.tileset_names[5 + (decal >> 8)], decal));
+    const flight = !ladder && opts.solidArt && (steelStep && slope[i] || stepped(i, x, y, t0, t1, t2));
+    const trim = flight && banisters.has(i) && (grid.tileset.tileset_names[5 + (t2 >> 8)] === hallSheet ?
+      [requestColor(71, 122, 205), requestColor(170, 226, 255)] : [requestColor(94, 60, 39), requestColor(199, 152, 79)]);
     const web = opts.solidArt && decal && !deck && !ladder && !pool && !slope[i] && !crossRise(i) &&
       webTread(grid, x, y, decal);
     // Like a board crossing, the web can tear without opening a pit
@@ -3317,15 +3493,17 @@ export async function buildMapMesh(grid, opts = {}) {
         deckFloor(buf, req.atlas.uv(req.i), shade, x0, z0, T, yn, deck);
         if (stoneDeck) coping(buf, req.atlas.uv(req.i), x0, z0, T, yn, crossings.get(i));
       } else if (ladder) {
-        ladderFlight(buf, req.atlas.uv(req.i), rail.atlas.uv(rail.i), shade, x0, z0, T, yn, ys, ladder === 'rope');
+        ladderFlight(buf, req.atlas.uv(req.i), rail.atlas.uv(rail.i), shade, x0, z0, T, yn, ys, ladder === 'rope' || ladder === 'vine');
       } else if (web) {
         webFloor(buf, req.atlas.uv(req.i), shade, x0, z0, T, yn);
       } else if (flight) {
         const dx = crossRise(i) * T;
         stairFlight(buf, req.atlas.uv(req.i), shade, x0, z0, T, yn - dx / 2, ys + dx / 2, !!dx);
+        if (trim) stairBanister(buf, staticAtlas.uv(trim[0].i), staticAtlas.uv(trim[1].i),
+          x0, z0 + banisters.get(i), T, yn - dx / 2, ys + dx / 2);
         stairCells.add(i);
       }
-      if (grid.map.scroll_type || slope[i] || ladder || web || span || stoneDeck || grates.has(i) || townDecks.has(i)) {
+      if (grid.map.scroll_type || slope[i] || ladder || web || span || stoneDeck || grates.has(i) || townDecks.has(i) || steelStep) {
         if (buf.n / 4 > first) floorCounts.set(i, buf.n / 4 - first);
         floorQuads[i] = (buf === bufs.anim ? -1 : 1) * (first + 1);
       }
@@ -3421,7 +3599,7 @@ export async function buildMapMesh(grid, opts = {}) {
   function faceIds(x, y, dname, row, borderShape) {
     const i = idx(x, y);
     const front = roofs?.panels.get(i);
-    if (front?.run.snowHouse) {
+    if (front?.run.snowHouse || front?.run.quadRoof) {
       const { side, art } = front.run;
       const tile = dname === 'S' && row >= 0 && row <= y && !art.has(idx(x, y - row)) &&
         !stackConsumed[idx(x, y - row)] && grid.tile(x, y - row, 2);
@@ -3546,7 +3724,11 @@ export async function buildMapMesh(grid, opts = {}) {
     return { atlas: staticAtlas, i };
   });
   function districtAt(i, sheet, tile) {
-    if (!opts.solidArt || solid[i] !== SOLID_MASS || roofs?.panels.has(i) || doorBelow.has(i)) return null;
+    if (!opts.solidArt || roofs?.panels.has(i) || doorBelow.has(i)) return null;
+    if (sheet === seaSheet && (solid[i] === SOLID_MASS || solid[i] === SOLID_WALL) &&
+        seasideCourse(grid, i % w, Math.floor(i / w), sheet, tile) === 'plaster wall return')
+      return district('plaster', coastLayer);
+    if (solid[i] !== SOLID_MASS) return null;
     if (!tile) {
       const ground = grid.tile(i % w, Math.floor(i / w), 0);
       if (grid.tileset.tileset_names[4] === 'PirateShip-A5' && grid.tileset.tileset_names[5] === 'PirateShipInsideB_set' &&
@@ -3577,9 +3759,13 @@ export async function buildMapMesh(grid, opts = {}) {
     }
   }
   if (ashlar) for (let i = 0; i < w * h; i++) {
-    if (solid[i] !== SOLID_MASS || pit[i] || slope[i] || cliffFace[i] || doorBelow.has(i) ||
+    if (solid[i] !== SOLID_MASS && solid[i] !== SOLID_WALL || pit[i] || slope[i] || cliffFace[i] || doorBelow.has(i) ||
         roofs?.panels.has(i) || solidTop[i] - solidBase[i] < 1.5) continue;
-    if (cityFort(grid.tileset.tileset_names, grid.tile(i % w, Math.floor(i / w), 2))) fort.add(i);
+    // The ends of the stone bridge can back directly onto a castle
+    // wall. Dress that wall at its original height and keep its owner.
+    const names = grid.tileset.tileset_names;
+    const sheet = cityFort(names, grid.tile(i % w, Math.floor(i / w), 2));
+    if (sheet && (solid[i] === SOLID_MASS || names[sheet] === 'City_TileD')) fort.add(i);
   }
   const snow = iceWall && sample(5, 'packed-snow', 212, 128, 17, 16, 'rgba(210,231,248,0.78)');
   // A black horizon stencil surrounds the painted lake. Keep its real
@@ -3606,8 +3792,19 @@ export async function buildMapMesh(grid, opts = {}) {
   function villageTimber(run) {
     return sample(run.timber, 'cabin-log', 263, 241, 21, 30) || requestColor(106, 69, 38);
   }
+  const snowLayer = opts.solidArt ? furniture.grid.tileset.tileset_names.indexOf(snowfield, 5) : -1;
   const drift = (x, y) => {
-    if (!opts.solidArt || solid[idx(x, y)] !== SOLID_MASS) return false;
+    const kind = solid[idx(x, y)];
+    // An untiled border backing a snow bank has no wall art of its own.
+    // Check the original edges before a cave or a railing consumes them.
+    if (kind === SOLID_VOID && snowLayer >= 5) {
+      for (const [dx, dy] of N4) {
+        if (!valid(x + dx, y + dy)) continue;
+        const t = furniture.grid.tile(x + dx, y + dy, 2);
+        if (5 + (t >> 8) === snowLayer && cliffTexture(snowfield, t)) return snowLayer;
+      }
+    }
+    if (!opts.solidArt || kind !== SOLID_MASS) return false;
     const t = grid.tile(x, y, 2), sheet = 5 + (t >> 8);
     return snowRim(grid.tileset.tileset_names[sheet], t) && sheet;
   };
@@ -3685,18 +3882,30 @@ export async function buildMapMesh(grid, opts = {}) {
           if (contiguous) ids = [ids[0], ids[1] || 0, art];
         }
       }
+      // A recessed cabinet may start one course higher than its neighbours.
+      // Seat the pair on this column's empty foot without moving any map tile.
+      const capCourse = r === 2 && dname === 'S' && opts.solidArt && !door && !onPicture && !gateFront;
+      if ((frontCourse || capCourse) && ids && r <= 2 && last >= 2 && y >= 2 && !grid.tile(x, y, 2) && isWallCell(x, y)) {
+        const lower = grid.tile(x, y - 1, 2);
+        if ((lower & 255) === 61 && grid.tileset.tileset_names[5 + (lower >> 8)] === 'FW_Horror_Tile-C' &&
+            grid.tile(x, y - 2, 2) === lower - 8 && isWallCell(x, y - 1) && isWallCell(x, y - 2) &&
+            !stackConsumed[idx(x, y - 1)] && !stackConsumed[idx(x, y - 2)] &&
+            (!ids[2] || ids[2] === grid.tile(x, y - r, 2)))
+          ids = [ids[0], ids[1] || 0, r === 2 ? 0 : lower - 8 * r];
+      }
       const item = ids?.[2];
       const decor = opts.solidArt && item > 0 && b - a > 0.99 && grid.tileset.tileset_names[5 + (item >> 8)];
       // The portal replaces the backing across several event pages.
       // Leave its mask and all of its moving frames with the event.
       const portal = decor === 'do5' && grid.tile(x, y - r, 0) >= 1626 && grid.tile(x, y - r, 0) <= 1636;
-      const fixture = decor && frontCourse && !portal && wallFixture(decor, item);
+      const fixture = decor && frontCourse && !portal && !(decor === 'City_TileC' && panel) && wallFixture(decor, item);
       const nightmareRelief = fixture === 'watching eye' || fixture === 'wailing mask';
       const fitting = fixture && (isWallCell(x, y) && isWallCell(x, y - r) &&
         (isSide[idx(x, y - r)] || nightmareRelief || decor === 'mapc_01' && isRoof(grid.tile(x, y - r, 0)) ||
           fixtureSheet(decor) && isWallType(grid.tile(x, y - r, 0))) ||
         solid[idx(x, y)] === SOLID_MASS && stripOf[idx(x, y)][r]?.y === y - r &&
-        (fixture === 'bone arch' || fixture === 'vein mesh' || fixture === 'ossuary rim' || nightmareRelief ||
+        (fixture === 'bone arch' || fixture === 'vein mesh' || fixture === 'ossuary rim' || fixture === 'ribbed duct' || nightmareRelief ||
+          galleryCourse(grid, x, y - r, item) || hallFrieze(decor, item, grid.tile(x, y - r, 0)) ||
           decor === 'Outside_B' && fieldBank(grid, x, y - r, item))) && fixture;
       // One row of lockers can be drawn as three plan-view courses.
       // Keep the wall above a full-height pair of doors clear.
@@ -3704,23 +3913,29 @@ export async function buildMapMesh(grid, opts = {}) {
       const grille = wardBars && r >= 0 && b - a > 0.99 || !door && isGrille(decor, item);
       const relief = facade?.rockProfile || (cavern ? reliefProfile(sheet, overlay) :
         !door && decor && (solid[idx(x, y)] === SOLID_MASS ||
+          decor === 'do8' ||
           dname === 'S' && isWallCell(x, y) && columnCourse(decor, item)) && reliefProfile(decor, item));
       // The upper two rows of the arch include the cropped foot of a
       // different tower. Fit the sheet's tracery to this facade instead.
       const tracery = gateFront && (r === 4 || r === 5) &&
         sample(turret.layer, 'gate-window-' + panel.column + '-' + r, 168 + 26 * panel.column, 181 + 42 * (5 - r), 26, 42);
-      const front = facade && frontCourse && stripOf[idx(x, y)][r]?.y === y - r ? grid.tile(x, y - r, 2) : 0;
+      const front = facade && frontCourse && (stripOf[idx(x, y)]?.[r]?.y === y - r ||
+        sheet === seaSheet && !r) ? grid.tile(x, y - r, 2) : 0;
       const thicket = wooded && !item && (r === last ? woodland.under : woodland.shade);
       const req = turret?.rural && !door && ids?.length === 1 && villageTimber(turret) ||
         thicket || facade?.face(front) || tracery || (shore ? lakeStone : turret?.booth ? boothTimber(turret)
         : cavern ? caveMaterial(5 + (overlay >> 8), cavern, r === last, x + 3 * y + r)
-        : rampart && gateStone ? sample(5 + (overlay >> 8), 'gate-brick', 23, 217, 42, 38) || darkStone()
+        : rampart && gateStone ? ((overlay & 255) === 172
+          ? sample(5 + (overlay >> 8), 'gate-dark', 385, 161, 30, 30)
+          : sample(5 + (overlay >> 8), 'gate-brick', 23, 217, 42, 38)) || darkStone()
         : rampart ? sample(castleSheet, 'snow-brick', 114, 287, 44, 48) || darkStone()
         : curtain ? ashlar : ice ? snow : turret?.castle && !gateFront ? towerStone(turret)
+        : rim && rim === snowLayer ? sample(rim, 'drift-rock', 290, 98, 28, 28)
         : rim ? sample(rim, 'rim-rock', 23, 49, 31, 29)
         : onPicture ? parWall(dname, x, y, last - r, last - first + 1)
         // Blend the portal's original gradient into the wall under the raised frame.
-        : ids ? (requestComposite(fitting && fitting !== 'garden portal' && fitting !== 'plaster portal' && fitting !== 'root arch' || grille
+        : ids ? (requestComposite(fitting && fitting !== 'parish doorway' && fitting !== 'garden portal' &&
+          fitting !== 'tide portal' && fitting !== 'plaster portal' && fitting !== 'root arch' || grille
           ? ids.slice(0, 2) : ids, 0, true) || darkStone()) : darkStone());
       const s = SHADE[dname];
       const topS = r === last ? Math.min(1.12, s * 1.12) : s;
@@ -3752,6 +3967,8 @@ export async function buildMapMesh(grid, opts = {}) {
         wallTrim(addQuad, cr, NORMAL.S, requestColor(87, 75, 84), {
           lattice: sample(5 + (overlay >> 8), 'gate-slit', 429, 91, 37, 38),
         });
+      if (rampart && gateStone && b - a > 0.85)
+        winterWindows(overlay, dname, r, last, cr, NORMAL[dname], addQuad, sample, wallTrim, requestColor);
       const sideStreet = town && dname !== 'S' && ids?.length === 1 && ids[0] === town.side;
       if (turret?.rural && !door && b - a > 0.85) {
         const col = NORMAL[dname][0] ? y : x;
@@ -3760,7 +3977,7 @@ export async function buildMapMesh(grid, opts = {}) {
           lattice: dname !== 'S' && r === 1 && col % 3 === 1 && sample(turret.timber, 'cabin-window', 34, 139, 27, 25),
         });
       }
-      if (turret?.snowHouse && !door && b - a > 0.85)
+      if ((turret?.snowHouse || turret?.quadRoof) && !door && b - a > 0.85)
         wallTrim(addQuad, cr, NORMAL[dname], requestColor(80, 53, 39),
           { post: leftOpen || (NORMAL[dname][0] ? y : x) % 3 === 0, cap: r === last, sill: r === first });
       if (turret?.landmark && dname === 'S' && panel.front === idx(x, y) && b - a > 0.99 && panel.faces?.[r])
@@ -3778,23 +3995,40 @@ export async function buildMapMesh(grid, opts = {}) {
         grilleCells.add(idx(x, y));
         wallTrim(addQuad, cr, NORMAL[dname], wardBars ? requestColor(66, 78, 69) : requestColor(117, 81, 55), { grille: true });
       }
+      if (market?.ward && dname === 'S' && !door && !onPicture && isWallCell(x, y)) {
+        const attachment = market.ward.fronts.get(idx(x, y));
+        if (attachment && r === (attachment.kind === 'ward switch' ? 0 : last))
+          wardProjection(attachment, cr, addQuad, requestColor, tile => requestComposite([tile]));
+      }
       if (fitting && !lockerCap) {
         const patina = fitting === 'pipe' && sample(5 + (item >> 8), 'pipe-rust', 33, 199, 30, 5);
-        fitWall(fitting, item, cr, addQuad, requestColor, depths => {
-          const art = requestComposite([item]);
+        const mount = (tile, corners) => fitWall(fitting, tile, corners, addQuad, requestColor, depths => {
+          const art = requestComposite([tile]);
           if (!art) return;
           pending.push(() => {
             const [u, top, end, bottom] = art.atlas.uv(art.i);
             const n = depths.length - 1, buf = bufFor(art.atlas, false);
-            const vertex = (j, h) => [cr[0][0] + T * j / n, h, cr[0][2] + T * depths[j]];
+            const vertex = (j, h) => [corners[0][0] + T * j / n, h, corners[0][2] + T * depths[j]];
+            const high = corners[0][1], low = corners[1][1];
             for (let j = 0; j < n; j++) {
               const dx = n * (depths[j] - depths[j + 1]), length = Math.hypot(1, dx);
-              buf.quad([vertex(j, b * T), vertex(j, a * T), vertex(j + 1, a * T), vertex(j + 1, b * T)],
+              buf.quad([vertex(j, high), vertex(j, low), vertex(j + 1, low), vertex(j + 1, high)],
                 [u + (end - u) * j / n, top, u + (end - u) * (j + 1) / n, bottom],
                 [topS, botS, botS, topS], [dx / length, 0, 1 / length]);
             }
           });
         }, patina);
+        const panels = fitting === 'gilded altarpiece' && last === 1 && market?.panels?.get(idx(x, y));
+        if (panels) {
+          const mid = (a + b) * T / 2;
+          mount(panels[2 * r], faceCorners('S', x, y, a * T, mid));
+          if (panels[2 * r + 1]) mount(panels[2 * r + 1], faceCorners('S', x, y, mid, b * T));
+        } else if (fitting === 'cabinet' && r === 0 && grid.valid(x, y + 1) &&
+            grid.tile(x, y + 1, 2) === item + 8 && cabinetToe(grid, x, y + 1, item + 8)) {
+          const mid = (a + (b - a) * 0.34) * T;
+          mount(item, faceCorners('S', x, y, mid, b * T));
+          mount(item + 8, faceCorners('S', x, y, a * T, mid));
+        } else mount(item, cr);
       }
       const boards = facade?.boards ?? (!grille && !onPicture && (roofs?.panels.get(idx(x, y))?.wall ? 4 : boardCounts.get(wallKind[idx(x, y)])));
       const framed = boards && !facade && !door && hi - lo >= 1.9;
@@ -3885,7 +4119,11 @@ export async function buildMapMesh(grid, opts = {}) {
       }
       const finish = railFinish([76, 76, 74], !metal), post = railTexture(finish, true), bar = railTexture(finish, false);
       if (broken) pending.push(() => brokenDeck(bufs.static, x, y, across, top * T, T, staticAtlas.uv(bar)));
-      else pending.push(() => railing(bufs.static, x + Math.min(0, dx), y + Math.min(0, dy), !!dx,
+      else if (dx && dy) {
+        const h = (dy < 0 ? surfS(floor) : surfN(floor)) * T;
+        pending.push(() => railing(bufs.static, x + Math.max(0, dx), y + Math.min(0, dy), false,
+          h, h, T, staticAtlas.uv(post), staticAtlas.uv(bar), true, 0, true));
+      } else pending.push(() => railing(bufs.static, x + Math.min(0, dx), y + Math.min(0, dy), !!dx,
         start, end, T, staticAtlas.uv(post), staticAtlas.uv(bar), true, side.leg));
       record(i, first);
       continue;
@@ -3923,12 +4161,23 @@ export async function buildMapMesh(grid, opts = {}) {
       const door = dname === 'S' ? doorBelow.get(i) : null;
       emitFace(x, y, dname, lo, top, ref, leftOpen, rightOpen, door);
     }
+    const bank = market?.starlight?.get(i);
+    if (bank) drawStarlight(bank, x, y, T, ref, top, addQuad, requestColor, tile => requestComposite([tile]));
+    if (panel?.run.gold) {
+      drawRoof(panel, x, y, T, requestComposite([panel.tile], 0, true) || requestColor(157, 99, 47),
+        requestColor(101, 64, 40), requestColor(70, 45, 31), addQuad);
+      record(i, first);
+      continue;
+    }
     if (panel?.run.castle) {
       const { layer, castle } = panel.run;
       const tiles = castle === 'red' || castle === 'gatehouse' ? sample(layer, 'red-shingles', 180, 136, 45, 27)
         : castle === 'slate' ? sample(layer, 'tower-slate', 31, 84, 34, 27)
         : sample(layer, 'spire-blue', 340, 377, 23, 23);
-      drawCastleRoof(panel, x, y, T, tiles, towerStone(panel.run), requestColor(210, 226, 247), addQuad);
+      if (panel.run.winterFragment) {
+        const red = panel.run.winterFragment === 'red' && sample(panel.run.layer, 'snow-red', 427, 289, 32, 26);
+        drawRoof(panel, x, y, T, red || tiles, towerStone(panel.run), requestColor(210, 226, 247), addQuad);
+      } else drawCastleRoof(panel, x, y, T, tiles, towerStone(panel.run), requestColor(210, 226, 247), addQuad);
       record(i, first);
       continue;
     }
@@ -3939,6 +4188,14 @@ export async function buildMapMesh(grid, opts = {}) {
         : sample(timber, 'cabin-shingles', 49, 12, 32, 30);
       drawRoof(panel, x, y, T, skin || requestColor(103, 73, 42), villageTimber(panel.run),
         requestColor(71, 43, 25), addQuad);
+      record(i, first);
+      continue;
+    }
+    if (panel?.run.quadRoof) {
+      const roof = panel.middle > 0 ? sample(panel.run.layer, 'oak-west', 39, 72, 21, 32) :
+        sample(panel.run.layer, 'oak-east', 100, 74, 20, 32);
+      drawRoof(panel, x, y, T, roof || requestColor(113, 63, 29), requestComposite([panel.run.side], 0, true),
+        requestColor(64, 39, 22), addQuad);
       record(i, first);
       continue;
     }
@@ -3993,7 +4250,8 @@ export async function buildMapMesh(grid, opts = {}) {
       ? sample(castleSheet, 'snow-west', 36, 88, 26, 26) || requestColor(221, 232, 248)
       : court ? requestColor(199, 219, 240)
       : abutments.has(i) ? requestComposite(ownArt(x, y).concat(grid.tile(x, y, 2)), 0, true)
-      : fort.has(i) ? paving : rim ? sample(rim, 'rim-snow', 17, 312, 24, 24)
+      : fort.has(i) ? paving : rim && rim === snowLayer ? sample(rim, 'drift-snow', 291, 3, 26, 26)
+      : rim ? sample(rim, 'rim-snow', 17, 312, 24, 24)
       : snow && grid.tile(x, y, 2) === 264 ? snow
       : parCrop && solid[i] === SOLID_WALL && top - ref < 1.5 ? parCrop(x * TS, y * TS)
       : faceTop.has(i) ? faceTop.get(i)
@@ -4015,6 +4273,11 @@ export async function buildMapMesh(grid, opts = {}) {
   // raised floors meeting lower ones
   const surfaceCell = i => !empty[i] && (pit[i] || !solid[i]);
   const stepTexture = (hiCell, loCell) => {
+    if (iceLanding && stairX.has(hiCell) && floorReq[hiCell]) return floorReq[hiCell];
+    // The map's automatic wall pairing is timber. The exposed landing
+    // behind the breakable balustrade uses the adjoining A5 ice face.
+    if (iceLanding && !pit[loCell] && grid.tile(hiCell % w, Math.floor(hiCell / w), 0) === 1540)
+      return requestComposite([1647], 0, true) || floorReq[hiCell] || darkStone();
     if (moundCell[hiCell] && !pit[loCell]) return floorReq[hiCell] || darkStone();     // (a mound's edge: its own ground)
     const pw = pairedWall(pit[loCell] ? loCell : hiCell, 0);
     if (pw) return requestComposite(pw, 0, true);
@@ -4279,12 +4542,16 @@ export async function buildMapMesh(grid, opts = {}) {
       // Keep its keystone in the same damage range as the supporting row.
       if (opts.solidArt && row === 1 && open === 1 && ids?.[2] && d.art === ids[2] + 8) {
         const kind = wallFixture(grid.tileset.tileset_names[5 + (ids[2] >> 8)], ids[2]);
-        if (kind === 'root arch' || kind === 'mine entrance' || kind === 'plaster portal' && (ids[2] & 255) === 241)
+        if (kind === 'root arch' || kind === 'mine entrance' || kind === 'parish doorway' ||
+            kind === 'tide portal' && (ids[2] & 255) === 100 || kind === 'plaster portal' && (ids[2] & 255) === 241)
           fitWall(kind, ids[2], cr, addQuad, requestColor);
       }
     }
     const under = booth ? boothTimber(panel.run) : requestComposite(ownArt(x, y - 1)) || darkStone();
     const yy = (base + open) * T, x0 = x * T, x1 = (x + 1) * T, z0 = y * T, z1 = (y + 1) * T;
+    if (opts.solidArt && d.art && (d.art & 255) === 47 &&
+        grid.tileset.tileset_names[5 + (d.art >> 8)] === 'VXTileC' && grid.tile(x, y - 1, 2) === d.art - 8)
+      fitWall('parish doorway', d.art, faceCorners('S', x, y, base * T, yy), addQuad, requestColor);
     addQuad(under, [[x0, yy, z0], [x1, yy, z0], [x1, yy, z1], [x0, yy, z1]], [0.3, 0.3, 0.3, 0.3], [0, -1, 0]);
     // The projecting masonry belongs to the wall behind the door. The door
     // picture, page and transfer have a separate lifetime.
@@ -4588,11 +4855,13 @@ export async function buildMapMesh(grid, opts = {}) {
   // The source picture mounts its torches on the second row of each
   // pier. In 3D that row is inside the arch, behind the front stones.
   const archLights = new Map();
-  const mills = new Map(), bellMounts = new Map(), seats = new Map();
+  const mills = new Map(), bellMounts = new Map(), carillons = new Map(), seats = new Map();
   for (const prop of props) {
     if (prop.seatHeight) for (const cell of prop.feet) seats.set(idx(...cell), prop);
     if (prop.rotor) mills.set(idx(...prop.rotor), prop);
     if (prop.bellMount) bellMounts.set(idx(...prop.bellMount), prop);
+    if (prop.carillon) for (const [x, y, bar, perch] of prop.carillon)
+      carillons.set(idx(x, y), { owner: prop, bar, perch });
   }
   for (const p of market?.pieces || []) if (p.style === 'townArch') {
     for (const [x, y] of p.feet) if (y < p.y) archLights.set(idx(x, y), {
@@ -4876,6 +5145,7 @@ export async function buildMapMesh(grid, opts = {}) {
     seatAt: (x, y) => valid(x, y) && seats.get(idx(x, y)),
     millAt: (x, y) => valid(x, y) && mills.get(idx(x, y)),
     bellMountAt: (x, y) => valid(x, y) && bellMounts.get(idx(x, y)),
+    carillonAt: (x, y) => valid(x, y) && carillons.get(idx(x, y)),
     masonry,
     buildingAt(x, y) {
       const i = idx(x, y);

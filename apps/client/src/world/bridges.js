@@ -5,6 +5,8 @@ import { lutwidge } from './mill.js';
 // Deck surfaces are never rail markers. Leave the movement graph alone.
 export function deckBoards(sheet, tile) {
   const k = tile & 255;
+  if (sheet === 'VXTileC' && k === 219) return 3;
+  if (sheet === 'Dungeon_B' && k === 33) return 4;
   if (sheet === 'Outside_B') return k === 16 ? 2 : k === 17 ? -3 : 0;
   if (sheet === lutwidge) {
     if (k === 193 || k === 201 || k === 209) return 5;
@@ -88,7 +90,10 @@ export function isBridgeDeckTile(id, tilesetNames) {
   if (!Number.isInteger(id) || id <= 0 || id >= 1024) return false;
   const slot = 5 + Math.floor(id / 256), cell = id % 256;
   if (tilesetNames?.[slot] === lutwidge) return !!deckBoards(lutwidge, id);
+  if (tilesetNames?.[slot] === 'Dungeon_B') return cell === 33 || cell === 39;
+  if (tilesetNames?.[slot] === 'evilcastle_C') return [9, 10, 17, 18, 25, 26, 33, 34, 41, 42, 50, 56, 57, 58, 59].includes(cell);
   if (tilesetNames?.[slot] === 'PirateShipInv-Cove') return cell === 117;
+  if (tilesetNames?.[slot] === 'RoyalTileset-TileD') return cell === 85 || cell === 93 || cell === 101;
   return tilesetNames?.[slot] === 'VXTileE' && (cell === 102 || cell === 107);
 }
 
@@ -112,6 +117,12 @@ function steelLeg(grid, x, y, at) {
 
 export function gratingCells(grid) {
   const slot = grid.tileset.tileset_names.indexOf('InsideDhai2', 5), cells = new Set();
+  const mine = grid.tileset.tileset_names.indexOf('Dungeon_B', 5);
+  if (mine >= 5) {
+    const grate = (mine - 5) * 256 + 39;
+    for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++)
+      if (grid.tile(x, y, 2) === grate && grid.anyPassable(x, y)) cells.add(x + y * grid.w);
+  }
   if (slot < 5) return cells;
   const frame = (x, y) => grid.tile(x, y, 2) - (slot - 5) * 256;
   for (let y = 1; y + 1 < grid.h; y++) for (let x = 0; x < grid.w; x++) {
@@ -185,11 +196,20 @@ export function bridgeSides(grid) {
       const k = at(x, y);
       const leg = steelLeg(grid, x, y, at);
       if (grid.anyPassable(x, y) || k < 4 || k > 38 && !leg) continue;
-      const dx = [12, 20, 28].includes(k) ? 1 : [14, 22, 30].includes(k) ? -1 : 0;
-      const dy = k === 5 ? 1 : k === 37 || leg ? -1 : 0;
+      const dx = [4, 12, 20, 28, 36].includes(k) ? 1 : [6, 14, 22, 30, 38].includes(k) ? -1 : 0;
+      const dy = k >= 4 && k <= 6 ? 1 : k >= 36 && k <= 38 || leg ? -1 : 0;
       const a = x + dx, b = y + dy;
-      if ((dx || dy) && grid.valid(a, b) && [13, 21, 29].includes(at(a, b)) && grid.anyPassable(a, b)) {
+      if (!(dx || dy) || !grid.valid(a, b)) continue;
+      if (dx && dy && (at(a, y) !== k + dx || at(x, b) !== k + dy * 8)) continue;
+      if ([13, 21, 29].includes(at(a, b)) && grid.anyPassable(a, b)) {
         sides.set(x + y * grid.w, { floor: a + b * grid.w, dx, dy, metal: true, leg });
+      } else if (at(a, b) === 29 && !grid.tile(a, b, 0) && !grid.tile(a, b, 1) &&
+          b > 0 && at(a, b - 1) === 21 && grid.anyPassable(a, b - 1) &&
+          grid.valid(a, b + 1) && at(a, b + 1) === 37 && !grid.anyPassable(a, b + 1)) {
+        // The end rail wraps around a missing grate. Reference the last
+        // sound deck for height, without filling the gap with a new floor.
+        sides.set(x + y * grid.w, { floor: a + (b - 1) * grid.w, dx, dy, metal: true,
+          gap: a + b * grid.w });
       }
     }
   }
@@ -261,6 +281,19 @@ function stoneSides(grid, sheet, sides) {
     } else if (t % 8 === 0 || t % 8 === 3) {
       const preferred = t % 8 === 0 ? 1 : -1, row = t - t % 8;
       const before = at(x, y - 1), after = at(x, y + 1);
+      // A corner stands one square beyond the deck on both axes.
+      // Require both returns and the matching diagonal walkway.
+      if (row === 208 && after === t + 8 && [209, 210].includes(at(x + preferred, y)) &&
+          [217, 218].includes(at(x + preferred, y + 1)) && lane(x + preferred, y + 1)) {
+        sides.set(i, { floor: i + preferred + grid.w, dx: preferred, dy: 0, stone: sheet });
+        continue;
+      }
+      const turn = row === 224 && [233, 234].includes(at(x - preferred, y)) &&
+        [241, 242].includes(at(x - preferred, y + 1)) && lane(x - preferred, y);
+      if (turn) {
+        sides.set(i, { floor: i - preferred, dx: -preferred, dy: 0, stone: sheet });
+        continue;
+      }
       if (!(row === 224 && (before === t || after === t) ||
           row > 208 && before === t - 8 || row < 240 && after === t + 8)) continue;
       const dx = [preferred, -preferred].find(d => lane(x + d, y) &&
@@ -290,6 +323,7 @@ function stoneSides(grid, sheet, sides) {
 // layers, original event checks and the 2D map unchanged.
 export function parapetView(grid, sides) {
   const paint = new Set(), skirts = new Set();
+  for (const side of sides.values()) if (side.gap != null) paint.add(side.gap);
   for (const [i, side] of sides) if (side.leg) {
     for (let n = 1; n <= side.leg; n++) paint.add(i + n * grid.w);
   }

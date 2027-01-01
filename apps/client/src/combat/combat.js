@@ -22,7 +22,7 @@ import { commonEventList } from '../entities/character.js';
 import { resolveCircle, lineOfSight, sightOver, nextStep, clearEdgeCache } from '../world/collision.js';
 import { FONT, drawIcon, stripEscapes, iconAssetRevision } from '../ui/ui.js';
 import { ATTACK_CRIT_BONUS, canPay, chargedBlow, heavyCharge, meleeCharge, nativeBlock, paidAttackDamage, scaleNativeDamage, skillCanCrit, skillCosts, skillOf, spend } from '../game/skill-library.js';
-import { QuickRing, quickSlots, entryData } from '../ui/quickslots.js';
+import { QuickRing, QUICK_SLOTS, quickSlots, entryData } from '../ui/quickslots.js';
 import { FloorMarker, MARK, layOnFloors, levelled } from './telegraph.js';
 import { HELD_SCALE, heldPoint, makeShotLook, shotStyleOf } from './shotlooks.js';
 import { BladeFx } from './bladefx.js';
@@ -1206,6 +1206,7 @@ export class CombatSystem {
     if (this.fightStates && !keepState) { const a = G.state?.party?.leader(); for (const s of this.fightStates) if (a?.isState(s)) a.removeState(s); }
     this.fightStates = null;
     this.quick.close();
+    this.lastFiredSkill = null;
     this.cancelReady();
     this.cancelHeld();
     for (const d of this.detached) { if (!carried.includes(d.interp)) d.interp.terminate(); d.ev?.unlock?.(); }
@@ -2799,6 +2800,52 @@ export class CombatSystem {
     }
     const n = input.digitPressed();                    // PC: 1-8 use a slot directly
     if (n) { const entry = quickSlots()[n - 1]; if (entry) { this.stopMacro(); this.useQuickEntry(entry); } }
+    else if (!G.vr && input.mouse?.wheel && !input.pointerBusy?.() && !input.textInputFocused?.() &&
+        !G.chat?.typing && input.pageFocused !== false && !G.map?.transferring) {
+      const steps = input.mouse.wheel;
+      input.mouse.wheel = 0;
+      // A scroll must never release a charged attack, interrupt a drawing,
+      // or turn a held mouse button into a cast of the next spell.
+      if (this.cheat?.act || this.ready?.hold != null || this.deskCharge != null || this.swing || input.mouseHeld(0) ||
+          input.attackPressed() || this.macroRun || this.held || this.healing || this.skillArm || this.breakArm?.until > G.time ||
+          this.restrained || this.staggered()) return;
+      this.scrollQuickSpell(steps);
+    }
+  }
+  scrollQuickSpell(steps) {
+    // Follow the original slot numbers even when a staged skill changes ID
+    // or the last native cast has already left the hand.
+    const slots = G.state.quickSlots || [], r = this.ready;
+    const kind = r?.kind ?? 'skill', id = r ? (r.cheat || r.prepared?.source || r.obj).id : this.lastFiredSkill;
+    const turn = Math.sign(steps), current = slots.findIndex(e => e?.kind === kind && e.id === id);
+    const start = current < 0 ? (turn > 0 ? -1 : 0) : current;
+    const choices = [];
+    let assigned = false;
+    for (let i = 1; i <= QUICK_SLOTS; i++) {
+      const index = (start + turn * i + QUICK_SLOTS) % QUICK_SLOTS, entry = slots[index];
+      if (entry?.kind === 'cheat' && entryData(entry)) {
+        assigned = true;
+        if (this.cheat?.on) choices.push(index);
+      } else if (entry?.kind === 'skill') {
+        const source = entryData(entry);
+        if (!source) continue;
+        const { ok, skill } = this.skillUseStatus(source);
+        // Only skills that wait for a separate attack input. Quick-use
+        // heals, buffs, dodge, Break and weapon moves have other semantics.
+        if (!(skill.scope >= 1 && skill.scope <= 6) || (skill.id === 12 && builtinRules()) ||
+            this.isBreakSkill(skill) || this.isWeaponArt(skill) || this.great?.bladed?.(skill)) continue;
+        assigned = true;
+        if (ok) choices.push(index);
+      }
+    }
+    if (choices.length) {
+      const next = choices[(Math.abs(steps) - 1) % choices.length];
+      if (!r || next !== current) this.useQuickEntry(slots[next]);
+    } else if (!assigned) {
+      // Preserve full-book browsing for players without slotted spells.
+      if (r?.kind === 'cheat' && this.cheat.on) this.cheat.pick(turn);
+      else if (G.sandbox?.active) G.sandbox.pick(turn);
+    }
   }
   coolSeconds(obj) {
     const m = /<クールタイム:(\d+)>/.exec(obj?.note || '');
@@ -3473,19 +3520,27 @@ export class CombatSystem {
     if (target) this.performConfusionAttack(target);
   }
   // (held by a state: what the player tries does not happen - a dull buzz in both hands, the original's buzzer)
+  // a monster's outline for its shadow (power-magic.js): as tall and wide as it stood, its picture shared with it
+  async battlerSkin(id) {
+    const d = $data.enemies[id], t = d?.battler_name ? await battlerTexture(d.battler_name, d.battler_hue) : null;
+    if (!t || t.blank) return null;
+    const h = THREE.MathUtils.clamp(t.h / 105, 0.9, 4.2);
+    return { geo: new THREE.PlaneGeometry(h * t.w / t.h, h).translate(0, h / 2, 0), map: t.tex, h };
+  }
   restrainedBuzz() {
     G.audio?.playSystemSe(3);
     G.input.haptic('left', 0.5, 120); G.input.haptic('right', 0.5, 120);
   }
   restrainCheck(actor) {
-    const on = this.playerRestrained();
+    // (held: a state of the game's. Otherwise one has spent all one had - cheat-magic.js)
+    const held = this.playerRestrained(), on = held || !!this.cheat?.down;
     const mv = on ? G.input.moveVector() : null;
     if (on && Math.hypot(mv.x, mv.y) > 0.5 && G.time > (this.restrainBuzzAt || 0)) {
       this.restrainBuzzAt = G.time + 0.8;
       G.input.haptic('left', 0.35, 60); G.input.haptic('right', 0.35, 60);
     }
     if (on && !this.restrained) {
-      for (const id of [...actor.states]) if ($data.states[id]?.remove_by_restriction) { actor.removeState(id); if (G.state.system.stateTimers) delete G.state.system.stateTimers[id]; }
+      if (held) for (const id of [...actor.states]) if ($data.states[id]?.remove_by_restriction) { actor.removeState(id); if (G.state.system.stateTimers) delete G.state.system.stateTimers[id]; }
       this.guardUp = false; this.charge = null; this.deskCharge = null;
     }
     this.restrained = on;
@@ -3623,6 +3678,7 @@ export class CombatSystem {
       ? { shape: 'circle', r: physicalArea ? 3.5 : 2.5, color: MARK.player }
       : { shape: 'circle', r: 0.45, color: MARK.player, label: '' });
     fx.userData.heldTone = true;
+    this.lastFiredSkill = null;
     this.ready = { obj, kind, prepared, fx, marker, physicalArea, area, bladed, t: 0 };
     G.audio?.playSe(G.seAt(kind === 'item' ? 'Equip1' : 'Magic1', 60, 120));
     G.input.haptic('right', 0.4, 50);
@@ -3756,6 +3812,7 @@ export class CombatSystem {
     this.payUsable(obj, kind, aim.enemy?.battle);
     this.finishPlayerAction(action, active);
     this.readyFired = (this.readyFired || 0) + 1;      // (let go: a macro's step done - combat/macros.js)
+    if (kind === 'skill') this.lastFiredSkill = (r.prepared?.source || obj).id;
     if (kind === 'skill') this.playerFollowUp(obj, aim.enemy || null, from);
     if (knife && G.state.party.itemCount('item', obj.id) <= 0) this.cancelReady();
     G.input.haptic('right', 0.8, 70);
@@ -8080,6 +8137,8 @@ export class CombatSystem {
       if (p.startCell === undefined) p.startCell = cx + cy * g.w;
       if (cx + cy * g.w !== p.startCell && pos.y < (G.solidTopAt?.(cx, cy) ?? -Infinity) * T - 0.05) { p.life = 0; p.landed = true; }
       if (p.life > 0 && G.sandbox?.works?.stops(pos)) { p.life = 0; p.landed = true; }
+      // (Infinity let it drop: there is nothing left in it, for anyone)
+      if (p.limp) { if (p.landed) this.spawnGlow(pos, { color: this.skillColor(p.skill), size: 0.25, life: 0.2, grow: 1.4 }); return; }
       // (a co-op guest's copy of a shot of the host's enemy strikes this player as any shot does - below; at the other
       // player it went for - the host, another guest - it is gone: what it does there is that player's to judge)
       const away = p.ghost && p.aimAt?.away && p.aimAt.stands ? p.aimAt.chest(new THREE.Vector3()) : null;
@@ -8189,6 +8248,7 @@ export class CombatSystem {
   finishProjectiles() {
     this.projectiles = this.projectiles.filter(p => {
       if (p.life > 0) return true;
+      if (p.limp) { this.disposeProjectile(p); return false; }
       this.groundMagic?.shotEnded(p);
       if (this.skillArm && p.owner === 'player' && !p.hit && !p.usable && !p.skill && !p.breakSkill && !p.forcedAttack && !p.normalAttackOnly) this.openArt(p.mesh.position.clone());
       if (p.owner === 'player' && p.usable?.__class === 'RPG::Item' && (p.hit || p.landed || p.struck) && !p.ghost) this.great?.tossed?.(p.usable, p.mesh.position, p.align ? 0.5 : p.aoe ? 1.6 : 1);

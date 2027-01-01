@@ -11,6 +11,7 @@ import { tr } from '../ui/i18n.js';
 import { CHEATS, blowOf, canPay, chargedShare, cheatOf, cheatSkill, enemyBlow, recoveryOf, registerEffects, spellType, spend, waveOf } from '../game/skill-library.js';
 import { between, doomAt, furrow, sheetOf, slash, smooth, winding } from '../world/cheat-forms.js';
 import { clamp01, inPlane } from '../world/great-forms.js';
+import { lineOfSight } from '../world/collision.js';
 import { CheatView, KINDS } from '../world/cheat-view.js';
 import { areaProfile } from '../world/area-profiles.js';
 import { RewindScene } from '../world/rewind-scene.js';
@@ -26,7 +27,7 @@ import { WONDERS } from './wonder-magic.js';
 import { LEGENDS, meets } from './legend-magic.js';
 import { LAWS, again, repeats } from './law-magic.js';
 
-const MOST = 40, SLOW = 0.02, SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const MOST = 56, SLOW = 0.02, SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const WARM = { view: null };
 
 export class CheatMagic {
@@ -35,9 +36,9 @@ export class CheatMagic {
     this.rest();
   }
   rest() { this.live = []; this.soon = []; this.falls = []; this.time = 0; this.slowedBy = 0; this.act = null; this.cool = 0; this.asked = 0; this.flow = 1; this.still = null; this.brush = null; this.slow = 0; this.shade = null; this.tone = null; this.shots = 0; this.shotAt = -9;
-    this.fallen = []; this.counted = new WeakSet(); this.knife = null; this.oath = null; this.mirage = null; this.split = null; this.trance = null; this.armed = []; this.echo = null; this.looping = false;
+    this.fallen = []; this.counted = new WeakSet(); this.knives = []; this.oath = null; this.mirage = null; this.split = null; this.trance = null; this.armed = []; this.echo = null; this.limit = null; this.looping = false;
     this.motion = new RewindMotion(); this.sceneMotion = new RewindScene(); this.sampleIn = this.samplePhase = this.sampleGroups = 0;
-    this.castClock = 0; this.readyAt = new Map(); }
+    this.castClock = 0; this.readyAt = new Map(); this.downTill = this.slump = 0; }
   // the powers' part in what others do (power-magic.js): whom an enemy goes for, who else a blow can land on, whether one falls
   lure(e) { return lure(this, e); }
   stand() { return stand(this); }
@@ -53,6 +54,8 @@ export class CheatMagic {
   get stopped() { return this.flow < 0.1; }
 
   // ---- in the hand -----------------------------------------------------------------------------------------
+  // all of one's strength is gone: one lies there and can do nothing (combat.js restrainCheck; player.js lowers the eyes by `slump`)
+  get down() { return this.castClock < this.downTill; }
   cooling(c) { return Math.max(0, (this.readyAt.get(c.id) || 0) - this.castClock); }
   take(id) {
     const c = cheatOf(id), m = this.combat;
@@ -77,8 +80,6 @@ export class CheatMagic {
   hold(r, dt) {
     const c = r.cheat, m = this.combat, input = G.input, pressed = G.vr ? input.xrPressed('right', 0) : input.attackPressed(), held = G.vr ? input.xrHeld('right', 0) : input.mouseHeld(0);
     if (!this.on) { m.cancelReady(); return; }
-    const turn = this.act ? 0 : Math.sign(input.mouse?.wheel || 0);
-    if (turn) { input.mouse.wheel = 0; this.pick(turn); return; }
     const a = this.aim(c.range || 40);
     r.marker.setVisible(!this.act && c.aims !== false);
     r.marker.setPose(a.at.x, a.at.y, a.at.z, 0);
@@ -159,7 +160,7 @@ export class CheatMagic {
     if (s.life === Infinity && !s.goes) this.fade(s);
   }
   // put away before it was done
-  drop(s) { if (this.act === s) this.act = null; s.held = false; DEEDS[s.id].drop?.(this, s); if (!s.gone) this.fade(s, 0.25); }
+  drop(s) { if (this.act === s) this.act = null; s.held = false; DEEDS[s.id].drop?.(this, s); if (!s.gone && !(s.stays && s.goes)) this.fade(s, 0.25); }
   fade(s, k = 0.35) { s.spent = true; s.life = Math.min(s.life, s.t + k); }
   over(s) { if (!s || s.gone) return; s.gone = true; this.loose(s); DEEDS[s.id]?.end?.(s.by || this, s); }
   add(form, c, at, more = {}) {
@@ -237,7 +238,7 @@ export class CheatMagic {
   hurt(s, e, share, at, cuts = null) {
     if (!e?.alive || e.hidden || e.untargetable || e.offStage || e.puppet || !(share > 0)) return;
     // (part: one that only comes round again)
-    this.combat.applyUsableToEnemy(e, enemyBlow(s.c, share * (s.part ?? 1)), at3(at), { seen: true, canCounter: false, canReflect: false, knock: 0, cuts });
+    this.combat.applyUsableToEnemy(e, enemyBlow(s.c, share * (s.part ?? 1), e), at3(at), { seen: true, canCounter: false, canReflect: false, knock: 0, cuts });
   }
   hurtAll(s, at, r, share, { fling = 0, toss = 0 } = {}) {
     if (r > 1.5) r = 1.5 + (r - 1.5) * footprint(spellType(s.c));
@@ -300,7 +301,7 @@ export class CheatMagic {
     if (trees > dig) this.fell(low, trees, burnt, 32, wave?.[1], type);
     if (fire) this.add('cloud', s.c, low, { r: fire * scale, limit: front?.outer, life: 3.4 + 0.24 * fire, day: this.day(), hot: s.c.element === 3 || kind === 'fire' ? 1 : 0.4 });
     G.scenery?.gust(low, core * 2);
-    for (const o of this.live) if (o.id === 'rampart' && o.t > 0.4) o.list.forEach(p => { if (!p.gone && Math.hypot(p.x - at.x, p.z - at.z) < reach) this.crumble(o, p); });
+    this.topple(at, reach);
   }
   // what stands about a place goes over, away from it, as the wall of air comes to it (update: a few a frame)
   fell(at, r, burnt = false, speed = 32, life = 0, type = 2) {
@@ -359,7 +360,7 @@ export class CheatMagic {
     }
     if (stone > 0) w?.strike(mid, stone, null, undefined, type);
     G.scenery?.gust(low, r * 2);
-    for (const o of this.live) if (o.id === 'rampart' && o.t > 0.4) o.list.forEach(p => { if (!p.gone && Math.hypot(p.x - at.x, p.z - at.z) < r + 0.4) this.crumble(o, p); });
+    this.topple(at, r);
   }
   // fire, ice or thunder over the ground, as wide as asked
   spread(s, at, r) {
@@ -549,7 +550,7 @@ export class CheatMagic {
         q.undo(since, left.length === q.craters.length ? q.craters : left);
       }
     }
-    this.works?.restore(o.w - back, playback);
+    this.works?.restore(o.w - back, playback); this.unmake(back);
     if (back > 1.5 && !o.swept) {
       o.swept = true;
       if (!playback) this.sweep();
@@ -569,7 +570,7 @@ export class CheatMagic {
     this.falls.length = this.soon.length = 0;
     if (m.breakables?.on) m.breakables.restore(-Infinity);
     if (m.breach?.on || m.breach?.chaos?.on) m.breach.undo(-Infinity, []);
-    this.works?.restore(-Infinity); m.groundMagic?.field?.clear(); this.sweep();
+    this.works?.restore(-Infinity); m.groundMagic?.field?.clear(); this.unmake(); this.sweep();
   }
 
   // ---- oneself in the air -----------------------------------------------------------------------------------------
@@ -600,18 +601,44 @@ export class CheatMagic {
 
   // ---- each frame ---------------------------------------------------------------------------------------------------
   clear() {
+    // (what is cast once a day is not had back by walking out of the door)
+    const long = CHEATS.filter(c => c.rest).map(c => [c.id, this.cooling(c)]).filter(([, left]) => left > 0);
     if (this.live) for (const s of this.live) this.loose(s);
     forget(this);
     if (G.player?.air?.cheat) G.player.air = null;
     if (G.screen) G.screen.cheatTone = null;
-    this.rest(); this.say(null);
+    this.rest(); this.say(null); this.readyAt = new Map(long);
     this.view?.dispose(); this.view = null;
   }
+  // ---- stone that a spell raised: posts (rampart), thorns, fists and cannons (forge) -------------------------------
+  // each: { x, y, z, t: when it rose, r, high, gone }. It breaks as anything else does (breakables.js asks the same of them)
+  *stones() {
+    for (const s of this.live) {
+      const rampart = s.id === 'rampart', now = rampart ? s.t : s.let === undefined ? -1 : s.t - s.let;
+      if (s.gone || s.spent || !rampart && s.id !== 'forge') continue;
+      for (const p of (rampart ? s.list : s.shapes) || []) if (!p.gone && now > p.t + 0.35) yield [s, p];
+    }
+  }
+  topple(at, r) { for (const [s, p] of [...this.stones()]) if (Math.hypot(p.x - at.x, p.z - at.z) < r + (p.r ?? 0.4)) this.crumble(s, p); }
+  // (fn: whether a blade goes through an upright cylinder)
+  hewn(fn) { let n = 0; for (const [s, p] of [...this.stones()]) if (fn({ x: p.x, y: p.y, z: p.z, r: p.r ?? 0.35, h: p.high ?? s.high * p.k })) { this.crumble(s, p); n++; } return n; }
+  // it stops foes and what they throw (not oneself): s: whose it is, list: what of it stands
+  bar(s, list) {
+    const m = this.combat;
+    for (const e of m.enemies) {
+      if (!e.alive || !e.battle || e.swept || this.great.heavy(e)) continue;
+      const f = this.great.feet(e), body = Math.min(0.5, (e.hr || 0) * T);
+      for (const p of list) { const x = f.x - p.x, z = f.z - p.z, d = Math.hypot(x, z), r = (p.r ?? 0.5) + body; if (d < r && d > 0.01 && (e.hover || 0) < (p.high ?? s.high)) this.great.shift(e, (p.x + x / d * r) / T - 0.5, (p.z + z / d * r) / T - 0.5); }
+    }
+    for (const q of m.projectiles) if (q.owner === 'enemy' && q.life > 0 && !q.limp) { const c = q.mesh.position, p = list.find(o => Math.hypot(c.x - o.x, c.z - o.z) < (o.r ?? 0.5) + 0.1 && c.y < o.y + (o.high ?? s.high * o.k)); if (p) { q.life = 0; q.landed = true; p.worn = (p.worn || 0) + 1; if (p.worn > (p.hard ?? 2)) this.crumble(s, p); else this.great.dust(p, 1, 0.6); } }
+  }
+  // what was raised less than `back` s ago was never there
+  unmake(back = Infinity) { for (const s of [...this.live]) if ((s.id === 'forge' || s.id === 'rampart') && s.made !== undefined && this.time - s.made < back) this.over(s); }
   crumble(s, p) {
     p.gone = true;
-    const d = this.works?.debris || this.combat.breakables?.debris || this.combat.breach?.debris, c = new THREE.Color();
-    for (let i = 0; i < 16 && d; i++) d.throwBlock(V(p.x + R() * 0.7, p.y + Math.random() * s.high * p.k, p.z + R() * 0.7), V(R() * 4, 1 + 2.5 * Math.random(), R() * 4), 0.1 + 0.3 * Math.random(), c.setHex(0x776c5e).multiplyScalar(0.6 + 0.6 * Math.random()), 7, 'rock');
-    this.great.dust(p, 2, 1.1); this.great.sound('Earth3', 60, 120, p);
+    const d = this.works?.debris || this.combat.breakables?.debris || this.combat.breach?.debris, c = new THREE.Color(), high = p.high ?? s.high * p.k, wide = Math.max(0.35, p.r ?? 0.35), n = wide > 0.6 ? 40 : 16;
+    for (let i = 0; i < n && d; i++) d.throwBlock(V(p.x + R() * 2 * wide, p.y + Math.random() * high, p.z + R() * 2 * wide), V(R() * 4, 1 + 2.5 * Math.random(), R() * 4), (0.1 + 0.3 * Math.random()) * (wide > 0.6 ? 1.6 : 1), c.setHex(0x776c5e).multiplyScalar(0.6 + 0.6 * Math.random()), 7, 'rock');
+    this.great.dust(p, wide > 0.6 ? 5 : 2, 1.1 + wide); this.great.sound('Earth3', wide > 0.6 ? 90 : 60, wide > 0.6 ? 80 : 120, p);
   }
   // colours over the whole view, each spell its part of them
   tint(r, g, b, gray, k = 1) { const o = this.shade; o.r += r * k; o.g += g * k; o.b += b * k; o.gray += gray * k; }
@@ -620,7 +647,7 @@ export class CheatMagic {
     const r = G.three?.renderer, mesh = G.view?.mesh;
     if (!mesh || !r || !G.shaders || !(G.sandbox?.active || this.last || this.wanted || G.state?.quickSlots?.some(s => s?.kind === 'cheat'))) return;
     if (this.readyFor !== mesh) { this.readyFor = mesh; this.toMake = [...KINDS]; this.wait = 40; }
-    if (!this.toMake.length || !now && (this.live.length || this.combat.inCombat || this.great.toMake?.length || --this.wait > 0)) return;
+    if (!this.toMake.length || !now && (this.live.some(s => !s.stays) || this.combat.inCombat || this.great.toMake?.length || --this.wait > 0)) return;
     this.wait = 5;
     const made = (WARM.view ||= new CheatView(new THREE.Group())).sample(this.toMake.shift());
     if (!made) return;
@@ -639,6 +666,7 @@ export class CheatMagic {
       this.sustain(dt);
       this.shade = { r: 0, g: 0, b: 0, gray: 0 };
       this.cool = Math.max(0, this.cool - dt); this.slow = Math.max(0, this.slow - dt);
+      this.slump += ((this.down ? 1 : 0) - this.slump) * (1 - Math.exp(-dt * (this.down ? 7 : 3))); if (this.slump > 0.01) this.tint(-34, -34, -30, 70, this.slump);
       const want = this.still ? 0 : this.brush || this.slow > 0 ? SLOW : m.dodgeReward?.focus > 0 ? 0.35 : 1;
       this.flow = want < this.flow ? want : Math.min(want, this.flow + dt * 2.2);
       if (this.still) {
@@ -665,8 +693,10 @@ export class CheatMagic {
         else s.t += d;
         // A charge that fizzles on early release only pays at full charge.
         if (s.held && s.c.payOnFull && !s.paid && s.t >= s.c.full) {
+          const { actor, free, mp } = cheatPrice(s.c);
           if (!this.pay(s.c)) { this.drop(s); continue; }
-          s.paid = true;
+          // (all: the fuller one was, the more there is in it. free: as of one who was full)
+          s.paid = true; if (s.c.all) s.full = free ? 1 : clamp01(mp / (actor?.mmp || mp));
         }
         // (the world in the light of a great fire)
         if (s.form === 'cloud') { const k = clamp01(1 - s.t / (s.life * 0.6)) ** 1.5 * s.hot; this.tint(44, 4, -34, 0, k); }
@@ -815,14 +845,17 @@ export const DEEDS = registerEffects({
       if (s.go < 1) return;
       // it goes by itself: a spark comes down, all holds its breath, and then
       me.release(s); s.go = 1; me.fade(s, 0.75); me.slow = 0.5;
-      const at = V(s.x, s.y, s.z), travel = 0.42;
+      const at = V(s.x, s.y, s.z), travel = 0.42, power = 0.5 + 0.5 * (s.full ?? 1), free = cheatPrice(c).free;
+      if (!free) me.readyAt.set(s.id, me.castClock + c.rest);
       me.add('streak', c, at3(at, 22), { free: true, life: 0.55, travel, from: at3(at, 22), to: at3(at, 0.2), wide: 0.16 });
       me.great.sound('Flash1', 90, 60, at);
       me.cue(travel, () => {
         me.slow = 0; me.flow = 1; me.flash([255, 214, 160], 200, 22);
         me.havoc(s, at, { wave: waveOf(c), fire: c.fire, cracks: 5 });
-        me.after(0.3, () => { me.spread(s, at, c.reach); me.kindle(s, at, c.kindle); }); me.hurtAll(s, at, c.reach + 1, c.share, { fling: 0.5, toss: 1.6 }); me.throwOut(at, 12, 15);
-        me.great.sound('Explosion2', 100, 60, at); me.great.sound('Thunder9', 90, 60, at); me.great.shake(at, 1.3, 70);
+        me.after(0.3, () => { me.spread(s, at, c.reach); me.kindle(s, at, c.kindle); }); me.hurtAll(s, at, c.reach + 1, +(c.share * power).toFixed(3), { fling: 0.5, toss: 1.6 }); me.throwOut(at, 16, 17);
+        me.great.sound('Explosion2', 100, 50, at); me.great.sound('Explosion1', 100, 45, at); me.great.sound('Thunder9', 100, 55, at); me.great.shake(at, 1.6, 90);
+        // (and that was everything one had)
+        me.downTill = me.castClock + c.down; me.combat.cancelReady?.(); G.input.haptic?.('left', 0.8, 400); G.input.haptic?.('right', 0.8, 400);
       });
     },
     release(me, s) { if (s.go < 1) me.great.sound('Down1', 60, 100, s); },
@@ -1077,42 +1110,55 @@ export const DEEDS = registerEffects({
     end(me) { me.land(); },
   },
 
+  // no wall is closed about it: a house of bone and blades comes up behind its caster, and all that is in its reach is cut, over and over
   shrine: {
     form: 'shrine',
-    begin(me, s) { const h = me.head(); s.r = s.c.reach; me.put(s, V(h.x, me.floor(h.x, h.z), h.z)); me.great.sound('Darkness3', 90, 60, s); me.great.sound('Bell2', 80, 40, s); },
+    begin(me, s) { const h = me.head(); s.r = s.c.reach; s.high = me.open() ? 8.5 : 2.6; s.turned = s.seed; me.put(s, V(h.x, me.floor(h.x, h.z), h.z)); me.great.sound('Darkness3', 90, 60, s); me.great.sound('Bell2', 80, 40, s); },
     step(me, s) {
       const c = s.c, g = me.great;
-      me.tint(-20, -46, -46, 20, clamp01(s.t * 2) * (s.spent ? 0 : 1));
+      me.tint(6, -34, -36, 34, clamp01(s.t * 2) * (s.spent ? 0 : 1));
       if (s.held) { if (s.t > c.turn + 0.3) me.release(s); return; }
       const t = s.t - s.let;
       if (t < 0.5) return;
       const left = c.life - t;
       if (s.fast) {
-        if (left > 1.1 && every(s, 'thin', 0.04)) DEEDS.shrine.thin(me, s);
-        if (left > 1.1 && every(s, 'next', 0.24)) DEEDS.shrine.cut(me, s, { share: c.share * 0.5, w: 1.1, off: R() * 1.3, up: R() * 0.3 });
-        if (left <= 1.1 && left > 0.35 && (s.wides || 0) < 7 && every(s, 'last7', 0.1)) { s.wides = (s.wides || 0) + 1; DEEDS.shrine.cut(me, s, { share: c.share, w: 2.3, off: (s.wides - 4) * 0.16, roll: s.wides * 0.9, dug: s.wides % 3 === 0 }); }
-      } else if (left > 0.9 && every(s, 'next', 0.95)) DEEDS.shrine.cut(me, s, { share: c.share * 2, w: 2.2, dug: true, great: true });
+        if (left > 0.35 && every(s, 'thin', 0.04)) DEEDS.shrine.thin(me, s);
+        if (left > 1.1 && every(s, 'next', 0.24)) { DEEDS.shrine.cut(me, s, { w: 1.1 }); DEEDS.shrine.flay(me, s, c.share * 0.5); }
+        if (left <= 1.1 && left > 0.35 && (s.wides || 0) < 7 && every(s, 'last7', 0.1)) { s.wides = (s.wides || 0) + 1; DEEDS.shrine.cut(me, s, { w: 2.3, yaw: s.wides * 0.898 + s.seed, dug: s.wides % 3 === 0, great: s.wides % 2 === 0 }); DEEDS.shrine.flay(me, s, c.share); }
+      } else if (left > 0.9 && every(s, 'next', 0.95)) { for (const k of [0, 2.1, 4.2]) DEEDS.shrine.cut(me, s, { w: 2.2, yaw: s.turned + k, dug: !k, great: true }); s.turned += 0.7; DEEDS.shrine.flay(me, s, c.share * 2); }
       if (left <= 0.3 && !s.ended) {
-        s.ended = true; DEEDS.shrine.cut(me, s, { share: 0, w: 2.5, roll: 0.12, dug: true, great: true });
-        for (const { e } of g.foes(s, c.reach)) me.hurt(s, e, c.last, s);
+        s.ended = true; for (const k of [0, 1.571, 3.142, 4.712]) DEEDS.shrine.cut(me, s, { w: 2.5, yaw: s.seed + k, roll: 0.12, dug: !k, great: true });
+        DEEDS.shrine.flay(me, s, c.last);
         me.flash([255, 230, 225], 150, 10); me.fell(at3(s), c.reach, false, 60, 0, spellType(c)); g.sound('Sword5', 100, 50, s); g.shake(s, 0.9);
       }
       if (left <= 0) me.fade(s, 0.7);
     },
-    // one that is seen and no more
+    // everyone in its reach, wherever they stand: none of it is aimed. (One who is no part of the fight, only where it can see them)
+    flay(me, s, share) {
+      let shown = 0;
+      for (const { e } of me.great.foes(s, s.c.reach)) {
+        if (!e.alive || e.hidden || !e.battle && !lineOfSight(s.x / T - 0.5, s.z / T - 0.5, e.fx, e.fy)) continue;
+        me.hurt(s, e, share, s);
+        if (shown++ < 8) DEEDS.shrine.line(me, s, e.worldPos(V()).add(V(0, (e.hover || 0) + (e.h || 1.8) * (0.3 + 0.5 * Math.random()), 0)), 1.3, 0.1);
+      }
+    },
+    line(me, s, p, long, wide) { const u = V(R(), R() * 0.8, R()).normalize().multiplyScalar(long); me.add('streak', s.c, p, { from: p.clone().sub(u), to: p.clone().add(u), wide, life: 0.2, dark: Math.random() < 0.3 ? 0.9 : 0 }); },
+    // (one that is seen and no more)
     thin(me, s) {
-      const h = me.head(), { d } = me.ray(), yaw = Math.atan2(d.z, d.x) + R() * 2.4, far = 2.5 + 11 * Math.random(), p = V(h.x + Math.cos(yaw) * far, me.floor(h.x, h.z) + 0.3 + 3.2 * Math.random(), h.z + Math.sin(yaw) * far), u = V(R(), R() * 1.2, R()).normalize().multiplyScalar(1 + 2.6 * Math.random());
-      me.add('streak', s.c, p, { from: p.clone().sub(u), to: p.clone().add(u), wide: 0.035, life: 0.2, dark: Math.random() < 0.3 ? 0.9 : 0 });
+      const h = me.head(), a = Math.random() * 6.283, far = 2.5 + 20 * Math.random(), x = h.x + Math.cos(a) * far, z = h.z + Math.sin(a) * far, p = V(x, me.floor(x, z) + 0.3 + 4 * Math.random(), z);
+      DEEDS.shrine.line(me, s, p, 0.8 + 0.05 * far, 0.035 + 0.002 * far);
       if (Math.random() < 0.3) me.great.sound('Sword1', 35, 120 + 30 * Math.random(), p);
     },
-    cut(me, s, { share, w, off = 0, up = 0, roll = R() * 2.6, dug = false, great = false }) {
-      const { o, d } = me.ray(), [a, b] = slash(d.toArray(), roll, w, off, up), sheet = sheetOf(o, a, b, s.c.reach, 0.16);
+    // what stands there, a stretch at a time, all the way round
+    cut(me, s, { w, yaw = null, roll = R() * 2.6, dug = false, great = false }) {
+      if (yaw === null) yaw = s.turned += 2.4;
+      const o = V(s.x, s.y + 1.4, s.z), d = V(Math.cos(yaw), 0.05 + 0.08 * R(), Math.sin(yaw)).normalize(), [a, b] = slash(d.toArray(), roll, w, 0, 0), sheet = sheetOf(o, a, b, s.c.reach, 0.16);
       if (!sheet) return;
-      const A = V(...a), B = V(...b), far = 5;
-      me.add('streak', s.c, o, { from: o.clone().addScaledVector(A, far), to: o.clone().addScaledVector(B, far), bend: V(...sheet.d).multiplyScalar(1.4), wide: great ? 0.26 : 0.12, life: great ? 0.5 : 0.3, dark: 0.35 });
-      me.sever(s, sheet, { share, dug, great }); me.great.sound('Sword5', great ? 95 : 60, great ? 60 : 110 + 30 * Math.random(), s); if (great) me.great.shake(s, 0.4);
+      const A = V(...a), B = V(...b), far = 9;
+      me.add('streak', s.c, o, { from: o.clone().addScaledVector(A, far), to: o.clone().addScaledVector(B, far), bend: V(...sheet.d).multiplyScalar(1.4), wide: great ? 0.3 : 0.14, life: great ? 0.5 : 0.3, dark: 0.35 });
+      me.sever(s, sheet, { share: 0, dug, great }); me.great.sound('Sword5', great ? 95 : 60, great ? 60 : 110 + 30 * Math.random(), s); if (great) me.great.shake(s, 0.4);
     },
-    release(me, s) { s.goes = true; s.let = s.t; s.fast = s.t >= s.c.turn; me.great.sound(s.fast ? 'Sword4' : 'Darkness5', 90, 60, s); },
+    release(me, s) { s.goes = true; s.let = s.t; s.fast = s.t >= s.c.turn; me.great.sound(s.fast ? 'Sword4' : 'Darkness5', 90, 60, s); me.great.sound('Earth9', 90, 50, s); me.great.shake(s, 0.5); },
   },
 
   gaze: {
@@ -1310,7 +1356,7 @@ export const DEEDS = registerEffects({
         list.push({ x, z, y, t: 0.05 * Math.abs(i - (c.n - 1) / 2), k: 0.85 + 0.35 * Math.random(), a: Math.random() * 6, lean: R() * 0.12 });
       }
       const old = me.live.filter(o => o.id === 'rampart' && o !== s); if (old.length > 2) old[0].life = Math.min(old[0].life, old[0].t + 0.7);
-      Object.assign(s, { goes: true, free: false, list, high: c.high, life: list.length ? c.life : 0.01 }); me.put(s, V(at.x, me.floor(at.x, at.z), at.z));
+      Object.assign(s, { goes: true, free: false, made: me.time, list, high: c.high, life: list.length ? c.life : 0.01 }); me.put(s, V(at.x, me.floor(at.x, at.z), at.z));
       me.great.sound('Earth3', 95, 80, s); me.great.sound('Earth4', 80, 90, s); me.great.shake(s, 0.4);
       for (const p of list) me.after(p.t, () => {
         me.combat.breach?.clods?.(p, 0.8, 5, null); me.great.dust(p, 1, 0.9); me.combat.breakables?.blast(V(p.x, p.y, p.z), 0.6, 4, undefined, spellType(s.c)); me.works?.strike({ x: p.x, y: p.y + 0.6, z: p.z }, 0.6, null, undefined, spellType(s.c));
@@ -1320,13 +1366,7 @@ export const DEEDS = registerEffects({
     // it stops foes and what they throw (not oneself)
     step(me, s) {
       if (s.life - s.t < 0.6) return;
-      const m = me.combat, up = s.list.filter(p => !p.gone && s.t > p.t + 0.1);
-      for (const e of m.enemies) {
-        if (!e.alive || !e.battle || e.swept || me.great.heavy(e) || (e.hover || 0) > s.high) continue;
-        const f = me.great.feet(e), r = 0.5 + Math.min(0.5, (e.hr || 0) * T);
-        for (const p of up) { const x = f.x - p.x, z = f.z - p.z, d = Math.hypot(x, z); if (d < r && d > 0.01) me.great.shift(e, (p.x + x / d * r) / T - 0.5, (p.z + z / d * r) / T - 0.5); }
-      }
-      for (const q of m.projectiles) if (q.owner === 'enemy' && q.life > 0) { const c = q.mesh.position, p = up.find(o => Math.hypot(c.x - o.x, c.z - o.z) < 0.6 && c.y < o.y + s.high * o.k); if (p) { q.life = 0; q.landed = true; p.worn = (p.worn || 0) + 1; if (p.worn > 2) me.crumble(s, p); else me.great.dust(p, 1, 0.6); } }
+      me.bar(s, s.list.filter(p => !p.gone && s.t > p.t + 0.1));
     },
   },
   // (the ten of power-magic.js)

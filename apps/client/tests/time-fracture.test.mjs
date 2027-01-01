@@ -164,7 +164,7 @@ for (const spell of CHEATS.filter(c => c.id !== 'time')) {
     assert.equal(m.time, 0);
     assert.equal(w.foe.lift || 0, 0);
     assert.equal(w.struck.length, 0);
-    assert.equal(w.player.mp, spell.all ? 0 : 1000 - (spell.id === 'explosion' ? 0 : spell.mp));
+    assert.equal(w.player.mp, spell.payOnFull ? 1000 : spell.all ? 0 : 1000 - spell.mp); // (let go early, an Explosion costs nothing)
     w.step(0.8, true);
     m.update(0.05, false);
     assert.equal(w.f.active, false);

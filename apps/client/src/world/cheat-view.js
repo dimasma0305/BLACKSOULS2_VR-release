@@ -69,14 +69,24 @@ const flock = (v, most, kind, a, b) => {
   m.done = n => { g.instanceCount = n; m.visible = n > 0; spot.needsUpdate = way.needsUpdate = true; };
   return m;
 };
-// all about whoever is in it: a sky of its own, r m off. hole: which way its hole lies (doom), kind 0: doom, 1: the shrine's dome
-const vault = (v, a, b, kind) => v.mesh(v.shape('vault', () => new THREE.SphereGeometry(1, 48, 32)), paint(`varying vec3 on; void main() { on = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  kind ? `varying vec3 on; void main() { vec3 d = normalize(on); float n = fbm(d * 3.2 + vec3(0.0, -t * 0.12, t * 0.05)), n2 = fbm(d * 9.0 + vec3(t * 0.1, 0.0, 0.0)), vein = smoothstep(0.045, 0.0, abs(n - 0.5)) * (0.4 + n2), low = smoothstep(0.35, -0.05, d.y);
-      vec3 c = mix(vec3(0.012, 0.002, 0.004), ca * 0.13, n * n + low * 0.35) + ca * vein * 0.24 + cb * pow(vein, 4.0) * 0.12 * light; float k = 0.965 * smoothstep(0.0, 0.35, open - 0.65 * max(0.0, d.y)), v = k; OUT; }`
-    : `varying vec3 on; void main() { vec3 d = normalize(on); float ang = acos(clamp(dot(d, hole), -1.0, 1.0)), size = 0.02 + 0.34 * wide; vec3 s = normalize(cross(hole, vec3(0.3, 0.1, 0.94))), q = cross(hole, s); float a = atan(dot(d, q), dot(d, s)) + 1.6 * wide / (ang + 0.15) + t * 0.35;
+// all about whoever is in it: a sky of its own, r m off. hole: which way its hole lies (doom)
+const vault = (v, a, b) => v.mesh(v.shape('vault', () => new THREE.SphereGeometry(1, 48, 32)), paint(`varying vec3 on; void main() { on = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  `varying vec3 on; void main() { vec3 d = normalize(on); float ang = acos(clamp(dot(d, hole), -1.0, 1.0)), size = 0.02 + 0.34 * wide; vec3 s = normalize(cross(hole, vec3(0.3, 0.1, 0.94))), q = cross(hole, s); float a = atan(dot(d, q), dot(d, s)) + 1.6 * wide / (ang + 0.15) + t * 0.35;
       float n = fbm(vec3(cos(a) * 2.2, sin(a) * 2.2, ang * 4.5 - t * 0.35)), n2 = fbm(vec3(cos(a) * 5.0, sin(a) * 5.0, ang * 12.0 - t * 0.8)), inside = smoothstep(size + 0.02, size - 0.02, ang) * step(0.001, wide), rim = exp(-abs(ang - size) * 26.0) * step(0.001, wide), near = exp(-max(0.0, ang - size) * 2.6);
       vec3 c = mix(ca * 0.10, ca * 0.55, smoothstep(0.25, 0.75, n) * (0.35 + 0.8 * near)) + cb * smoothstep(0.55, 0.85, n2) * near * 0.4; c = mix(c, vec3(0.0), inside); c += mix(cb, vec3(1.0, 0.9, 0.8), 0.5) * rim * (1.1 + 0.7 * n2) * light;
-      float k = open * mix(0.94, 1.0, inside) * smoothstep(-0.3, -0.08, d.y), v = k; OUT; }`, kind ? { ca: a, cb: b } : { ca: a, cb: b, hole: new THREE.Vector3(0, 1, 0), wide: 0 }), 872, THREE.BackSide);
+      float k = open * mix(0.94, 1.0, inside) * smoothstep(-0.3, -0.08, d.y), v = k; OUT; }`, { ca: a, cb: b, hole: new THREE.Vector3(0, 1, 0), wide: 0 }), 872, THREE.BackSide);
+// a gate under two roofs that turn up at their ends, skulls heaped at its foot and ribs about its mouth. 1 high, its face along +Z
+const skull = r => { const g = new THREE.SphereGeometry(r, 16, 12), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / r, y = p.getY(i) / r, z = p.getZ(i) / r, hole = z > 0 ? Math.exp(-((Math.abs(x) - 0.36) ** 2 + (y + 0.08) ** 2) * 26) + 0.6 * Math.exp(-(x * x * 60 + (y + 0.42) ** 2 * 30)) : 0, k = 1 - 0.5 * hole; p.setXYZ(i, x * r * 0.86 * k, y * r * k, z * r * 1.06 * k); } return g; };
+const altar = v => v.shape('altar', () => {
+  const parts = [], put = (g, x, y, z, rx = 0, ry = 0, rz = 0) => parts.push(g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z));
+  const roof = (w, d, y, rise) => { const g = new THREE.BoxGeometry(w, 0.05, d, 18, 1, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / (w / 2), z = p.getZ(i) / (d / 2); p.setY(i, p.getY(i) + rise * (0.9 - Math.abs(z)) * 0.9 + 0.13 * Math.abs(x) ** 3 + 0.05 * Math.abs(z) ** 3); } put(g, 0, y, 0); };
+  put(new THREE.BoxGeometry(1.15, 0.07, 0.72, 6, 1, 4), 0, 0.035, 0); put(new THREE.BoxGeometry(0.95, 0.06, 0.56, 5, 1, 3), 0, 0.1, 0);
+  for (const x of [-0.36, -0.15, 0.15, 0.36]) for (const z of [-0.2, 0.2]) put(new THREE.CylinderGeometry(0.026, 0.034, 0.42, 8, 4), x, 0.33, z);
+  put(new THREE.BoxGeometry(0.84, 0.36, 0.05, 4, 3, 1), 0, 0.3, -0.2); roof(1.22, 0.82, 0.55, 0.16); put(new THREE.BoxGeometry(0.62, 0.13, 0.34, 4, 2, 2), 0, 0.7, 0); roof(0.9, 0.58, 0.79, 0.15);
+  for (const s of [-1, 1]) { for (const [y, r] of [[0.9, 0.16], [0.68, 0.2]]) put(new THREE.TorusGeometry(r, 0.02, 6, 12, 1.9), s * (y > 0.8 ? 0.36 : 0.5), y, 0, 0, 0, s > 0 ? -0.5 : 1.75); for (let i = 0; i < 5; i++) put(new THREE.TorusGeometry(0.13 + 0.012 * i, 0.011, 5, 10, 2.2), s * 0.02, 0.2 + 0.055 * i, 0.27, 0, s > 0 ? 0 : Math.PI, -0.5); }
+  for (let i = 0; i < 46; i++) { const a = i * 2.4, f = 0.45 + 0.24 * ((i * 7) % 10) / 10, r = 0.03 + 0.022 * ((i * 3) % 5) / 5, x = Math.cos(a) * f * 1.15, z = Math.sin(a) * f * 0.85; const turn = Math.atan2(x, z), y = r * 0.9 + 0.05 * (1 - f), face = (g, a, b, c0) => put(g, x + Math.cos(turn) * a + Math.sin(turn) * c0, y + b, z - Math.sin(turn) * a + Math.cos(turn) * c0, 0, turn); face(skull(r), 0, 0, 0); face(new THREE.BoxGeometry(r * 0.95, r * 0.6, r * 0.8, 2, 2, 2), 0, -r * 0.75, r * 0.45); }
+  const g = mergeGeometries(parts.map(p => { const q = p.index ? p.toNonIndexed() : p; q.deleteAttribute('uv'); return q; })); g.computeVertexNormals(); return g;
+});
 const block = v => v.shape('block', () => {
   const g = new THREE.CylinderGeometry(0.46, 0.56, 1, 6, 6).translate(0, 0.5, 0).toNonIndexed(), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = 1 + 0.13 * Math.sin(y * 13 + x * 7 + 1) * Math.cos(z * 9 + y * 5), top = y > 0.99 ? 0.07 * Math.sin(x * 9 + z * 6) : 0; p.setXYZ(i, x * n, y + top, z * n); }
@@ -266,17 +276,25 @@ export const CHEAT_LOOKS = {
   },
   // the sky gone red with a hole in it (s.sky, s.hole: 0-1; s.to: which way the hole lies)
   doom(v, s) {
-    const g = new THREE.Group(), sky = vault(v, s.ca, s.cb, 0), up = v.motes('rise', { count: 120, size: 0.11, reach: 13, high: 26, rate: 0.35, stretch: 0.02, a: C(0x6a4a3a), b: s.ca }), low = v.floorMark(paint(PLAIN, 'varying vec2 at; void main() { float r = length(at), n = fbm(vec3(at * 7.0, t * 0.3)), crack = smoothstep(0.05, 0.0, abs(n - 0.5)), k = smoothstep(1.0, 0.2, r) * open * 0.6, v = crack * smoothstep(1.0, 0.3, r) * open * light; vec3 c = mix(ca * 0.12, mix(ca, cb, crack), crack); OUT; }', { ca: s.ca, cb: s.cb }), 18);
+    const g = new THREE.Group(), sky = vault(v, s.ca, s.cb), up = v.motes('rise', { count: 120, size: 0.11, reach: 13, high: 26, rate: 0.35, stretch: 0.02, a: C(0x6a4a3a), b: s.ca }), low = v.floorMark(paint(PLAIN, 'varying vec2 at; void main() { float r = length(at), n = fbm(vec3(at * 7.0, t * 0.3)), crack = smoothstep(0.05, 0.0, abs(n - 0.5)), k = smoothstep(1.0, 0.2, r) * open * 0.6, v = crack * smoothstep(1.0, 0.3, r) * open * light; vec3 c = mix(ca * 0.12, mix(ca, cb, crack), crack); OUT; }', { ca: s.ca, cb: s.cb }), 18);
     sky.scale.setScalar(74); g.add(sky, low, up);
     g.step = (dt, o) => { v.tick(g, o.t, 1); set(sky, 'open', o.sky); set(sky, 'wide', o.hole); sky.material.uniforms.hole.value.copy(o.to); sky.position.set(o.eye.x - o.x, o.eye.y - o.y, o.eye.z - o.z); set(up, 'open', o.pull); set(low, 'open', o.sky * o.pull * 0.8); sky.visible = o.sky > 0.004; };
     return g;
   },
-  // darkness closed about a place, with black water for a floor (s.r)
+  // a house of bone and horn behind its caster (s.high: m; s.dx, s.dz: the way they look), and the ground cut all round it as far as it
+  // reaches (s.r). Nothing is closed: the land is seen through it all
   shrine(v, s) {
-    const g = new THREE.Group(), dome = vault(v, s.ca, s.cb, 1), water = v.floorMark(paint(PLAIN, `varying vec2 at; void main() { float r = length(at), n = fbm(vec3(at * 16.0, t * 0.35)), ring = 0.0; for (int i = 0; i < 3; i++) { float f = float(i), q = fract(t * 0.42 + f * 0.33); vec2 c0 = vec2(h31(vec3(f, floor(t * 0.42 + f * 0.33), 1.0)), h31(vec3(f, floor(t * 0.42 + f * 0.33), 2.0))) * 0.7 - 0.35; ring += smoothstep(0.008, 0.0, abs(length(at - c0) - q * 0.3)) * (1.0 - q); }
-        float glint = smoothstep(0.62, 0.8, n) * 0.35 + ring * 0.55, k = 0.93 * open * smoothstep(1.0, 0.985, r), v = k; vec3 c = vec3(0.006, 0.001, 0.002) + ca * (0.05 + glint * 0.5) + cb * glint * 0.12 * light; OUT; }`, { ca: s.ca, cb: s.cb }), s.r, 874), petals = v.motes('fall', { count: 70, size: 0.05, reach: 12, high: 7, rate: 0.14, stretch: 0.01, a: s.ca, b: C(0x500808) });
-    dome.scale.setScalar(s.r); g.add(dome, water, petals);
-    g.step = (dt, o) => { const k = span(o, 0.55, 0.6); v.tick(g, o.t, k); dome.scale.setScalar(o.r); };
+    const g = new THREE.Group(), house = new THREE.Group(), body = v.mesh(altar(v), paint(FORM, `varying vec3 on; varying vec3 nrm; varying float edge; void main() { ${LIT} float n = fbm(on * 9.0), grain = fbm(vec3(on.xz * 22.0, on.y * 5.0)), bone = smoothstep(0.35, 0.7, n), low = smoothstep(0.55, 0.0, on.y);
+        vec3 c = mix(vec3(0.05, 0.022, 0.024), vec3(0.36, 0.30, 0.26), bone * (0.5 + 0.5 * grain)) * sun; c *= 0.55 + 0.45 * grain; c += ca * (0.07 * low + 0.3 * pow(edge, 4.0)) + ca * smoothstep(0.016, 0.0, abs(fbm(on * 10.0 + vec3(0.0, -t * 0.2, 0.0)) - 0.5)) * 0.5 * (0.6 + 0.4 * sin(t * 3.0)) * light; float k = open, v = open; OUT; }`, { ca: s.ca }, { depthWrite: true }), 0);
+    const land = v.floorMark(paint(PLAIN, `varying vec2 at; float line(vec2 p, float i, float beat) { float w = h31(vec3(i, beat, 1.0)) * 6.283; vec2 m = (vec2(h31(vec3(i, beat, 2.0)), h31(vec3(i, beat, 3.0))) - 0.5) * 1.5, d = vec2(cos(w), sin(w)), q = p - m; float on = dot(q, d), off = abs(dot(q, vec2(-d.y, d.x))); return smoothstep(0.006, 0.0, off) * smoothstep(0.34, 0.1, abs(on)); }
+        void main() { float r = length(at); if (r > 1.0) discard; float cut = 0.0; for (int i = 0; i < 7; i++) { float f = float(i), u = t * 2.1 + f * 0.37, beat = floor(u); cut += line(at, f, beat) * pow(1.0 - fract(u), 1.6); }
+        float n = fbm(vec3(at * 13.0, t * 0.12)), wet = smoothstep(0.42, 0.7, n) * smoothstep(1.0, 0.5, r), rim = smoothstep(0.02, 0.0, abs(r - 0.985)), v = (cut * 1.5 + rim * 0.5 + 0.10 * wet) * open * light, k = (0.34 * wet + 0.5 * min(1.0, cut) + 0.2 * rim) * open; vec3 c = mix(ca * 0.28, cb, clamp(cut, 0.0, 1.0)); OUT; }`, { ca: s.ca, cb: s.cb }), s.r, 874), petals = v.motes('rise', { count: 90, size: 0.05, reach: 12, high: 7, rate: 0.16, stretch: 0.02, a: s.ca, b: C(0x500808) });
+    body.castShadow = true; house.add(body); g.add(house, land, petals);
+    const way = new THREE.Vector3(-(s.dx ?? 0), 0, -(s.dz ?? -1)).normalize();
+    g.step = (dt, o) => {
+      const k = span(o, 0.55, 0.6), up = smooth(clamp01((o.t - (o.let ?? 0)) / 0.7)), high = o.high || 6; v.tick(g, o.t, k); set(body, 'open', 1);
+      house.visible = o.let !== undefined || o.form !== 'shrine' || o.t <= 0.1; house.scale.setScalar(high); house.position.copy(way).multiplyScalar(high * 1.35); house.position.y = -high * 1.02 * (1 - Math.min(up, k)) - 0.05; house.rotation.y = Math.atan2(-way.x, -way.z); land.scale.setScalar(o.r);
+    };
     return g;
   },
   // two great eyes over a place, looking down on it (s.high; s.face: the way they are turned; s.beat: s since the last blow; s.wide)

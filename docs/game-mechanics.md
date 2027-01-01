@@ -28,6 +28,8 @@ On desktop, check the upper left for HP, MP, stamina and active effects. The hea
 
 The lower left shows equipped shortcuts with their original **1–8** keys, item counts, costs and cooldowns. Gold marks the prepared slot. Unavailable actions dim. Hold **Q** for the wheel if the window is too narrow to show the strip. A held cheat spell shows its instructions and price. The pale part of the MP gauge previews the initial spend. Coral warns of a shortage. Sustained spells list ongoing costs separately. Previewing a cast never spends MP.
 
+On desktop, **scroll down** for the next equipped spell or **scroll up** for the previous one. Selection wraps in slot order. Left-click to cast or press **Q** to cancel. Scrolling skips empty slots, items, macros, instant actions and weapon moves. It prepares aimed skills and solo spells without spending MP or resetting cooldowns. If no spells are assigned, the wheel still browses the full book while holding a solo spell and the regular spell list in the sandbox.
+
 Look above the lower-right Souls and SEN counter for new loot. Items show the icon, quantity and source enemy when known. Identical gains within two seconds combine. If several sources contributed, the line omits the enemy name. Combat counts items received in the bag or sent to storage and Souls actually credited. Up to three notices appear together and each stays for 5.5 seconds of visible play. In VR, check the wrist for pickups and use the controller wheel for shortcuts.
 
 ## Painted character art
@@ -230,7 +232,7 @@ Press **R** or choose **Skills** from the main menu. **All** includes both norma
 
 Click the row or press **Enter** to use a normal skill or ready a cheat spell. In VR point and confirm, or use the stick and confirm. A spell goes into your hand for aiming. You can prepare it during recovery or with low MP. Casting still requires the listed resources and a finished cooldown. Finish or clear a queued Bonus Action chain before readying a spell. Controller **B** still goes back. Desktop **B** no longer opens a book.
 
-The spell panel shows the casting gesture, MP after the initial payment and normal recovery in seconds. For damaging spells, it shows the favored offensive stat and the defense it faces. Spells with an expanding blast also show the maximum wave radius at your current stats. This is the outer reach against props. A small shot, partial charge, early pulse or protected terrain can produce a smaller result.
+The spell panel shows the casting gesture, MP after the initial payment and normal recovery in seconds. For damaging spells, it shows the favored offensive stat, the defense it faces and the part of maximum HP one full blow takes from a foe and from a boss. Spells with an expanding blast also show the maximum wave radius at your current stats. This is the outer reach against props. A small shot, partial charge, early pulse or protected terrain can produce a smaller result.
 
 Equipping is free. Switching away and back preserves the recovery already running for that spell. Each spell recovers separately during unpaused play. The book and quick slots show the remaining wait. The book, held hint, quick slots and cast all quote the same price through `combat/cheat-cost.js`.
 
@@ -250,25 +252,25 @@ The table lists base prices for all 52 book spells. The book quotes the cost for
 | `cleave` | 22 | — | Up to three drawn cuts |
 | `time` | 25 | 6 | Stop time and rewind motion, water and destruction |
 | `constellation` | 30 | — | A drawn barrage |
-| `explosion` | 32 | — | A blast at full charge |
+| `explosion` | 32 | — | All your MP, 32 at least, for one blast. Once a minute |
 | `spear` | 34 | — | A thrown spear and lightning strike |
 | `singularity` | 36 | 5 | A growing pull and burst |
 | `gather` | 40 | 5 | Gather terrain and throw it |
 | `tornado` | 42 | — | A moving storm |
 | `nadir` | 42 | — | A leap and impact |
-| `shrine` | 44 | — | A sequence of cuts or blade storm |
+| `shrine` | 52 | — | Cuts all round you, a few great ones or a storm |
 | `zenith` | 48 | — | A charged, large-area projectile |
 | `doom` | 90 | — | A long, committed area effect |
 | `void` | 46 | — | A sphere that erases a tunnel and leaves no rubble |
 | `armory` | 8 | 5 | A rain of the weapons you own |
 | `flash` | 20 | — | A dash, then every foe and wall passed is cut |
 | `mind` | 8 | 3 | Hold, swing and throw a foe or a piece of the place |
-| `arise` | 38 | — | Up to six shadow soldiers for 45 seconds |
-| `punch` | 60 | — | One strike, charged for up to 1.2 seconds |
-| `infinity` | 8 | 4 | Stop what flies at you and send it back |
-| `mark` | 8 | — | A thrown knife. Pay again to appear beside it |
-| `return` | 40 | — | One minute of insurance against a single death |
-| `illusion` | 30 | — | Foes fight one another for 12 seconds |
+| `arise` | 38 | — | Takes in the fallen, up to ten. They stay for good. Each rises again for 3 MP |
+| `punch` | 60 | — | One strike, charged for up to 1.2 seconds, that ends anything |
+| `infinity` | 14 | 5 | Hands-free safety: shots slow down, never arrive and drop |
+| `mark` | 8 | — | Throw up to eight marked knives. Look at a mark and pay again to be there |
+| `return` | 40 | — | An oath that brings you back from every death you can pay for |
+| `illusion` | 30 | — | Foes and bosses fight one another for 30 seconds |
 | `beam` | 52 | — | Hold to gather light, release a beam that melts ground and bores through walls |
 | `tide` | 30 | — | Hold to raise a wave, release it to carry foes away |
 | `grove` | 34 | — | Hold to widen, release a forest that binds foes |
@@ -277,19 +279,19 @@ The table lists base prices for all 52 book spells. The book quotes the cost for
 | `heaven` | 42 | — | Hold to lengthen the sword, release one long cut |
 | `petals` | 8 | 5 | Hold to lead a swarm of blades that also cuts shots |
 | `drift` | 26 | 5 | Hold to float ground, trees and foes, release to slam them down |
-| `rift` | 46 | — | Hold to draw back, release to crack the air and split everything ahead |
+| `rift` | 52 | — | Hold to draw back, release to crack the air. Outdoors two great waves follow |
 | `giant` | 34 | 5 | A giant that guards you. Tap to sweep, hold to smash |
 | `trance` | 22 | 3 | A body that dodges and answers blows by itself |
 | `bounce` | 28 | — | A giant fist, and rubber ground where it lands |
-| `bomb` | 9 | — | One bomb on whatever you look at. Setting them off is free |
+| `bomb` | 14 | — | One bomb on whatever you look at. Setting it off is free |
 | `chamber` | 26 | 4 | A room where cuts wait and places can be traded |
-| `pyre` | 12 | 6 | Black fire where you look, that nothing puts out |
+| `pyre` | 12 | 6 | Black fire where you look. It spreads by touch and costs HP while you look |
 | `rail` | 30 | — | A coin fired in a straight line through every building |
-| `forge` | 24 | — | Thorns, a stone fist or a cannon, by how long you hold |
-| `march` | 70 | — | Five giants that walk ahead and flatten the way |
+| `forge` | 24 | — | Thorns, a stone fist or a cannon, by how long you hold. They stay until broken |
+| `march` | 70 | — | Three ranks of 50-meter giants that flatten the way |
 | `crush` | 48 | — | Hold to widen, release to press a whole quarter flat |
 | `warp` | 10 | — | Tap to be where you look. Hold and pay again for two gates |
-| `echo` | 24 | 4 | Every attack you make happens three more times |
+| `echo` | 24 | 4 | Every attack you make happens five more times |
 
 The base payment covers the first second of a sustained spell. Each additional second started costs upkeep. At the standard cost rate, 2.5 seconds of Frost costs 12 MP. Vermilion charges for each shot. Explosion checks affordability at the start and spends MP at full charge. Early release fizzles. Resuming Time Stop is always free, even at zero MP.
 
@@ -301,14 +303,16 @@ The actor's MP cost rate applies separately to the cast and upkeep. Each paid am
 
 - **Void** hits each foe once. What it takes is gone until rewind or repair, not thrown aside. Unbreakable walls stop it.
 - **Armory** draws on the bag and the equipped weapons. Each different weapon adds 5% damage, up to 30 of them. Axes and clubs smash, the rest stick. The sandbox lends every weapon in the game.
-- **Flash** moves 8 to 26 meters by charge, along ground you could walk. Nothing is hurt until the blade is sheathed 0.5 seconds later. A foe is hit once however many cuts cross it.
+- **Flash** moves 10 to 36 meters by charge, along ground you could walk. Nothing is hurt until the blade is sheathed 0.5 seconds later. A foe is hit once however many cuts cross it.
 - **Mind** takes the foe you look at, then a loose piece, a tree, the top of a sandbox building or a boulder, in that order. With none of them it makes a stone. Bosses cannot be held.
-- **Arise** raises foes that fell within 24 meters during the last two minutes, or your own shadow when there are none. A shadow takes six blows and enemies can target it.
-- **Serious Punch** costs 60 base MP once at cast start. Charge raises its power from 40% to 100% over 1.2 seconds. Current and maximum MP have no effect on damage, reach or destruction. ATK and MAT still scale the strike, favoring ATK. Aimed at the floor it digs a crater instead of a lane.
-- **Infinity** holds up to 60 enemy shots about 1.2 meters away while held. Releasing it returns each to its owner. You cannot be hurt meanwhile.
-- **Mark** goes to the nearest cell to the knife that you could reach on foot. It never crosses a wall, a closed way or an active event.
-- **Return** stores place, health and the places of foes for five seconds. A fall restores them with at least 30% HP, rewinds recent destruction and ends the oath. Switches, items and rewards stay as they are. A defeat run by an event script is left alone. Automatic revival effects are used first.
-- **Illusion** turns non-boss foes within 18 meters on each other. Their blows use their own skills and stats. Bosses see clearly but can be hit.
+- **Explosion** spends every point of MP you have, and needs 32. A full bar gives full damage and a nearly empty one about half. Afterwards you collapse for 4 seconds and cannot move, guard or dodge. It can be cast again after 60 seconds, and a door does not shorten that. With Free Magic it costs nothing and has no wait, but you still collapse. Shots in flight and foes keep moving while you are down.
+- **Shrine** strikes every foe within 45 meters of where you cast it, in front and behind. A tap makes a few great cuts, holding makes a storm. Nothing closes in: foes can walk in and out. Foes that are not fighting you are struck only if they can be seen from where you cast it.
+- **Arise** takes in foes that fell within 24 meters during the last two minutes, or your own shadow when there are none. Ten fit, and the strongest stay. They have no time limit, follow you to other maps and are stored in the save. Cast it with no fallen near to send the army away or call it back. Both are free. The more HP a foe had compared with you, the harder its shadow hits: from 0.7 to 2 times, and 3 times for a boss, whose shadow also takes three times as many blows. Others take six. Enemies can target a shadow. A fallen one stands up again after 1.4 seconds for 3 MP. Without the MP it waits until you have it. They walk in ranks behind you and are hidden while a scene plays. They never touch events, switches or quests.
+- **Serious Punch** costs 60 base MP once at cast start. Charge raises its power from 40% to 100% over 1.2 seconds. Current and maximum MP have no effect on damage, reach or destruction. ATK and MAT still scale the strike, favoring ATK. Aimed at the floor it digs a crater instead of a lane. A full charge takes four times a foe's maximum HP and twice a boss's before defenses, along its whole 84-meter reach.
+- **Infinity** starts with one press and leaves the hands free. Enemy shots slow down and hang about 1.2 meters away, up to 60 at once. After 2.4 seconds, or when the spell ends, they drop to the ground and hurt nobody. Nothing flies back and the spell deals no damage. Foes on foot slow down the closer they come and are not pushed away. Bosses walk up as usual. You cannot be hurt while it stands. It costs 5 MP a second after the first and ends when you cast it again or cannot pay. Ending it is free.
+- **Mark** keeps up to eight knives, on the ground or on a foe, until you leave the map. A ninth replaces the oldest. Look at a mark and cast to go to the nearest cell to it that you could reach on foot, and the mark stays. Look anywhere else to throw another. Marks show through walls while the spell is in your hand. It never crosses a wall, a closed way or an active event.
+- **Return** stores place, health and the places of foes for five seconds. A fall restores them with at least 60% HP and rewinds recent destruction. The oath has no time limit. Each return costs 20 MP to keep it. If you cannot pay, that return is the last. Waking up holds the foes you were fighting for a moment and leaves everyone else alone. Switches, items and rewards stay as they are. A defeat run by an event script is left alone. Automatic revival effects are used first.
+- **Illusion** turns foes within 40 meters on each other for 30 seconds, bosses included. Stationary foes are not fooled. Their blows use their own skills, stats and timing, and take at least 12% of a struck foe's maximum HP, or 1.2% of a boss's. A move that cannot hurt still does nothing.
 
 ### The eight wonders
 
@@ -316,10 +320,10 @@ The actor's MP cost rate applies separately to the cast and upkeep. Each paid am
 
 - **Final Light** costs 52 MP and gathers for up to 1.8 seconds, then burns for 0.5 to 2.5 seconds. It strikes ten times a second and follows your aim slowly. Shots inside it are destroyed. Magic attack contributes 80% and attack 20% of its offensive stats for destruction. Sweeping the beam cuts a trench, and holding it still digs a pit. A well-charged beam ends in a blast where it entered a sandbox building or where it stopped.
 - **Great Tide** hits each foe once, takes up everyone between you and the wave, and carries them along. A wall or a step higher than 2.2 meters breaks it. It puts out fire. Water within about 11 meters makes it 1.3 times larger. Thunder magic then travels through the wet ground.
-- **Sea of Trees** binds foes for 4.5 seconds and squeezes once a second. The forest stands for 20 seconds. The trees are only seen: they block neither movement nor shots, and none grows within 5.5 meters of you. Fire burns them and frees the foes they hold. A new forest replaces the last.
+- **Sea of Trees** binds foes for 8 seconds and squeezes once a second. The forest stands for 24 seconds. The trees are only seen: they block neither movement nor shots, and none grows within 5.5 meters of you. Fire burns them and frees the foes they hold. A new forest replaces the last.
 - **Black Flame Dragon** circles the place or foe you look at and bites at most every 0.45 seconds. Its dive ends in a blast whose size grows for four seconds of flight.
 - **Absolute Zero** spreads from you and holds foes as it reaches them. Nothing is hurt until release. Damage grows from 45% to 100% over a foe's first two seconds in the ice. It releases itself after seven seconds and stops shots that come within 3.5 meters.
-- **Heaven's Sword** reaches 14 to 46 meters by charge. It falls 0.42 seconds after release and hits each foe on its narrow line once.
+- **Heaven's Sword** reaches 20 to 70 meters by charge. It falls 0.42 seconds after release and hits each foe on its narrow line once.
 - **Thousand Petals** cut every 0.16 seconds and destroy enemy shots they touch. Letting go scatters them for one wider cut.
 - **Weightless** lifts foes without harm and hurts them on release. A foe caught during the lift takes the full blow even if immune to movement. A foe caught only at impact takes 60%. It releases itself after eight seconds.
 
@@ -327,16 +331,16 @@ The actor's MP cost rate applies separately to the cast and upkeep. Each paid am
 
 `combat/legend-magic.js` holds the rules and `world/legend-view.js` the looks. They are off in co-op and on a stage. None moves or holds a boss. Only Dissection Room moves the player.
 
-- **Worldbreaker** reaches 16 to 46 meters by charge, before the caster's strength. It spreads as it goes and hits each foe once, from 100% down to 60% at its far end. Loose pieces and foes that are not bosses sway sideways for about three seconds. The camera does not tilt.
-- **Guardian Giant** takes 0.8 seconds to stand. A tap sweeps everything ahead within about 12 meters. Holding for 0.45 seconds brings the sword down for 1.7 times the damage and a crater. It stops enemy blows for 6 MP each and leaves when you put the spell away or cannot pay. Blows marked as certain pass through.
-- **No Mind** leaves your hands free for weapons and other spells. Each blow it slips costs 4 MP and gives 0.28 seconds of safety. A foe within 4.5 meters is struck back, at most every 0.35 seconds. Cast it again to end it for free. Certain blows and damage over time still hurt.
-- **Rubber World** leaves a bouncing field 5 to 13 meters wide for 6.5 seconds. Foes in it are thrown up three times and hurt a little at each landing. Bosses take the same three impacts while grounded. Enemy shots that enter go back.
-- **Bomb Touch** holds up to six bombs for 45 seconds. A bomb on a foe moves with it. A seventh sets off the first. Holding for 0.4 seconds sets off all of them, 0.13 seconds apart.
-- **Dissection Room** grows from 6 to 15 meters by the first press and lasts 14 seconds at most. Cuts part scenery at once, but foes only take up to six stored cuts when it closes. Holding for 0.4 seconds trades places with a foe or a loose piece. You land only on a cell you could have walked to, or the trade fails.
-- **Undying Black Fire** keeps up to 26 patches for eight seconds each. It clings to a foe for six seconds and burns twice a second with dark damage. Water, ice and wind do not end it. It eats props and stone slowly.
-- **Thunder Coin** flies 45 to 90 meters and hits each foe on its line once, from 35% to 100% by charge. Walls do not stop it. The ground and the edge of the map do.
-- **Stone Shaping** gives thorns below 0.5 seconds, a fist below 1.3 seconds and a cannon after that. The cannon fires four shells where you look. All of it falls apart after seven seconds. It never makes a bridge, because damage must not open a way.
-- **March of Giants** sends five giants, 13 meters tall outdoors and 4.5 meters indoors, for 48 meters past you. Each footfall hurts the foes under it and digs a pit, though not under your feet. A foe can be stepped on again after 0.6 seconds. The giants do not block movement.
+- **Worldbreaker** reaches 22 to 62 meters by charge, before the caster's strength. It spreads as it goes and hits each foe once, from 100% down to 60% at its far end. Loose pieces and foes that are not bosses sway sideways for about three seconds. The camera does not tilt. With more than about a third of the charge and open sky, a wave 4 to 11 meters tall rises on each side 0.9 seconds later. Both run inward over the crack and crash together. A foe takes wave damage once, however many waves reach it, and is carried along unless it is a boss. The waves keep clear of the caster and break on walls and steep ground. Indoors there are none.
+- **Guardian Giant** takes 0.8 seconds to stand. A tap sweeps everything ahead within about 12 meters. Holding for 0.45 seconds brings the sword down for 1.7 times the damage and a crater. It stops enemy blows for 3 MP each and leaves when you put the spell away or cannot pay. Blows marked as certain pass through.
+- **No Mind** leaves your hands free for weapons and other spells. Each blow it slips costs 2 MP and gives 0.28 seconds of safety. A foe within 7 meters is struck back, at most every 0.35 seconds. Cast it again to end it for free. Certain blows and damage over time still hurt.
+- **Rubber World** leaves a bouncing field 6 to 17 meters wide for 6.5 seconds. Foes in it are thrown up three times and hurt a little at each landing. Bosses take the same three impacts while grounded. Enemy shots that enter go back.
+- **Bomb Touch** makes one bomb at a time. Press once to make it and once more, for free, to set it off. It waits as long as you like and moves with the foe that carries it. A common foe that carried it is gone without a body. It still counts as defeated once, with its usual reward. Foes within 1.9 meters take 0.3 of the blow. There is no fire and no rubble: stone, props and ground within reach vanish. Leaving the map loses the bomb.
+- **Dissection Room** grows from 8 to 22 meters by the first press and lasts 25 seconds at most. Cuts part scenery at once, but foes only take up to six stored cuts when it closes. Holding for 0.4 seconds trades places with a foe or a loose piece. You land only on a cell you could have walked to, or the trade fails.
+- **Undying Black Fire** burns a foe twice a second with dark damage until the foe is dead, wherever it goes. Water, ice and wind do not end it. A burning foe sets alight any foe that touches it after 0.6 seconds, and a patch catches any foe that steps in it, also one that was not fighting yet. New foes only catch fire within 45 meters of you. Looking costs 2% of your maximum HP each second on top of the MP. Your gaze closes before that could kill you, and Sandbox Free Magic waives it. The fire keeps up to 26 patches. A patch on the ground eats props and stone for 16 seconds and then only burns. A second cast adds to the same fire. Leaving the map ends it.
+- **Thunder Coin** flies up to 140 meters and hits each foe on its line once, from 35% to 100% by charge. Walls do not stop it. The ground and the edge of the map do.
+- **Stone Shaping** gives thorns below 0.5 seconds, a fist below 1.3 seconds and a cannon after that. The cannon fires four shells where you look. What you make stays until something breaks it. It blocks foes that are not bosses and their shots, but never you. A thorn breaks at the third shot, a cannon at the ninth and a fist at the thirteenth. Your own blades and blasts break it too. Up to six works stand at once and the oldest falls for a seventh. Rewind removes what was made in the time you undo, and leaving the map removes all of it. It never makes a bridge, because damage must not open a way.
+- **March of Giants** sends three ranks of seven giants, about 50 meters tall, for 110 meters past you. Indoors they are 4.5 meters tall and go 72 meters. Steam comes off them: foes within about a third of their height take 0.2 of a footfall twice a second. Only the first rank breaks ground and buildings. Each footfall hurts the foes under it and digs a pit, though not under your feet. A foe can be stepped on again after 0.6 seconds. The giants do not block movement.
 
 The extra MP for a stopped or slipped blow follows the actor's MP cost rate. It is paid per event, as are the gates and the repeats below.
 
@@ -344,9 +348,9 @@ The extra MP for a stopped or slipped blow follows the actor's MP cost rate. It 
 
 `combat/law-magic.js` holds the rules and `world/law-view.js` the looks. They are off in co-op and on a stage. None moves or holds a boss.
 
-- **Weight of the Sky** presses land level. The stretch follows your aim while you hold for up to 2.2 seconds. Its radius is three quarters of the wave radius, so 9 to 34.5 meters before the caster's strength. Foes in it are pinned, except bosses. It falls in 0.7 seconds after release and hits each foe once for 30% to 100% of 20 shares. The ground sinks 0.8 to 1.5 meters with a flat floor, and again when pressed again, up to 6 meters. A lake keeps its bank, so pressed land beside it stays dry. In the sandbox buildings are crushed from the top down. Loose pieces are held down for 1.8 seconds.
-- **Folded Space** takes you to the cell nearest to where you look that you could have walked to, up to 60 meters away and 48 cells around you. Walls, shut doors and events keep what they keep. Arriving hits foes within 2.6 meters for 3.5 shares and pulls those you left behind together. You are safe for 0.4 seconds. Hold for 0.45 seconds and pay 16 MP more for two gates that stand 40 seconds. Walk into one to come out of the other. You must step away before it takes you back. Shots go through as well, yours and theirs. Without the extra MP you go there yourself.
-- **Echoing Moment** leaves your hands free. Each attack is made again three times by after-images, 0.32 seconds apart, from where you made it. A weapon blow or shot repeats at 60% of its strength, charge included, and costs 3 MP for all its repeats. A burst counts as one attack. A weapon art or skill repeats at full strength and adds 1.5 times its MP and half its TP cost, as MP. A book spell that ends when released repeats twice at 60% damage, 0.8 seconds apart, for its base MP. Repeats hit whoever stands there by then. They never set off follow-ups, extra actions or an NPC's choice, and are not repeated themselves. Thrown items, held powers and spells that move you do not repeat. Cast it again to end it for free. It also ends when you cannot pay.
+- **Weight of the Sky** presses land level. The stretch follows your aim while you hold for up to 2.2 seconds. Its radius is three quarters of the wave radius, so 9 to 42 meters before the caster's strength. Foes in it are pinned, except bosses. It falls in 0.7 seconds after release and hits each foe once for 30% to 100% of 20 shares. The ground sinks 0.8 to 1.5 meters with a flat floor, and again when pressed again, up to 6 meters. A lake keeps its bank, so pressed land beside it stays dry. In the sandbox buildings are crushed from the top down. Loose pieces are held down for 1.8 seconds.
+- **Folded Space** takes you to the cell nearest to where you look that you could have walked to, up to 90 meters away and 48 cells around you. Walls, shut doors and events keep what they keep. Arriving hits foes within 2.6 meters for 3.5 shares and pulls those you left behind together. You are safe for 0.4 seconds. Hold for 0.45 seconds and pay 16 MP more for two gates that stand 90 seconds. Walk into one to come out of the other. You must step away before it takes you back. Shots go through as well, yours and theirs. Without the extra MP you go there yourself.
+- **Echoing Moment** leaves your hands free. Each attack is made again five times by after-images, 0.2 seconds apart, from where you made it. A weapon blow or shot repeats at full strength, charge included, and costs 4 MP for all its repeats. A burst counts as one attack. A weapon art or skill repeats at full strength and adds 1.5 times its MP and half its TP cost, as MP. A book spell that ends when released repeats five times at full strength, 0.6 seconds apart, for its base MP on top. Repeats hit whoever stands there by then. They never set off follow-ups, extra actions or an NPC's choice, and are not repeated themselves. Thrown items, held powers and spells that move you do not repeat. Cast it again to end it for free. It also ends when you cannot pay.
 
 ### Rewinding scenery with Time
 
@@ -363,8 +367,9 @@ Loose masonry, ground chunks, falling trees, airborne props and chips still in t
 **Against an enemy**, the book uses the caster's current stats on each hit. Cleave, Shrine, Armory, Flash, Punch, Heaven's Sword, Thousand Petals, No Mind and Dissection Room favor ATK and use target DEF. Other damaging book spells favor MAT and use target MDF.
 
 - Specialty power is 80% of the favored stat plus 20% of the other. Spell power averages that specialty with the higher of ATK and MAT.
-- For power P and defense D, one share is the larger of `400 × P / (100 + D)` and `4 × P − 2 × D`. This keeps high offense effective against moderate armor and allows some damage through heavy armor. Each contact multiplies this value by its share count before combat modifiers and rounding. Full Explosion has 24 shares, each Cleave stroke 5 and each Final Light tick 0.9. Fire, Wind, Singularity, Gather, Zenith and Nadir have separate early and full release strengths.
-- Bosses take the same shares as ordinary enemies. Their own defenses, resistances, phase rules and immunity to forced movement remain. Sea of Trees can squeeze them and Absolute Zero can build exposure without restraining them. Perfect Illusion uses the redirected attacker's own damage. Growth, Time, Return by Death and Perfect Illusion deal no direct spell damage.
+- For power P and defense D, one share is the larger of `400 × P / (100 + D)` and `4 × P − 2 × D`. This keeps high offense effective against moderate armor and allows some damage through heavy armor. Each contact multiplies this value by its share count before combat modifiers and rounding. A blow never takes less than its spell's part of the target's maximum HP, described below. Full Explosion has 24 shares, each Cleave stroke 5 and each Final Light tick 0.9. Fire, Wind, Singularity, Gather, Zenith and Nadir have separate early and full release strengths.
+- Every damaging book spell also has a **fate**: the part of the target's maximum HP that a blow of one whole share count takes. The larger of the two decides, so a weak caster is still overwhelming and a strong one never loses damage. A lesser blow, such as an early release or one tick, takes as much less. Elements, damage rates, guard, criticals, Grit, revival and immortal phases apply afterward as to any blow. Examples for a foe and a boss: Void 150% and 50%, Doom 200% and 50%, Heaven's Sword 150% and 45%, full Explosion 150% and 35%, one Cleave stroke 100% and 8%, Lightning 15% and 1.2%, one Final Light tick 15% and 1.5%. The [comparison table](benchmarks/spell-damage.csv) lists all of them.
+- Bosses take the same shares as ordinary enemies and a smaller fate. Their own defenses, resistances, phase rules and immunity to forced movement remain. Sea of Trees can squeeze them and Absolute Zero can build exposure without restraining them. Perfect Illusion uses the redirected attacker's own skill, with the least part given above. Stones that fall because of a spell do not use fate. Growth, Time, Return by Death and Perfect Illusion deal no direct spell damage.
 
 **Paid native attacks** in solo Chaos reward spending MP, TP or HP on a leader skill. For positive enemy HP damage or drain based on ATK or MAT, the target per cast is `4.5 + min(3, cooldown seconds × 0.5)` shares. MAT-only attacks use the magical share and ATK or mixed attacks use the physical share. Divide by repeats and random target draws. Each hit gains 90% of any shortfall from that target before elements, damage rates and guard. Stronger formulas keep their damage. Basic swings, weapon replacements, resource-based formulas, zero damage, items, healing, companions and enemy attacks receive no such bonus.
 
@@ -378,7 +383,7 @@ Impact controls wear. In Chaos, the leader's eligible native damage and drain fo
 
 **Blast destruction.** Explosion, Singularity, Gather, Zenith, Spear, a large Vermilion shot, Gaze, Nadir, Mind's heavy landings and a downward Punch use the same expanding wave for the animation and the scenery. Punch uses physical impact. The other nine use magical impact. Charge, pulse or thrown size and the caster's impact set the radius, up to 56 meters. The inner half can excavate a crater up to 28 meters in radius and 6 meters deep per blast. The inner three quarters strike masonry. The outer band hits props and trees. Material strength still matters. Gaze starts with surface blows before it breaks masonry. Enemy damage, MP and charge time keep each spell's own rules.
 
-At full charge, Explosion starts from a 34-meter wave before stat scaling. At level 1 with 10 ATK and MAT, the wave reaches 10.4 meters and the crater can reach 5.2 meters. At level 30 with 100 of each, they reach 34.2 and 17.1 meters in solo Chaos or 34 and 17 meters outside Chaos. In solo Chaos, the full crater includes foundations exposed by the inner wave. Exits and events keep their triggers. Uneven floors can change the shape of a crater. Stairs, looping ground and underwater beds use the rules below.
+At full charge, Explosion starts from a 46-meter wave before stat scaling. At level 1 with 10 ATK and MAT, the wave reaches 14.1 meters and the crater can reach 7 meters. At level 30 with 100 of each, they reach 46.3 and 23.1 meters in solo Chaos or 46 and 23 meters outside Chaos. In solo Chaos, the full crater includes foundations exposed by the inner wave. Exits and events keep their triggers. Uneven floors can change the shape of a crater. Stairs, looping ground and underwater beds use the rules below.
 
 **Worked example.** At level 1 with 10 ATK and 10 MAT, impact is about 0.306. One Cleave stroke deals about 1.225 wear to each intersected Chaos tile. A timber rail needs 1.2 and masonry needs 4. The first breaks in one stroke. The wall needs four strokes. One drawing holds up to three strokes, so that wall needs at least two drawings at these stats. Each stroke charges a given tile once, regardless of its width. Each ray stops at its first wall while physical impact is below 1.
 
@@ -494,6 +499,32 @@ Each new attack uses the enemy's current stats. For each relevant stat, intensit
 
 ### Solid scenery and interactive props
 
+In the forest, aim high at a branch or strike its roots from the side. The gap below a branch stays open. Vines follow the climbing route, and loose stones on the snow can break separately from the ground.
+
+A canopy bed has a low mattress, four posts and a fabric roof. A blow through the gap can miss even when the bed fills your view. In inns, shops and the station, freestanding cabinets, seats and food displays have their own damage. Framed pictures and fittings break with the wall that supports them.
+
+On the Croquet Grounds, aim above the path to hit the flower arch or to either side to hit its supports. Low attacks can pass through the opening. The bridge has two rows of breakable stone edging around the cobbled path. The pedestal, cloth and top of each banquet table belong to one object.
+
+In the library and dining rooms, books, charts, cups and scrolls can break independently of their supports. Pinned pages, sconces and wall reliefs come away with their own section of wall. In the sea rooms and caverns, target the rowboat, chests or rock formations separately. Destroying loose stones leaves the painted seabed underfoot.
+
+An overhead strand can be cut without sealing a passage. Blood on the floor or a raised slab follows that surface through destruction and rewind. Rewinding a nearby object leaves the active event page in control of any opening.
+
+At Ripon, aim for a single pew or altar to leave the other furnishings intact. The windows in the Sick Clock Tower and the stained glass above the throne break with the wall section behind them. In Queen’s Castle, break the throne first, then strike the exposed masonry. Rewinding restores the wall and the throne in reverse order. A change of event page still takes priority.
+
+Basement grilles can break without creating a floor across a drop. Loose sacks, barrels and pillars have their own targets. Wall shelves, portraits and clock faces stay with their supporting masonry. These objects use existing damage and MP rules.
+
+In Winterbell you can fire through the archways or aim higher to break the bell supports. The bells disappear with their tower and return on rewind. The character above the arch stays on the terrace when the tower breaks. The chest still uses its original event. You can break a railing beside a jetty without destroying the centre boards.
+
+Along the shore, boats, driftwood, mangroves and coral have separate targets. At the underwater temples a low shot passes through the opening beneath the lintel. The fairground bench, pennants and shop stalls can break without changing the story flags.
+
+At the abandoned station you can cut a carriage, its coupling or the engine independently. The open boarding lane has a roof you can hit overhead. A low shot through the opening can pass beneath it. Rewind restores broken cars and waits if a solid part would trap you. The passenger still controls the original interaction.
+
+In the castle, target a framed portrait, a suit of armour or a drape separately. In the Chaos Dungeon the stone towers sit on the supporting walls. A precise strike can break a tower without knocking out the wall. The snow-covered statue has a separate target from the pond beneath it.
+
+In the Crimean wards you can break individual chairs, sofas, desks, the wheelchair and other furniture. A single long meeting table breaks as one object. Walkable rugs stay underfoot. Metal stair treads and wooden balcony boards take local damage. The door event still controls the balcony exit. Shutters, lift surrounds, the café sign and its canopy break in sections with their supporting walls.
+
+On the white terraces, aim high to hit the arch above a passage or low to hit one of its piers. The opening and the original door still determine where you can travel. In the gardens, a mushroom cluster or a multi-tile fern has its own hit target. Breaking it leaves the neighboring plants alone unless the attack reaches them too. Time can restore these objects and their support surfaces.
+
 Painted blood and spills in the Isolation Room and Stomach lie on the surface. The stain itself does not block an ordinary dry floor. Underlying obstacles, region restrictions and event collision still apply. When an attack removes the floor, it takes the painted stain with it. Temporary blood from combat checks its support while time runs and clears when the ground moves out from under it.
 
 With solid artwork enabled, identified wooden walls have recessed plank joints. Four points of accumulated wall wear still break a section. Timber gives off splinters and brick gives off stone chips. A door can remain in the opening when its event controls travel. Rewind restores the boards with the wall.
@@ -558,6 +589,16 @@ In the Slaughterhouse, one tank includes its feet and fittings. Adjacent tanks, 
 
 ## World state and quest boundaries
 
+Strike the side of the Slaughterhouse conveyor or aim above its opening. Its belt keeps the original movement directions. Adjacent drum stacks break one column at a time. Breaking the containers leaves the pickup events intact. In the hedge maze, the bell, cross, timber supports and roof come down together. On a rooftop the belfry can break separately from the building. Door trim belongs to the surrounding wall and cannot grant passage through a locked event.
+
+In Lutwidge Town and Rabbit Kingdom you can walk under the lantern porches. Aim above the lane to take down a porch and its lamp together. Striking an inn wall takes the attached balcony section and roof with it. A break at the waterfront exposes the river beneath the house. The wagon events still control the wagons in the market.
+
+In the Fairy Tale Archive you can break each high stack of books without claiming the bookcase event below it. In Chaos Dungeon each stone angel rests on its own rooftop or ledge. Rewind restores a broken statue or shelf independently of its neighbours.
+
+Each hanging cage in the Chaos Dungeon can break on its own. Aim at its barred frame. The painted rows in front and behind it stay open. In industrial rooms you can hit the base or the shaft of a furnace or chimney. Both belong to the same structure. The route behind the shaft stays independent. Cabinet doors, panels and ducts break with their supporting wall. Breaking the fitting does not activate a switch, trigger a transfer or change a character's event page. Missing catwalk grates remain gaps.
+
+You can fire through the raised portcullis at Ox Ward University and the pointed arch in the Atrium. Aim higher to break the arch or hit one of its supports. At Hanover, a narrow hit can break a single section over the two lanes. Rewinding the hit restores that section. Breaking scenery uses the normal attack costs and leaves quest decisions with their original events.
+
 In the mansion, aim low to cut a web on the floor. Its entire pattern breaks together and the path stays open. Webs on a wall, window frames and garden arches follow damage to the wall beneath them. A cut through a hanging sack takes its wooden support with it. Adjacent racks are separate targets.
 
 In the garden dungeons each lily cluster can be hit separately. The pond remains when you cut a flower. Its water uses the same finite supply as other lakes. A painted garden pool gives no new swimming route. The original events still decide which portals work. Rewind brings back damaged scenery without changing the cost or power of a skill.
@@ -567,6 +608,20 @@ In the crypts, either end of a coffin hits the same casket. Aim low to break a s
 At Ship Graveyard the sails and mast share a damage target. Aim above the deck to cut the cloth or hit the mast at its foot. Rails, cargo, gratings and hull sections can break independently. The overhead canvas leaves the deck lanes open.
 
 In the Chaos Dungeon pasture the low wooden fence breaks one section at a time. The gate still uses its original event. Pails and tubs can break separately from the fence and from each other. Their contents do not refill the surrounding terrain.
+
+In the wards, a restraint chair breaks as one object. Cut one steel workbench section to leave the next section standing. Freestanding cabinets can break independently. Recessed shelves, portraits and tool racks come down with their wall. Rewind restores the corresponding object or wall. Loose stools and low spikes leave the existing walking lanes open. The attack costs and damage rules stay the same.
+
+In the palace, the handrail along a flight of stairs takes damage with its tread. The gallery railings, statues, lamps and folding screens have separate break points. Breaking a frame around an entrance leaves the original gate and its event in charge of travel.
+
+At a banquet, aim just above the counter to hit a dish or bottle. A wider attack can also hit the counter. A freestanding cake and its display stand break together. In the library, breaking a gallery post leaves the stairs and the wall behind it in place. Rewind restores broken props. The usual attack costs apply.
+
+In White Castletown, you can aim through the centre of each ice gate. Hit a side pillar or the arch overhead to shatter the frame. The original doorway events still determine where you can travel. Three staircases lead to the raised landing. The side rails break and rewind with their treads. Banners mounted on masonry come down with the wall.
+
+In the castle rooms, aim at the mattress, bedposts or canopy to break a bed. A shot through the open centre can reach a target behind it. At Ox Ward University a high strike can clip the angel's wings while a low strike beside its pedestal passes underneath. Each couch breaks as one piece. Seated characters keep their original events when their seat breaks or returns. The Sea Turtle Restaurant stools still leave the counter accessible. Pelts and rugs lie on the floor and share its damage. These objects add no spell cost, loot or quest progress.
+
+In the Duchess’s Mansion, striking a freestanding cage can bring down its chain and bars together. A recessed cage, mask or banner breaks with the wall behind it. Each cauldron and coffin can break separately. Floor links in Mystery Maze leave the original path open. Breaking scenery does not trigger the nearby events. Rewind restores the damaged pieces without granting a second interaction.
+
+In the snowfields, aim at a rock support or the ice overhead to break an arch. A swing through the opening should miss it. Snow on a path stays with the ground. Ice rising out of the water can break without removing the water underneath. Rewind restores each formation as a unit.
 
 In Mushroom Village the walls own their pitched roof sections. The racks, counters, fences and small markers have separate targets. In Winterbell a parasol, its table and the seats under it break together. The supporting terrace has its own damage state. Breaking any of these objects leaves event checks, dialogue and travel permissions with the original map.
 
@@ -587,6 +642,8 @@ At Ox Ward University, Winterbell and aboard ship, raised trim belongs to its wa
 On the long timber bridge, a narrow hit can break one rope section or end post. A stronger area hit can damage several sections and splinter the deck. The edge of a damaged plank stays connected to its neighbours so the crossing remains usable. Lake mist disperses on a positive hit and leaves the water, chests and encounters beneath it alone. Rewind brings the mist back. No extra MP charge applies to scenery.
 
 In the forest, aim at a palm's trunk or crown. A complete flytrap patch shares one damage target. A ground carrion flower can break separately, while flowers growing on a wall come down with the masonry. Small wildflowers follow the meadow's scorch, terrain and rewind effects. Fallen leaves and scattered pebbles stay on the ground. The sweet shop distinguishes loose sweets from wall decorations. Gullet ladders keep the original climb and event rules.
+
+At the red castle, break a stone rail or strike the paving between the rails. The gate still follows its original event. A hit through the gap under a garden arch can reach a foe beyond it. Aim higher to break the arch itself. Cut a mine grate without draining the pool beneath it. The same damage and rewind rules apply to visible rocks on dungeon paths, even when their original map marker was empty.
 
 In the miniature town, houses, hedges and the windmill can be broken separately. A large keep breaks as one building. Real castle walls and their mounted panels still share damage. Breaking a panel does not open a story door. In Queensland, aim low to hit a cabinet or a ride support and high to hit suspended seats or fabric. The open lanes and tent entrance stay clear. A broken counter does not change the original talk-across flag. Deep Sea picks have a narrow handle and a wider head. Removing a pick leaves its rocky support intact. These objects use the usual attack costs, damage and rewind rules.
 

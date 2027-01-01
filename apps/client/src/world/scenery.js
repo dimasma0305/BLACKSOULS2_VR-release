@@ -10,6 +10,7 @@ import { areaProfile } from './area-profiles.js';
 import { skyLook, sunDirection } from './skylook.js';
 import { RICH, richSurface } from './surface.js';
 import { Water } from './water.js';
+import { isBridgeDeckTile } from './bridges.js';
 import { Meadow, MEADOW, dice, groundPixels, lush, sow, sowBeds } from './meadow.js';
 import { POND } from './debris.js';
 import { Splashes } from './splash.js';
@@ -199,17 +200,21 @@ export class Scenery {
     if (this.shut) profile.outdoor = false;
     bakeBounce(grid, pixels);
     const bare = new Set(mesh.lyingCells || []);
+    // A bridge can sit over a shallow pool. Keep the water and its
+    // simulation under the paving, but don't grow reeds through it.
+    const deck = (x, y) => isBridgeDeckTile(grid.tile(x, y, 2), grid.tileset.tileset_names);
     for (const c of mesh.waters || []) if (isA5(c.id)) bare.add(c.x + c.y * grid.w);
     const tagged = (x, y) => grid.terrainTag(x, y) === 2;
     const beds = sowBeds(mesh.gardens || [], mesh.floorAt);
     const tufts = sow({ w: grid.w, h: grid.h, pixels, tagged, floorAt: mesh.floorAt, kind: profile.kind,
       max: Math.max(0, MEADOW.maxTufts - beds.length),
       open: (x, y) => (profile.outdoor || tagged(x, y)) && !isA1(grid.tile(x, y, 0)) && !mesh.isSolid(x, y) && !mesh.isPit(x, y) && !bare.has(x + y * grid.w) &&
-        !(profile.kind === 'snow' && !tagged(x, y)) });
+        !deck(x, y) && !(profile.kind === 'snow' && !tagged(x, y)) });
     const land = profile.outdoor && !loops && !profile.openSky ? landBeyond(grid, mesh) : null;
     if (profile.outdoor) this.castFrom(mesh.group, !loops);
     this.fill(mesh, grid, pixels, land, loops);
     if (profile.outdoor && profile.kind !== 'snow') for (const r of this.water?.reeds((x, z) => lush(x / T + 40, z / T + 9), dice) || []) {
+      if (deck(Math.floor(r.x / T), Math.floor(r.z / T))) continue;
       const k = dice(r.x * 90 | 0, r.z * 90 | 0, 5);
       tufts.push({ x: r.x / T, y: r.z / T, h: r.y / T, r: 74 + 60 * k, g: 96 + 38 * k, b: 40 + 12 * k, tall: 1.9 + 1.7 * dice(r.x * 90 | 0, r.z * 90 | 0, 6), turn: k * 40, flower: 0, rush: k > 0.76 });
     }

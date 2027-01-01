@@ -316,7 +316,11 @@ export class Chaos {
     // Breakables already tests the actual structure against the stroke.
     // Charging each hidden tile independently could open a hole in an
     // intact statue. Only vacate() releases the matching event pages.
-    if (m.joinedEvents?.size && events.some(e => e.tileId && m.joinedEvents.get(e.id) === e.tileId))
+    // Once vacate has released all joined pages, a subsequent hit may
+    // take out the masonry behind them. A page change or rewind puts
+    // the guard back. A floor never inherits damage from the furniture.
+    if (m.joinedEvents?.size && events.some(e => e.tileId && m.joinedEvents.get(e.id) === e.tileId &&
+        !(wall && power > 0 && this.passes(e))))
       return this.strike(events.filter(e => !e.tileId || m.joinedEvents.get(e.id) !== e.tileId),
         x, y, from, power, quiet, slice && wall);
     const hit = this.strike(events, x, y, from, power, quiet, slice && wall);

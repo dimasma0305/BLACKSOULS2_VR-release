@@ -74,11 +74,11 @@ function fitting(sheet, tile) {
 }
 
 test('wall furnishings stay inside the damage column for each tileset slot', () => {
-  for (const sheet of ['do2', '地中海Tile_C', 'TileE_exterior', 'B_おばけ改編③', '781c035dc5496cbcb657bcf6614820cd_7de2f85da276dda46891a8622757a406',
-    'VXTileD', 'VXTileE', 'InsideChai2', 'ラドウィッジ下層 (3)', 'Dungeon_C', 'Inside_B', 'Inside_C', 'tilec_interior', 'クリミア (6)',
-    'クイーン・ランド4', 'クイーン・ランド６', 'do8', '食肉園 (7)', 'ウィンターベル (1)',
-    'ビリングズゲート', 'InsideBhai2a2', 'Outside_C', 'FW_Horror_Tile-C', 'VXTileB', 'VXTileC', 'mapc_01',
-    'Outside_B', 'Dungeon_B', 'クリミア (5)', 'きのこTile03', 'do5', '少女の悪夢', 'ウィンターベル (7)', 'ウィンターベル (10)']) {
+  for (const sheet of ['フリッセル', 'TileE_interior2', 'do2', '地中海Tile_C', 'TileE_exterior', 'B_おばけ改編③', '781c035dc5496cbcb657bcf6614820cd_7de2f85da276dda46891a8622757a406',
+    'VXTileD', 'VXTileE', 'InsideChai2', 'ラドウィッジ下層 (3)', 'Dungeon_C', 'Inside_B', 'Inside_C', 'tilec_interior', 'クリミア (6)', 'evilcastle_B', 'ウィンターベル (9)',
+    'クイーン・ランド4', 'クイーン・ランド６', 'do8', '食肉園 (7)', 'ウィンターベル (1)', 'evilcastle_E',
+    'ビリングズゲート', 'InsideBhai2a2', 'Outside_C', 'FW_Horror_Tile-C', 'クインランド', 'VXTileB', 'VXTileC', 'mapc_01',
+    'Outside_B', 'Dungeon_B', 'クリミア (5)', 'きのこTile03', 'do5', '少女の悪夢', 'ウィンターベル (7)', 'ウィンターベル (10)', 'TileD_exterior1', 'InsideDhai2', 'InsideEhai2']) {
     for (let k = 0; k < 256; k++) {
       assert.equal(wallFixture(sheet, k), wallFixture(sheet, k + 768));
       if (wallFixture(sheet, k) === 'winter breach') {
@@ -87,6 +87,8 @@ test('wall furnishings stay inside the damage column for each tileset slot', () 
     }
   }
   assert.equal(wallFixture('mapc_01', 64), null);
+  for (const k of [6, 10, 11, 16, 18, 19, 24, 75, 76, 110, 111, 118, 119, 128, 129, 131])
+    assert.ok(fitting('B_おばけ改変①', k + 512).faces.length > 1);
   assert.equal(wallFixture('InsideBhai2a2', 110), null);
   assert.equal(wallFixture('ビリングズゲート', 166), null);
   assert.equal(fitting('VXTileC', 76).art.length, 1);

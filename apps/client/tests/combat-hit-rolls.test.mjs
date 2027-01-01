@@ -284,7 +284,7 @@ test('every damaging book spell can crit, while utility casts and falling rubble
     assert.equal(yes, c.share > 0, c.id);
     if (yes) count++;
   }
-  assert.equal(count, 47);
+  assert.equal(count, 46);
   const bolt = blowOf(cheatOf('wind'), 0.24);
   const hit = environmental => combat.applyUsableToEnemy(enemy, bolt, null, { canReflect: false, canCounter: false, environmental });
   assert.equal(hit(false), combat.computeDamage(actor, target, bolt, 2));

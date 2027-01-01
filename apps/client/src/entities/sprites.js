@@ -654,7 +654,11 @@ export class CharacterSprite {
       G.view?.mesh?.archLightAt?.(c.x, c.y);
     const mill = this.propGeometry && this.propProfile?.style === 'millSails' && G.view?.mesh?.millAt?.(c.x, c.y);
     const bell = this.propGeometry && this.propProfile?.style === 'cloisterBell' && G.view?.mesh?.bellMountAt?.(c.x, c.y);
-    const support = mill || bell;
+    const chime = c.characterName === '!$地中海ベル02';
+    const hook = c.isEvent && c.priorityType === 2 && (chime || c.characterName === 'ビル') &&
+      G.view?.mesh?.carillonAt?.(c.x, c.y);
+    const mount = hook && chime !== !!hook.perch && hook;
+    const support = mill || bell || (chime && mount?.owner);
     const breaks = support && G.combat?.breakables;
     const hidden = !this.mesh || characterHidden(c) || !!(sconce && G.combat?.breakables?.gone?.(c.x, c.y)) ||
       !!(breaks && breaks.state.get(breaks.key(support))?.broken) ||
@@ -689,7 +693,15 @@ export class CharacterSprite {
       if (freestanding && this.spot && this.spot.side !== 'top' && !this.spot.about) this.spot = null;
       this.inDoorway = !!this.mapInfo.isDoorway?.(cx, cy);
     }
-    const spot = sconce || this.spot;
+    // Keep the original animation and event coordinates. On a broken
+    // tower the perched character stands on the terrace until restored.
+    let spot = sconce || this.spot;
+    if (mount && !carried && !carrying && !fl) {
+      const damage = G.combat?.breakables;
+      const down = mount.perch && damage?.state.get(damage.key(mount.owner))?.broken;
+      const rise = down ? 0 : mount.bar - (chime ? this.bodySize[1] : 0);
+      spot = { side: 'top', x: cx + 0.5, z: mount.owner.y + 0.5, y: mount.owner.base + rise / T };
+    }
     // flat on a block's face; in front of an upright picture it still turns to the viewer
     const flatSpot = !!spot && spot.side !== 'top' && !spot.free && !spot.about;
     let wx, wz, wy;

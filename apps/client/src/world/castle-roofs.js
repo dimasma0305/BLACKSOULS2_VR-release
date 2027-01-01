@@ -1,5 +1,46 @@
 import { drawRoof } from './roof-lines.js';
 
+// Beyond the two front turrets, a single keep drawing wraps across both
+// halves of this sheet. Only the solid portions support roofs. A gap in
+// the drawing is never a licence to fill a walkable cell.
+function keepWings(grid, panels, eligible, caps, layer, x, y) {
+  const { w } = grid, base = (layer - 5) * 256;
+  if (x < 0 || y < 0 || !grid.valid(x + 13, y + 14)) return;
+  const painted = [];
+  for (let v = 0; v < 15; v++) for (let u = 0; u < 14; u++) {
+    const t = grid.tile(x + u, y + v, 2);
+    if (t === base + (u < 8 ? u : u + 120) + (v + 1) * 8)
+      painted.push(x + u + (y + v) * w);
+  }
+  if (painted.length < 200) return;
+  for (const [u, v] of [[-2, 14], [0, 13], [0, 14], [16, 14], [17, 14]]) {
+    if (!grid.valid(x + u, y + v)) continue;
+    const t = grid.tile(x + u, y + v, 2);
+    if (t === base + 120 && grid.flag(t) & 16) caps.add(x + u + (y + v) * w);
+  }
+  const remaining = new Set();
+  for (const i of painted) {
+    if (panels.has(i)) continue;
+    if (grid.anyPassable(i % w, Math.floor(i / w))) caps.add(i);
+    else if (eligible(i)) remaining.add(i);
+  }
+  for (const first of remaining) {
+    const left = first % w, top = Math.floor(first / w);
+    let width = 1, depth = 1;
+    while (width < 4 && remaining.has(first + width)) width++;
+    const row = Array.from({ length: width }, (_, j) => first + j);
+    while (row.every(i => remaining.has(i + depth * w))) depth++;
+    const cells = [], run = { cells, layer, castle: 'red', wing: true };
+    for (let r = 0; r < depth; r++) for (let c = 0; c < width; c++) {
+      const i = left + c + w * (top + r);
+      remaining.delete(i);
+      cells.push(i);
+      const height = (u, v) => 0.19 + 1.28 * Math.min(c + u, width - c - u, r + v, depth - r - v);
+      panels.set(i, { run, column: c, row: r, height, rise: u => height(u, 0.5) });
+    }
+  }
+}
+
 // Each of these turrets has a two-column crown followed by a variable
 // number of masonry courses. A single drawing can span both an autotile
 // wall and a mass built from upper-layer art. Never fill its star rows.
@@ -69,6 +110,7 @@ export function castleRoofs(grid, panels, eligible) {
         const middle = 1.5 - (i % w - x);
         panels.set(i, { run, middle, column: i % w - x, rise: u => 0.16 + (1.5 - Math.abs(u - middle)) * 1.42 });
       }
+      keepWings(grid, panels, eligible, caps, layer, x - 5, y - 9);
     }
   }
   return caps;
@@ -107,6 +149,18 @@ export function drawCastleRoof(panel, x, y, size, roof, stone, snow, quad) {
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
     quad(stone, [top[i], base[i], base[j], top[j]], [0.81, 0.47, 0.47, 0.81], sides[i]);
+  }
+  if (run.wing) {
+    const centre = point(0.5, 0.5, height(0.5, 0.5));
+    for (let i = 0; i < 4; i++) {
+      const a = top[i], b = top[(i + 1) % 4];
+      const dx = b[0] - a[0], dz = b[2] - a[2], dy = b[1] - a[1];
+      const lift = 2 * centre[1] - a[1] - b[1];
+      const nx = -dx * dy - dz * lift, nz = -dz * dy + dx * lift;
+      const len = Math.hypot(nx, size * size, nz);
+      quad(roof, [a, b, centre, centre], [1, 1, 0.91, 0.91], [nx / len, size * size / len, nz / len]);
+    }
+    return;
   }
   const corner = row === 0 || row === run.cells.length / 2 - 1;
   const pitch = height(1 - column, row ? 0 : 1) - 0.2;

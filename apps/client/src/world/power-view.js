@@ -7,6 +7,7 @@ import { clamp01 } from './great-forms.js';
 import { FACING, PLAIN, paint } from './spell-paint.js';
 import { smooth } from './cheat-forms.js';
 
+const OUT = new THREE.Vector3(0, 0, 1);
 const C = hex => new THREE.Color(hex), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m4 = new THREE.Matrix4(), one = new THREE.Vector3(), AHEAD = new THREE.Vector3(0, 0, -1), Z = new THREE.Vector3(0, 0, 1);
 const set = (m, k, v) => { m.material.uniforms[k].value = v; };
 const merged = parts => { const g = mergeGeometries(parts.map(p => { const q = p.index ? p.toNonIndexed() : p; q.deleteAttribute('uv'); return q; })); g.computeVertexNormals(); return g; };
@@ -26,7 +27,7 @@ const orb = (v, a, b, dark = 0) => {
 const NOTHING = new THREE.DataTexture(new Uint8Array([40, 40, 40, 255]), 1, 1); NOTHING.needsUpdate = true;
 const shade = (a, b, map) => {
   const m = paint(`varying vec3 on; varying vec2 at2; varying float edge, away; void main() { on = position; at2 = uv; vec3 p = position; float lag = smoothstep(0.55, 0.0, position.y) * 0.1; p.xz += lag * vec2(sin(t * 3.0 + position.y * 9.0 + seed), cos(t * 2.6 + position.y * 7.0 + seed)); vec4 mv = modelViewMatrix * vec4(p, 1.0); edge = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz))); away = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    `uniform sampler2D skin; varying vec3 on; varying vec2 at2; varying float edge, away; void main() { float solid = texture2D(skin, at2).a, clear = smoothstep(0.7, 1.9, away); if (solid < 0.25 || clear < 0.01) discard;
+    `uniform sampler2D skin; varying vec3 on; varying vec2 at2; varying float edge, away; void main() { float solid = texture2D(skin, at2).a, clear = smoothstep(1.0, 3.4, away); if (solid < 0.25 || clear < 0.01) discard;
       vec3 px = texture2D(skin, at2).rgb; float n = fbm(on * vec3(4.0, 3.0, 4.0) + vec3(seed, -t * 1.1, 0.0)), come = rise * 1.25 - on.y / tall; if (come < 0.18 * n) discard;
       float lum = max(dot(px, vec3(0.3, 0.6, 0.1)), 0.7 * px.r), fray = smoothstep(0.24, 0.0, come - 0.1 * n) * step(rise, 0.995) , eyes = smoothstep(0.62, 0.9, lum) * step(tall * 0.72, on.y);
       vec3 c = vec3(0.012, 0.007, 0.024) + ca * (0.015 + 0.75 * lum * lum) + ca * pow(edge, 4.0) * (0.35 + 0.8 * n) + cb * fray * 1.4 + cb * eyes * 0.7 + vec3(0.9, 0.8, 1.0) * hurt * 0.6; float k = clear * open * (0.93 - 0.35 * smoothstep(0.35, 0.75, n) * smoothstep(tall * 0.3, 0.0, on.y)), v = k; OUT; }`, { ca: a, cb: b, rise: 1, tall: 1.8, hurt: 0, seed: Math.random() * 9 }, { depthWrite: true });
@@ -117,18 +118,20 @@ export const powerLooks = ({ circle, streak, flock, jag, crackle, gust, lance })
   // shadows out of the ground (s.list: [{ worldPos(), geo, map, h, t, dir, swing, hurtT, life }])
   army(v, s) {
     const g = new THREE.Group(), here = new THREE.Vector3(), list = s.list.map(q => {
-      const body = v.mesh(q.geo || knight(v), shade(s.ca, s.cb, q.geo && q.map), 882), pool = v.mesh(v.square, paint(PLAIN, 'varying vec2 at; void main() { float r = length(at), n = fbm(vec3(at * 3.0, t * 0.5)), k = smoothstep(1.0, 0.35, r + 0.35 * n) * open * 0.92, v = k; vec3 c = vec3(0.006, 0.003, 0.012) + ca * smoothstep(0.18, 0.0, abs(r + 0.3 * n - 0.72)) * 0.8 * light; OUT; }', { ca: s.ca }), 879), smoke = v.motes('rise', { count: 26, size: 0.1, reach: 0.4, high: 1.5, rate: 0.5, stretch: 0.03, a: s.ca, b: C(0x140822) });
-      pool.rotation.x = -Math.PI / 2; set(body, 'tall', q.geo ? q.h : 1.9); const o = new THREE.Group(); o.add(pool, body, smoke); o.body = body; o.pool = pool; o.smoke = smoke; g.add(o); return o;
+      const body = new THREE.Group(), pool = v.mesh(v.square, paint(PLAIN, 'varying vec2 at; void main() { float r = length(at), n = fbm(vec3(at * 3.0, t * 0.5)), k = smoothstep(1.0, 0.35, r + 0.35 * n) * open * 0.92, v = k; vec3 c = vec3(0.006, 0.003, 0.012) + ca * smoothstep(0.18, 0.0, abs(r + 0.3 * n - 0.72)) * 0.8 * light; OUT; }', { ca: s.ca }), 879), smoke = v.motes('rise', { count: 26, size: 0.1, reach: 0.4, high: 1.5, rate: 0.5, stretch: 0.03, a: s.ca, b: C(0x140822) });
+      pool.rotation.x = -Math.PI / 2; const o = new THREE.Group(); o.add(pool, body, smoke); o.body = body; o.pool = pool; o.smoke = smoke; g.add(o); return o;
     }), ring = wave(v, s, 9);
     g.add(ring);
     g.step = (dt, o) => {
-      const k = span(o, 0.05, 0.6); v.tick(g, o.t, k); ring.visible = o.t < 1.4; set(ring, 'go', clamp01(o.t / 1.2));
+      const k = span(o, 0.05, 0.6); g.visible = !o.hushed; if (!g.visible) return; v.tick(g, o.t, k); ring.visible = o.t < 1.4; set(ring, 'go', clamp01(o.t / 1.2));
       list.forEach((m, i) => {
         const q = o.list[i]; if (!q) { m.visible = false; return; }
+        // (its own outline comes when its picture has been read)
+        if (!m.skin || m.geo !== q.geo) { if (m.skin) m.body.remove(m.skin); m.geo = q.geo; m.skin = v.mesh(q.geo || knight(v), shade(s.ca, s.cb, q.geo && q.map), 882); set(m.skin, 'tall', q.geo ? q.h : 1.9); for (const [n, x] of Object.entries({ t: o.t, open: k })) set(m.skin, n, x); m.body.add(m.skin); m.pool.size = Math.max(1, (q.r || 0.35) / 0.4); }
         q.worldPos?.(here); m.position.copy(here).sub(g.position); m.position.y += 0.03; const up = smooth(q.t / 1.1), dead = q.life > 0 ? 1 : Math.max(0, 1 - q.hurtT / 0.7);
         m.visible = dead > 0; const lunge = Math.sin(clamp01(q.swing / 0.34) * 3.1416), walk = Math.sin(o.t * 7 + (q.bob || 0));
         m.rotation.y = q.dir || 0; m.body.position.set(0, (up - 1) * 0.35 + 0.035 * walk, lunge * 0.55); m.body.rotation.set(lunge * 0.4, 0, 0.03 * walk);
-        set(m.body, 'rise', up * dead); set(m.body, 'hurt', Math.exp(-q.hurtT * 9)); m.pool.scale.setScalar(0.35 + 0.6 * (1.4 - 0.4 * up)); set(m.pool, 'open', k * dead); set(m.smoke, 'open', k * dead * 0.8);
+        set(m.skin, 'rise', up * dead); set(m.skin, 'hurt', Math.exp(-q.hurtT * 9)); m.pool.scale.setScalar((m.pool.size || 1) * (0.35 + 0.6 * (1.4 - 0.4 * up))); set(m.pool, 'open', k * dead); set(m.smoke, 'open', k * dead * 0.8);
       });
     };
     return g;
@@ -161,15 +164,21 @@ export const powerLooks = ({ circle, streak, flock, jag, crackle, gust, lance })
     };
     return g;
   },
+  // (a mark seen from afar: a dark coin with a bright rim and a bolt on it, so that it can be told from grass and from sky alike)
   // a knife on its way or where it stuck, its mark about it (s.way, s.set) - or oneself come to it (s.jump)
   kunai(v, s) {
-    const g = new THREE.Group(), blade = v.mesh(knife(v), steel(s.ca, s.cb), 884), sign = circle(v, s.ca, s.cb, { arms: 3, seed: 50, runes: 16, spin: 1.2 }), beam = glowing(v, s.ca, s.cb, 0.5), bolts = [0, 1, 2, 3, 4, 5, 6, 7].map(() => jag(v, s.ca)), ring = wave(v, s, 3.4), tail = streak(v, s.ca, s.cb, 889); ring.position.y = 0.06;
-    g.add(blade, sign, beam, ring, tail, ...bolts);
+    const g = new THREE.Group(), blade = v.mesh(knife(v), steel(s.ca, s.cb), 884), sign = circle(v, s.ca, s.cb, { arms: 3, seed: 50, runes: 16, spin: 1.2 }), beam = glowing(v, s.ca, s.cb, 0.5), bolts = [0, 1, 2, 3, 4, 5, 6, 7].map(() => jag(v, s.ca)), ring = wave(v, s, 3.4), tail = streak(v, s.ca, s.cb, 889), far = circle(v, s.ca, s.cb, { arms: 3, seed: 50, runes: 16, spin: 0.8, order: 892 }), pin = v.mesh(v.square, paint(FACING, `varying vec2 at;
+      float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, w = b - a; return length(q - w * clamp(dot(q, w) / dot(w, w), 0.0, 1.0)); }
+      void main() { float r = length(at); if (r > 1.0) discard; float d = min(seg(at, vec2(0.16, 0.56), vec2(-0.2, 0.02)), min(seg(at, vec2(-0.2, 0.02), vec2(0.2, 0.0)), seg(at, vec2(0.2, 0.0), vec2(-0.16, -0.56))));
+        float v = smoothstep(0.13, 0.07, d) + smoothstep(0.08, 0.03, abs(r - 0.8)) + 0.35 * open * smoothstep(1.0, 0.7, r), k = clamp(max(v, 0.62 * smoothstep(0.88, 0.82, r)), 0.0, 1.0) * light; vec3 c = mix(ca, cb, 0.35 + 0.65 * open); v *= light; OUT; }`, { ca: s.ca, cb: s.cb }), 893); ring.position.y = 0.06;
+    // (the sign seen from afar and through walls, for as long as the spell is in the hand)
+    far.material.depthTest = pin.material.depthTest = false; g.add(blade, sign, beam, ring, tail, pin, far, ...bolts);
     g.step = (dt, o) => {
       const k = span(o, 0.05, 0.3); v.tick(g, o.t, k); blade.visible = !o.jump; blade.quaternion.setFromUnitVectors(AHEAD, v1.copy(o.way).normalize()); if (!o.set) blade.rotateZ(o.t * 26); blade.scale.setScalar(1.25);
       sign.visible = beam.visible = !!o.set && !o.jump; sign.scale.setScalar(0.34 + 0.05 * Math.sin(o.t * 4)); sign.quaternion.copy(blade.quaternion); beam.scale.setScalar(0.35 + 0.12 * Math.sin(o.t * 5));
       tail.visible = !!o.v && !o.set; if (o.v) { const u = tail.material.uniforms; u.from.value.copy(o.v).multiplyScalar(-Math.min(0.09, o.t)); u.to.value.set(0, 0, 0); u.wide.value = 0.06; }
       ring.visible = !!o.jump; set(ring, 'go', clamp01(o.t / 0.4));
+      far.visible = pin.visible = !!o.shown && !o.jump || o.t <= 0.1; if (far.visible) { const big = Math.max(0.35, (o.off || 0) * 0.05) * (o.aimed ? 1.6 + 0.15 * Math.sin(o.t * 9) : 1); pin.scale.setScalar(big * 0.55); set(pin, 'open', o.aimed ? 1 : 0); far.quaternion.setFromUnitVectors(OUT, v1.copy(o.look || OUT).normalize()); far.scale.setScalar(big); set(far, 'open', k); }
       bolts.forEach((m, i) => { m.visible = !!o.jump || !!o.set && i < 2; const a = i * 0.785 + Math.floor(o.t * 15) * 0.6, r = o.jump ? 1.1 + 1.7 * clamp01(o.t * 5) : 0.35; m.position.set(0, o.jump ? 0.1 : 0, 0); m.material.uniforms.to.value.set(Math.cos(a) * r, o.jump ? 0.3 + 0.8 * Math.abs(Math.sin(i * 2.3)) : Math.sin(a * 2) * 0.25, Math.sin(a) * r); set(m, 'wide', o.jump ? 0.07 : 0.02); set(m, 'wild', o.jump ? 0.4 : 0.12); crackle(m, o.t, i, k * (o.jump ? 1 : 0.6)); });
     };
     return g;

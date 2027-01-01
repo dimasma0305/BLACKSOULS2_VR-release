@@ -9,7 +9,7 @@ import { clamp01 } from '../world/great-forms.js';
 import { blastRadii, footprint } from '../game/destruction-library.js';
 import { POWERS, right } from './power-magic.js';
 import { V, at3, every, grown, toHand } from './cheat-tools.js';
-import { levy } from './legend-magic.js';
+import { levy } from './cheat-cost.js';
 
 const strength = c => footprint(spellType(c));
 const still = me => !!me.combat.fracture?.active;
@@ -24,10 +24,10 @@ const ECHOED = new Set(['fire', 'wind', 'spear', 'void', 'beam', 'tide', 'heaven
 // A move of the player's just made is made again, `echoes` times, by the after-images that stand about the place. deed(k): the move, at k
 // of its strength. cost: MP on top of the toll - a number or, asked for as the first of them comes, a function. burst: one of many shots,
 // which are paid for together. True: it will be
-export function again(me, deed, { at = me.head(), way = me.ray().d, plane = null, kind = 'cut', cost = 0, burst = false, gap, times } = {}) {
+export function again(me, deed, { at = me.head(), way = me.ray().d, plane = null, kind = 'cut', cost = 0, burst = false, gap } = {}) {
   const s = me.echo;
   if (!s || s.gone || s.spent || me.looping || !me.on) return false;
-  const c = s.c, n = times || c.echoes, wait = gap || c.gap, more = burst && me.castClock - s.shot < 0.25, o = { at: at3(at), way: way.clone(), a: Math.atan2(way.x, way.z), plane, kind }, move = { paid: more };
+  const c = s.c, n = c.echoes, wait = gap || c.gap, more = burst && me.castClock - s.shot < 0.25, o = { at: at3(at), way: way.clone(), a: Math.atan2(way.x, way.z), plane, kind }, move = { paid: more };
   if (burst) s.shot = me.castClock;
   for (let i = 1; i <= n; i++) me.after(i * wait, () => {
     if (me.echo !== s || s.gone || s.spent || me.combat.playerDead || move.over) return;
@@ -57,7 +57,7 @@ export function repeats(me, s, a, deeds) {
     Object.assign(o, at, { by: own, part: k, gone: false, held: begins, spent: false, life: Infinity });
     if (begins) D.begin(own, o, own.aim()); o.held = false; D.release?.(own, o, own.aim());
     if (o.life === Infinity && !o.goes) me.fade(o);
-  }, { kind: 'spell', cost: Math.round(s.c.mp * 0.5) * 2, gap: me.echo.c.slow, times: 2 });
+  }, { kind: 'spell', cost: Math.round(s.c.mp * 0.5) * 2, gap: me.echo.c.slow });
 }
 
 // ---- place that is folded ------------------------------------------------------------------------------------------------------

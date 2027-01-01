@@ -1,9 +1,23 @@
 import { F, isWallType } from './tiles.js';
+import { snowCover, snowfield } from './snowfield.js';
+import { manor, chains } from './manor.js';
+import { insideSheet } from './inside.js';
+import { regalSheet } from './regal.js';
+import { hallSheet } from './frost-hall.js';
+import { quadSheet } from './quad.js';
+import { foundrySheet, foundrySurface } from './foundry.js';
 
 export const lutwidge = 'ラドウィッジ下層 (3)';
 export const works = 'InsideChai2';
 export function fixtureSheet(sheet) {
-  return sheet === works || sheet === lutwidge || sheet === 'VXTileD' || sheet === 'VXTileE' ||
+  if (sheet === 'B_おばけ改編③' || sheet === '食肉園 (7)' || sheet === '食肉園 (5)' ||
+      sheet === '病棟' || sheet === '古い羊の店') return true;
+  if (sheet === 'B_おばけ改変②' || sheet === '子供部屋 (2)') return true;
+  if (sheet === '食肉園 (8)') return true;
+  if (sheet === 'Inside_B' || sheet === 'TileE_interior2') return true;
+  if (foundrySheet(sheet) || sheet === 'VXTileC' || sheet === 'クリミア (6)') return true;
+  if (sheet === hallSheet || sheet === regalSheet || sheet === quadSheet) return true;
+  return sheet === insideSheet || sheet === manor || sheet === chains || sheet === works || sheet === lutwidge || sheet === 'FW_Horror_Tile-C' || sheet === 'クインランド' || sheet === 'VXTileD' || sheet === 'VXTileE' ||
     sheet === 'Outside_B' || sheet === 'ウィンターベル (1)' || sheet === 'クリミア (5)';
 }
 
@@ -11,6 +25,39 @@ export function fixtureSheet(sheet) {
 // Ignore the wall versions here, where the same art spans several courses.
 export function millSurface(grid, x, y, tile) {
   const sheet = grid.tileset.tileset_names[5 + (tile >> 8)], k = tile & 255;
+  if (foundrySheet(sheet)) return foundrySurface(grid, x, y, tile);
+  if (sheet === quadSheet) {
+    const floor = grid.tile(x, y, 0);
+    if (k === 153 && grid.tile(x, y - 1, 2) === tile + 16) return 'empty fence margin';
+    if ([189, 190, 191, 197].includes(k) && (floor >= 3200 && floor < 3296 ||
+        floor === 4064 && grid.tile(x, y, 1) === 3920)) return 'nest litter';
+    if ((k === 252 || k >= 227 && k <= 229 && floor === 4092) && grid.anyPassable(x, y)) return 'stone landing';
+  }
+  if (sheet === regalSheet && grid.anyPassable(x, y) && !isWallType(grid.tile(x, y, 0))) {
+    if ([16, 17, 18, 19, 24, 25, 26, 27].includes(k)) return 'hide rug';
+    if ([99, 100, 107, 108].includes(k)) return 'woven rug';
+  }
+  if (sheet === hallSheet) {
+    if ([234, 235, 236, 242, 243, 244].includes(k) && grid.anyPassable(x, y)) return 'ice carpet';
+    if (k === 10 && grid.anyPassable(x, y)) return 'ice landing';
+    if ([8, 9, 11, 12, 16, 17, 19, 20, 24, 28].includes(k) && grid.tile(x, y, 0) === 1559)
+      return 'ice stair surface';
+  }
+  if (sheet === insideSheet) {
+    if (k === 204) return 'empty boiler margin';
+    if (k === 207 && grid.anyPassable(x, y) && !isWallType(grid.tile(x, y, 0))) return 'broken masonry foot';
+  }
+  if (sheet === chains && k >= 128 && k <= 146 && k % 8 < 3 && !(grid.flag(tile) & (F.STAR | F.ALL)) && !isWallType(grid.tile(x, y, 0)))
+    return 'ritual circle';
+  if (sheet === manor && !isWallType(grid.tile(x, y, 0)) && grid.anyPassable(x, y)) {
+    if (k === 81 || k === 82) return 'cage shadow';
+    if (k >= 26 && k <= 28) return 'scattered soot';
+  }
+  if (sheet === snowfield && snowCover(sheet, tile, grid.flag(tile)) && !isWallType(grid.tile(x, y, 0))) return 'snow cover';
+  if (sheet === 'FW_Horror_Tile-C' && !isWallType(grid.tile(x, y, 0))) {
+    if (k === 124 && grid.flag(tile) & F.STAR) return 'floor spatter';
+    if (k === 166 && grid.anyPassable(x, y)) return 'scattered eyes';
+  }
   if (sheet === works) {
     if (k === 184) return 'empty ceiling margin';
     if ([114, 115, 116, 122, 123, 124].includes(k)) return 'doorway backing';

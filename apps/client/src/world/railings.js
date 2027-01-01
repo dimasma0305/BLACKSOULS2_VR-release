@@ -94,7 +94,7 @@ export function paintRail(ctx, x, y, finish, post) {
 
 // u follows the edge, v goes up, w is the outward normal. Each side owns
 // its posts so a lone surviving span is supported at both ends.
-export function railing(buf, x, y, east, start, end, T, postUV, barUV, bridge = false, leg = 0) {
+export function railing(buf, x, y, east, start, end, T, postUV, barUV, bridge = false, leg = 0, corner = false) {
   const point = (u, v, w) => [
     (x + (east ? 1 + w : u)) * T, start + (end - start) * u + v * T, (y + (east ? 1 - u : 1 + w)) * T,
   ];
@@ -111,6 +111,11 @@ export function railing(buf, x, y, east, start, end, T, postUV, barUV, bridge = 
     buf.quad([e, f, b, a], uv, side, east ? [0, 0, 1] : [-1, 0, 0]);
     buf.quad([d, c, g, h], uv, side, east ? [0, 0, -1] : [1, 0, 0]);
   };
+  if (corner) {
+    box(-0.063, 0.063, -0.19, 0.62, 0.063, false);
+    box(-0.081, 0.081, 0.58, 0.66, 0.081, false);
+    return;
+  }
   if (bridge) box(0, 1, -0.18, 0.03, 0.11, false);
   if (leg) {
     box(0.422, 0.578, -leg, -0.17, 0.079, false);

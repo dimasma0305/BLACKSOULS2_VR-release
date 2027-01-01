@@ -62,6 +62,7 @@ test('the ten are all there, and none moves a boss, holds one, or leaves anyone 
     const w = world(t), e = w.enemy(8, 6), boss = w.enemy(9, 7, { boss: true }); let held = false;
     w.cast(id, 2, 0.5); w.run(0.6, true); w.run(0.2); w.run(0.1, true); w.run(2.5, false, () => { held ||= !!boss.swept || boss.lift > 0; });
     w.combat.ready = null; w.player.mp = 0; w.run(60);
+    if (['pyre', 'bomb', 'forge'].includes(id)) w.cheat.clear(); // (both stay until they have done their work)
     assert.ok(!held, `${id} held the boss`); assert.deepEqual([boss.fx, boss.fy], [9, 7], id);
     assert.ok(!e.swept, `${id} left a foe held`); assert.equal(w.cheat.live.length, 0, id); assert.equal(w.cheat.trance, null); assert.equal(w.cheat.armed.length, 0);
     if (id !== 'chamber') assert.deepEqual([w.pc.fx, w.pc.fy], [3, 6], id);
@@ -73,8 +74,15 @@ test('none of the ten goes off in co-op, or costs anything there', t => {
 });
 
 test('Worldbreaker: a wide blow ahead, once for each foe, nothing behind', t => {
-  const w = world(t), near = w.enemy(6, 6), side = w.enemy(8, 7), back = w.enemy(1, 6); w.cast('rift', 1.7, 4);
+  const w = world(t), near = w.enemy(6, 6), side = w.enemy(8, 7), back = w.enemy(1, 6); w.cheat.open = () => false; w.cast('rift', 1.7, 4);
   assert.equal(hits(w, near).length, 1); assert.equal(hits(w, side).length, 1); assert.equal(hits(w, back).length, 0);
+});
+
+test('Worldbreaker: under the sky the sea comes in from both sides, hits each foe once more and carries it, but no boss and not its caster', t => {
+  const w = world(t, Array(50).fill('.'.repeat(60))), c = cheatOf('rift'); w.cheat.open = () => true; Object.assign(w.pc, { fx: 10, fy: 25 }); Object.assign(w.look, { x: 30, y: 25 });
+  const a = w.enemy(20, 18), b = w.enemy(20, 32), boss = w.enemy(21, 31, { boss: true }), back = w.enemy(6, 25); for (const e of [a, b, boss, back]) e.battle = {}; w.cast('rift', 1.7, 1); const sea = w.cheat.live.filter(s => s.form === 'surge'); assert.equal(sea.length, 2); assert.ok(sea[0].dz * sea[1].dz < 0, 'from the left and from the right'); assert.ok(sea.every(s => s.high > 8));
+  const seas = e => hits(w, e).filter(h => h.el === cheatOf('tide').element).length, hp = w.player.hp; w.run(6); for (const e of [a, b, boss]) assert.equal(seas(e), 1); assert.equal(hits(w, back).length, 0); assert.ok(a.fy > 19 && b.fy < 31, `carried in: ${a.fy} ${b.fy}`); assert.deepEqual([boss.fx, boss.fy], [21, 31]); assert.deepEqual([w.pc.fx, w.pc.fy, w.player.hp], [10, 25, hp]); w.run(4); assert.equal(w.cheat.live.length, 0);
+  const v = world(t, Array(50).fill('.'.repeat(60))); v.cheat.open = () => false; Object.assign(v.pc, { fx: 10, fy: 25 }); Object.assign(v.look, { x: 30, y: 25 }); v.cast('rift', 1.7, 1); assert.ok(!v.cheat.live.some(s => s.form === 'surge'), 'not under a roof'); void c;
 });
 
 test('Guardian Giant: a tap sweeps, a press smashes, a blow it stops costs MP, and without MP it is gone', t => {
@@ -105,13 +113,15 @@ test('Rubber World: what stands on it is thrown up and hurt a little each time, 
   w.run(6); assert.ok(!e.swept); assert.equal(e.lift || 0, 0);
 });
 
-test('Bomb Touch: each bomb is paid, setting them off is free, the seventh pushes out the first', t => {
-  const w = world(t), c = cheatOf('bomb'), e = w.enemy(8, 6); w.cast('bomb', 0.1, 0.5); assert.equal(w.player.mp, 1000 - c.mp); assert.equal(w.cheat.armed.length, 1); assert.equal(w.cheat.armed[0].e, e); assert.equal(hits(w, e).length, 0);
-  e.fx = 7; w.run(0.1); assert.ok(Math.abs(w.cheat.armed[0].x - w.at(7, 6).x) < 0.3, 'it goes with the foe');
-  w.look.y = 8; w.look.x = 6; w.run(0.1, true); w.run(0.5); assert.equal(w.player.mp, 1000 - 2 * c.mp); assert.equal(w.cheat.armed.length, 2);
-  w.run(0.7, true); w.run(1); assert.equal(w.player.mp, 1000 - 2 * c.mp, 'the word is free'); assert.equal(w.cheat.armed.length, 0); assert.ok(hits(w, e).length >= 1);
-  for (let i = 0; i < c.most + 1; i++) { w.look.x = 5 + i % 4; w.look.y = 5 + i % 3; w.run(0.1, true); w.run(0.5); } assert.equal(w.cheat.armed.length, c.most);
-  const v = world(t); v.cast('bomb', 0.1, 0.5); v.player.mp = c.mp - 1; v.run(0.1, true); v.run(0.4); assert.equal(v.cheat.armed.length, 1, 'no MP, no second bomb'); assert.equal(v.player.mp, c.mp - 1); v.run(0.7, true); v.run(1); assert.equal(v.cheat.armed.length, 0);
+test('Bomb Touch: one bomb at a time, the second press sets it off for nothing, and who carried it is gone', t => {
+  const w = world(t), c = cheatOf('bomb'), e = w.enemy(8, 6), by = w.enemy(9, 6), far = w.enemy(13, 9); w.cast('bomb', 0.1, 0.5); assert.equal(w.player.mp, 1000 - c.mp); assert.equal(w.cheat.armed.length, 1); assert.equal(w.cheat.armed[0].e, e); assert.equal(hits(w, e).length, 0);
+  e.fx = 7; by.fx = 8; w.run(0.1); assert.ok(Math.abs(w.cheat.armed[0].x - w.at(7, 6).x) < 0.3, 'it goes with the foe');
+  w.run(300); assert.equal(w.cheat.armed.length, 1, 'it waits as long as it must');
+  const was = [e.b.hp, by.b.hp], burnt = []; w.combat.breakables = { on: true, near: () => [], blast(...o) { burnt.push(o); }, sweep() {}, within: () => [] };
+  w.run(0.1, true); w.run(1); assert.equal(w.player.mp, 1000 - c.mp, 'the word is free'); assert.equal(w.cheat.armed.length, 0); assert.ok(hits(w, e).length >= 1);
+  assert.ok((was[0] - e.b.hp) / e.b.mhp > 3 * (was[1] - by.b.hp) / by.b.mhp, 'the one that carried it, above all'); assert.equal(hits(w, far).length, 0);
+  w.run(1); w.run(0.1, true); w.run(0.5); assert.equal(w.player.mp, 1000 - 2 * c.mp, 'then another can be made'); assert.equal(w.cheat.armed.length, 1);
+  const v = world(t); v.cast('bomb', 0.1, 0.5); v.player.mp = 0; v.run(0.1, true); v.run(1); assert.equal(v.cheat.armed.length, 0, 'set off without MP'); v.run(0.1, true); v.run(0.5); assert.equal(v.cheat.armed.length, 0, 'none made without MP');
 });
 
 test('Dissection Room: cuts hurt only when it closes, and one trades places only where one could walk', t => {
@@ -123,9 +133,22 @@ test('Dissection Room: cuts hurt only when it closes, and one trades places only
   const u = world(t); u.cast('chamber', 0.5, 0); u.run(c.most + 3); assert.equal(u.cheat.live.length, 0, 'its time ends');
 });
 
-test('Undying Black Fire: clings to who caught it, burns on after the hand is gone, and then is over', t => {
+test('Undying Black Fire: whoever catches it burns until they are dead, wherever they go', t => {
   const w = world(t), e = w.enemy(8, 6), off = w.enemy(8, 11); w.cast('pyre', 1.5, 0); const n = hits(w, e).length; assert.ok(n >= 2, `${n}`); assert.equal(hits(w, off).length, 0);
-  w.great.douse?.(w.at(8, 6), 9); w.run(3); assert.ok(hits(w, e).length > n + 3); w.run(12); assert.equal(w.cheat.live.length, 0);
+  w.combat.ready = null; w.great.douse?.(w.at(8, 6), 9); e.fx = 12; e.fy = 9; w.run(3); assert.ok(hits(w, e).length > n + 3, 'it goes along'); const m = hits(w, e).length; w.run(60, false, () => { e.b.hp = e.b.mhp; }); assert.ok(hits(w, e).length > m + 60, 'and does not go out');
+  e.alive = false; w.run(2); const last = hits(w, e).length; w.run(5); assert.equal(hits(w, e).length, last); w.cheat.clear(); assert.equal(w.cheat.live.length, 0);
+});
+
+test('Undying Black Fire goes from one to the next by touch, and takes whoever steps in it, but none far from its caster', t => {
+  const keep = (...l) => () => { for (const e of l) { e.b.hp = e.b.mhp; } }, w = world(t), a = w.enemy(8, 6), b = w.enemy(8, 9), d = w.enemy(8, 11); w.cast('pyre', 1, 0); w.combat.ready = null; w.run(3, false, keep(a, b, d)); assert.ok(hits(w, a).length); assert.equal(hits(w, b).length, 0);
+  b.fx = 8.4; b.fy = 6; w.run(2, false, keep(a, b, d)); assert.ok(hits(w, b).length, 'touched'); Object.assign(b, { fx: 8.4, fy: 10.8 }); w.run(2, false, keep(a, b, d)); assert.ok(hits(w, d).length, 'and that one the next');
+  const v = world(t); v.look.up = 0; v.cast('pyre', 1, 0); v.combat.ready = null; const s = of(v, 'pyre'); assert.ok(s.list.length); const q = s.list[0], e = v.enemy(1, 11); v.run(2); assert.equal(hits(v, e).length, 0); Object.assign(e, { fx: q.x / 1.5 - 0.5, fy: q.z / 1.5 - 0.5 }); v.run(1); assert.ok(hits(v, e).length, 'stepped in it');
+  const u = world(t, Array(8).fill('.'.repeat(64))); u.cast('pyre', 1, 0); u.combat.ready = null; const o = of(u, 'pyre'), x = u.enemy(10, 6); Object.assign(x, { fx: o.list[0].x / 1.5 - 0.5, fy: o.list[0].z / 1.5 - 0.5 }); u.pc.fx = 60; u.run(2); assert.equal(hits(u, x).length, 0, 'not out of sight');
+});
+
+test('Undying Black Fire costs the eye HP for as long as one looks, never one\'s life, and nothing once one looks away', t => {
+  const w = world(t), c = cheatOf('pyre'), p = w.player; p.hp = p.mhp; w.cast('pyre', 2.05, 0.2); const lost = p.mhp - p.hp; assert.equal(lost, 4 * Math.round(p.mhp * c.strain * 0.5)); w.run(5); assert.equal(p.mhp - p.hp, lost);
+  const v = world(t); v.player.hp = 3; v.cast('pyre', 3, 0.5); assert.ok(v.player.hp > 0); assert.equal(v.cheat.act, null, 'the eye shuts'); assert.equal(v.player.hp, 3);
 });
 
 test('Thunder Coin: everything on the line, each once, more for a longer charge', t => {
@@ -133,13 +156,28 @@ test('Thunder Coin: everything on the line, each once, more for a longer charge'
   const less = blow(0.1), more = blow(1.2); assert.ok(more >= less);
 });
 
-test('Stone Shaping: thorns, a fist or a cannon, by how long it is held', t => {
-  const make = held => { const w = world(t), e = w.enemy(7, 6); w.look.x = 7; w.cast('forge', held, 0.6); const s = of(w, 'forge'), o = [s.list.length > 0, !!s.fist, !!s.gun]; w.run(4.5); assert.ok(hits(w, e).length >= 1, `${held}`); assert.equal(s.shells.length, s.gun ? cheatOf('forge').shots : 0); w.run(6); assert.equal(w.cheat.live.length, 0); return o; };
+test('Stone Shaping: thorns, a fist or a cannon, by how long it is held, and it stays', t => {
+  const make = held => { const w = world(t), e = w.enemy(7, 6); w.look.x = 7; w.cast('forge', held, 0.6); const s = of(w, 'forge'), o = [s.list.length > 0, !!s.fist, !!s.gun]; w.run(4.5); assert.ok(hits(w, e).length >= 1, `${held}`); assert.equal(s.shells.length, s.gun ? cheatOf('forge').shots : 0); w.run(300); assert.ok(of(w, 'forge') && s.shapes.some(q => !q.gone), 'it stands'); w.cheat.clear(); assert.equal(w.cheat.live.length, 0); return o; };
   assert.deepEqual(make(0.1), [true, false, false]); assert.deepEqual(make(0.8), [false, true, false]); assert.deepEqual(make(1.6), [false, false, true]);
+});
+
+test('Stone Shaping: what was made stops foes and shots, breaks like anything else, and is undone by Time and by mending', t => {
+  const fist = () => { const w = world(t); w.look.x = 7; w.cast('forge', 0.8, 1); const s = of(w, 'forge'); return { w, s, f: s.fist }; };
+  const { w, s, f } = fist(), e = w.enemy(7, 6, {}), p = { owner: 'enemy', enemy: e, life: 3, skill: { id: 5 }, mesh: { position: new THREE.Vector3(f.x, 1.4, f.z) }, vel: new THREE.Vector3() }; e.battle = {}; e.fx = f.x / 1.5 - 0.5 + 0.1; e.fy = f.z / 1.5 - 0.5; w.combat.projectiles.push(p); w.run(0.1);
+  assert.ok(Math.hypot((e.fx + 0.5) * 1.5 - f.x, (e.fy + 0.5) * 1.5 - f.z) >= f.r - 1e-6, 'not through it'); assert.ok(p.life <= 0); w.cheat.topple({ x: f.x + 4, z: f.z }, 1); assert.ok(!f.gone); w.cheat.topple({ x: f.x, z: f.z }, 0.5); assert.ok(f.gone); w.run(0.5); assert.ok(!w.cheat.live.includes(s), 'and then it is over');
+  const b = fist(); assert.equal(b.w.cheat.hewn(c => c.r > 5), 0); assert.equal(b.w.cheat.hewn(c => Math.abs(c.x - b.f.x) < 0.1), 1); const d = fist(); d.w.run(5); d.w.cheat.unmake(2); assert.ok(of(d.w, 'forge'), 'made before that'); d.w.cheat.unmake(9); d.w.run(0.1); assert.ok(!of(d.w, 'forge'));
+  const m = world(t), c = cheatOf('forge'); for (let i = 0; i < c.most + 2; i++) { Object.assign(m.look, { x: 6 + i, y: 4 + i % 4 }); m.cast('forge', 0.8, 1.2); } assert.equal(m.cheat.live.filter(o => o.id === 'forge').length, c.most, 'only so many');
 });
 
 test('March of Giants: they come from behind, walk the way one looks, tread on foes and spare their caster', t => {
   const w = world(t), hp = w.player.hp, foes = [5, 7, 9].flatMap(x => [5, 6, 7].map(y => w.enemy(x, y))); w.cast('march', 0.1, 0.2); const s = of(w, 'march'), from = s.list.map(q => q.x);
-  assert.equal(s.list.length, cheatOf('march').many); assert.ok(from.every(x => x < w.at(3, 6).x)); w.run(4); assert.ok(s.list.every((q, i) => q.x > from[i])); w.run(40);
+  const c = cheatOf('march'); assert.equal(s.list.length, c.many * c.ranks); assert.ok(from.every(x => x < w.at(3, 6).x)); w.run(4); assert.ok(s.list.every((q, i) => q.x > from[i])); w.run(40);
   assert.ok(foes.some(e => hits(w, e).length)); assert.equal(w.player.hp, hp); assert.equal(w.cheat.live.length, 0);
+});
+
+test('March of Giants: steam scalds what stands near them, though no foot comes down on it', t => {
+  const w = world(t, Array(20).fill('.'.repeat(40))), c = cheatOf('march'); w.cheat.open = () => true; w.cast('march', 0.1, 0.2); assert.ok(of(w, 'march').tall > 40);
+  // (a boss: one footfall would be the end of anyone else. Only what is far less than a footfall counts)
+  const e = w.enemy(8, 6, { boss: true }); e.b.hp = e.b.mhp = 1e7; w.run(12, false, () => { e.b.hp = e.b.mhp; });
+  const foot = c.fate[1] * 1e7; assert.ok(hits(w, e).filter(h => h.v > 0 && h.v < foot / 2).length >= 2, hits(w, e).map(h => h.v).join()); assert.ok(c.steam > 0 && c.steam < 1);
 });

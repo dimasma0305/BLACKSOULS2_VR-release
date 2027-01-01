@@ -2,6 +2,7 @@
 // ordinary decking and some climbing routes are single ropes.
 export function ladderStyle(sheet, tile) {
   const k = tile & 255;
+  if (sheet === 'do8' && (k === 118 || k === 126 || k === 134)) return 'vine';
   if (sheet === 'ウィンターベル (1)' && k === 201) return 'rope';
   if (sheet === 'VXTileE' && (k === 2 || k === 10)) return 'rope';
   if (sheet === '食肉園 (7)' && (k === 20 || k === 28 || k === 36)) return 'wood';
@@ -10,13 +11,18 @@ export function ladderStyle(sheet, tile) {
     if (k === 229 || k === 237 || k === 245) return 'rope';
   }
   if (sheet === 'InsideBhai2a2' && (k === 6 || k === 14)) return 'wood';
-  if (sheet === 'FW_Horror_Tile-C' && (k === 5 || k === 13)) return 'rope';
-  if (sheet === 'Inside_B' && (k === 6 || k === 14) || sheet === 'Dungeon_B' && k === 5) return 'rope';
+  if (sheet === 'FW_Horror_Tile-C' && (k === 5 || k === 13 || k === 21)) return 'rope';
+  if (sheet === 'Inside_B' && (k === 6 || k === 14) ||
+      sheet === 'Dungeon_B' && (k === 5 || k === 14 || k === 22)) return 'rope';
   return null;
 }
 
 export function ladderFoot(grid, x, y, tile) {
   const k = tile & 255;
+  if (k === 22 && grid.tileset.tileset_names[5 + (tile >> 8)] === 'Dungeon_B')
+    return y > 0 && grid.tile(x, y - 1, 2) === tile - 8 && grid.isLadder(x, y);
+  if (grid.tileset.tileset_names[5 + (tile >> 8)] === 'do8' && grid.isLadder(x, y))
+    return ladderStyle('do8', tile) === 'vine';
   return (k === 244 || k === 245) && grid.tileset.tileset_names[5 + (tile >> 8)] === 'Outside_B' &&
     y > 0 && grid.tile(x, y - 1, 2) === tile - 8 && grid.isLadder(x, y - 1) && grid.anyPassable(x, y);
 }

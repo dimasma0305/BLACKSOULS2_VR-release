@@ -140,7 +140,107 @@ function lily(s, round, pose) {
   }
 }
 
+// The floor fragments have different width and depth. Keep each
+// taper tied to the four edges, including the thin, frayed end.
+function patch(s, round, pose, wide, deep) {
+  if (pose === 230) {
+    for (let i = -2; i <= 2; i++) {
+      const tip = [0.246 * i, 0.016, 0.492 - Math.abs(i) * 0.275];
+      const turn = [-0.134 + 0.21 * i, 0.16, -0.294];
+      rod(s, [0.224 * i, 0.016, -deep + 0.015], turn, 0.013, bone);
+      rod(s, turn, tip, 0.014, silver);
+    }
+    return;
+  }
+  const hand = pose === 158 || pose === 199 ? -1 : 1;
+  const hub = [hand * wide * 0.53, 0.018, -deep * 0.12];
+  const tips = [[-1, -1], [-0.35, -1], [0.46, -1], [1, -1], [1, -0.37], [1, 0.28],
+    [1, 1], [0.29, 1], [-0.49, 1], [-1, 1], [-1, 0.38], [-1, -0.28]];
+  const node = (i, t) => {
+    const [x, z] = tips[i % tips.length];
+    return [hub[0] * (1 - t) + t * (wide - 0.04) * x, 0.018 + 0.146 * Math.sin(Math.PI * t),
+      hub[2] * (1 - t) + t * (deep - 0.04) * z];
+  };
+  for (let i = 0; i < tips.length; i++) for (let j = 1; j <= 4; j++) {
+    const p = node(i, j / 4);
+    rod(s, node(i, (j - 1) / 4), p, 0.016, silver);
+    if (j < 4) rod(s, p, node(i + 1, j / 4), 0.012, j % 2 ? silver : bone);
+  }
+}
+
+// The world height varies even between neighbours of the same
+// drawing. Terminate the weave on each cap at shared seam points.
+function course(s, round, pose, wide) {
+  const phase = pose * 1.17;
+  const hub = [0.251 * Math.cos(phase), 0.163, 0.246 * Math.sin(phase)];
+  const point = (i, t) => {
+    const a = i * Math.PI / 4;
+    const r = (wide - 0.014) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
+    return [hub[0] * (1 - t) + r * t * Math.cos(a), 0.016 + (1 - t) * 0.147,
+      hub[2] * (1 - t) + r * t * Math.sin(a)];
+  };
+  for (let i = 0; i < 8; i++) {
+    rod(s, hub, point(i, 1), 0.014, silver);
+    for (const r of [0.44, 0.73]) rod(s, point(i, r), point(i + 1, r), 0.011, bone);
+  }
+}
+
+function line(s, round, pose, wide) {
+  const wall = pose === 191, end = wide - 0.162, crown = wall ? 0.782 : 2.882;
+  for (const d of [-1, 1]) {
+    if (wall) {
+      rod(s, [d * end, crown, -0.14], [d * end, crown, 0.048], 0.025, bone);
+      continue;
+    }
+    const x = d * end;
+    round(s, x, 0, 0, [[0, 0, iron], [0.147, 0, iron], [0.094, 0.2, steel],
+      [0.036, 0.673, silver], [0.021, crown, silver], [0, crown, bone]], 7);
+    for (const dir of [-1, 1])
+      rod(s, [x, 2.748, 0], [x - d * 0.21, 0.015, dir * 0.218], 0.014, bone);
+  }
+  // The long thread is concave; finer branches cross its shorter twin.
+  const sag = (i, j) => {
+    const t = i / 12;
+    return [end * (2 * t - 1), crown - (j ? 0.747 : 0.337) * Math.sin(Math.PI * t),
+      0.043 * Math.sin(8 * t + j)];
+  };
+  for (let i = 0; i < 12; i++) {
+    rod(s, sag(i, 0), sag(i + 1, 0), 0.022, bone);
+    rod(s, sag(i, 1), sag(i + 1, 1), 0.018, silver);
+    if (i) rod(s, sag(i, 0), sag(i + 1, 1), 0.013, silver);
+  }
+}
+
+function drape(s, round, pose, wide, deep) {
+  const side = pose === 188 ? 1 : -1;
+  const point = (i, t) => {
+    const f = i / 7;
+    const x = side * (wide - 0.045) * (1 - 2 * f);
+    const z = -deep + 0.036 + (2 * deep - 0.079) * (1 - f * 0.62);
+    return [(1 - t) * side * 0.75 + t * x,
+      0.019 + 2.898 * (1 - t) ** 2,
+      -deep + 0.005 + t * (z + deep) - 0.23 * Math.sin(t * Math.PI)];
+  };
+  for (let i = 0; i < 8; i++) for (let j = 1; j <= 6; j++) {
+    const t = j / 6, tip = point(i, t);
+    rod(s, point(i, t - 1 / 6), tip, i % 3 ? 0.013 : 0.02, silver);
+    if (i && j < 6) rod(s, tip, point(i - 1, t), 0.013, bone);
+  }
+}
+
+function shale(s, round, pose) {
+  const coal = new THREE.Color(0x201f26), grey = new THREE.Color(0x454248), slate = new THREE.Color(0x625c63);
+  const h = 0.67 + 0.148 * (pose % 4);
+  for (let i = 0; i < 8; i++) {
+    const a = 2.4 * i + pose, r = i ? 0.263 : 0.38, y = i ? h * (0.52 + 0.23 * Math.sin(a)) : h;
+    const x = i ? 0.456 * Math.sin(a) : 0, z = i ? 0.452 * Math.cos(a) : 0;
+    round(s, x, 0, z, [[0, 0, coal], [r, 0, coal], [r * 0.93, y * 0.56, grey],
+      [r * 0.61, y * 0.81, i % 2 ? coal : grey], [0, y, slate]], i % 2 ? 5 : 6, turn(a));
+  }
+}
+
 export const silkModels = {
+  silkPatch: patch, silkCourse: course, silkLine: line, silkDrape: drape, silkShale: shale,
   floorWeb: web, hangingSack: sack, amethystLamp: lamp, fungusLog: log, gardenCask: cask,
   hydrangea, pondBloom: lily,
 };

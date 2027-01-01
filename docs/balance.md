@@ -14,11 +14,37 @@ Run the same conversation normally and with Skip scene. Stop at the first decisi
 
 Read the floor message, step forward once and examine the portrait from the centre of the corridor. Try again at the wall. Both positions should open the same picture without spending MP or a Bonus Action. Check that aiming away, a blocked approach or an inactive page prevents the extra reach. After solving the puzzle, use the door from its original square.
 
+## Garden arches, rooms and shorelines
+
+On map 305, compare a low strike on a visible rock with the same strike on an empty cell. Only the rock should break. In the archive, read a shelf, break the case, rewind and check the reading event again. At the castle, test the middle lane and both rails with a low swing and a high Cleave. The first hit on a rail should leave the neighbouring sections standing. Check the underwater gallery from the side as well as along its length. Repeat with a VR stroke when available.
+
+Walk under a forest branch, attack through the gap, then cut the wood above it. Try a vine ladder in both directions after rewind. At a canopy bed, compare a low hit on the mattress, a strike through empty space and a cut through a post. All parts should return together. Break a freestanding chair, step into its footprint, rewind and step out. A solid chair should wait for the occupied space to clear. Check that a palace pickup and the stair landing remain accessible after breaking adjacent furniture.
+
+From the Croquet Grounds, aim through the arch at walking height, then strike its top and rewind. Cut one table and check its neighbour. Cross the stone bridge, break one kerb and check that the centre stays clear of reeds. In Rabbit Kingdom, repeat the low and high attacks under a timber gate.
+
+At a library desk and a blue dining table, target a scroll or cup without touching its support. Break the support next and rewind both hits. Check the room from a second approach. In the sea temple, use the open portal before and after breaking the adjacent jambs. Check that wall art stays clear of the opening. In the Ship Graveyard, clear the stones, walk across their former positions, then rewind. Check the floor by the coffins in Mystery Maze from every permitted direction.
+
+## Glass and room furnishings
+
+In Ripon, aim through a gap between pews and then at a pew. In the castle, hit the intact throne, break it and hit its wall separately. Rewind once to the exposed wall and again to the intact throne. Check the event interaction and the outer panes each time. On the restored map, check the floor highlights and upper glass. At the basement railing, break one section and check the drop, then rewind. Hold equipment and stats constant for desktop and headset checks.
+
 ## Cathedral and gatehouses
 
 In Liddell Cemetery, break a section of the outer roof and check the central windows and doorway. Rewind and approach the door again. At each raised gate, aim below the bars, then at the bars, then at one pier. Compare a precise cut with a blast at the same stats. Leave one support intact, then break it and rewind from the lane below. Check both sides of the arch and the original interaction. In Lutwidge, also check the brackets under the projecting roof and the path beneath it. Repeat in VR using the same MP and equipment.
 
+## Winterbell and the shore
+
+From the chest, aim through each opening, then at a bell and a pier. Break the tower, check that the character remains visible, and rewind from the clear lane. Repeat at the smaller gate. At the beach, compare the two terrace heights and the route over the wooden crossing before and after breaking a rail. Try the same low and high attacks at an underwater ruin. Keep stats, MP and equipment fixed for each comparison.
+
+## Station and castle passages
+
+At the abandoned station, aim through the boarding lane and then at the roof above it. Cut one carriage, check the coupling and approach the passenger. Rewind from inside the lane and again from the destroyed car's footprint. The car can return around the open lane but must wait for you to leave a solid seat. Check the closed carriage on the cliff separately. In the castle, break one portrait beside its neighbour and rewind. Repeat with the Chaos Dungeon's towers, then strike the supporting wall.
+
 ## Crimean Nursing Graveyard
+
+Start on the lower landing of the ward stairs and walk to the transfer at the top. Try the same climb after hitting the middle tread, then rewind and check both lanes. At the balcony, break a board beside the doorway. The original door must still respond. Cut across one chair at the meeting table and check that the neighboring chair stays upright. Repeat with a wider cast.
+
+On the white terraces, walk beneath a shop shade, hit the edge of the steps and rewind. Check that the shade and doorway still work. In the mushroom field, compare a low aimed strike with an area spell, then rewind. Check small clusters at the edge of the blast as well as the center.
 
 Cut one wire bay and walk through the gap. Check the neighbouring bay and the gate event. Inside the ward, aim below a mounted rack at the controls, then hit the rack itself. Compare with a blast near a row of loose shelves. Rewind each time and check the floor, bed, controls and passage. In the flooded room, follow the low mossy bank around the statue. Repeat with the same stats and MP costs on desktop and in VR.
 
@@ -35,6 +61,8 @@ Aim at the crystal from the side and check that a single hit reaches the whole m
 Walk through a tent entrance, then aim above the opening and break the frame. Check that the roof comes down with both sides and that rewind restores the opening. On a riverbank, cut a shrub and check that the ground stays in place. Hit a log span and a ladder landing, then cross each one in both directions before and after rewind. Repeat with an event on the target tile and check that damage never bypasses the event. Use the same character and spell on both sides of the comparison.
 
 ## Town bridges and machinery
+
+Compare low and high cuts under the lantern porches in Lutwidge and Rabbit Kingdom. A low swing should leave the roof intact. Rewind after cutting through one balcony or a waterfront wall, then check the route and the next interaction. At the wagon yard, check for walls beside the wheels after breaking a wagon. In the Fairy Tale Archive, aim above a bookcase, hit just one stack and interact with the case. Compare that cut with a blast across several rooftop angels in Chaos Dungeon. Keep stats and spell costs fixed between runs.
 
 Walk both directions across the two long timber bridges in Upper Lutwidge Town. Look down through the rail openings at each end. Break a rail, dent the boards beside it, cross again and rewind. Check the shorter landing as well. Swing under a bracket lamp before aiming up at the lamp or breaking its supporting wall.
 
@@ -170,7 +198,7 @@ Check the title, inventory, pause menu and skill list over bright scenery and in
 
 Try finding Cleave through All, Cheat magic and Favorites. The cost, recovery, quick slot and cast should agree across all three. Try a free preparation while short on MP. Verify that releasing the spell still checks the price. With native actions queued, selecting a spell must leave the plan and the remaining Bonus Actions intact. Check co-op and scripted stages for the normal restrictions.
 
-With 28 MP at base prices, prepare Cleave. Check that the highlighted 22 MP leaves 6 MP visible and that Explosion at 32 MP is dim. Cancel and confirm the player still has 28 MP. Repeat at 25% HP, with several enemies in line and with the wheel open. Check that the cues for guarding and dodging remain visible.
+With 28 MP at base prices, prepare Cleave. Check that the highlighted 22 MP leaves 6 MP visible and that Explosion, which needs at least 32 MP, is dim. Cancel and confirm the player still has 28 MP. Repeat at 25% HP, with several enemies in line and with the wheel open. Check that the cues for guarding and dodging remain visible.
 
 Defeat two enemies with the same guaranteed drop. Check the total against the bag and storage, then repeat with both full. Verify that only actual increases appear. Pause in dialogue while a notification is visible and check that the remaining time resumes afterward. Repeat at 720p and on the wrist.
 
@@ -196,7 +224,7 @@ Compare a single arrow with an area spell against a distant group at Carroll Riv
 
 ## Passive recovery
 
-The [passive recovery rules](game-mechanics.md#passive-hp-and-mp-recovery) make equipment choice matter. Waiting alone restores nothing. With 1,000 max HP and 100 max MP, 3% HP regeneration gear restores 30 HP every six seconds. A 5% MP regeneration ring restores 5 MP per tick. Replacing the 32 MP spent on Explosion takes seven such ticks without other spending.
+The [passive recovery rules](game-mechanics.md#passive-hp-and-mp-recovery) make equipment choice matter. Waiting alone restores nothing. With 1,000 max HP and 100 max MP, 3% HP regeneration gear restores 30 HP every six seconds. A 5% MP regeneration ring restores 5 MP per tick. Filling the bar again after an Explosion, which empties it, takes twenty such ticks without other spending.
 
 Check the same wounded character standing still, moving 20 tiles and fighting. Turn off sandbox Free Magic. Verify that increasing max HP or MP alone gives no recovery. Equip HP regeneration gear, then replace it with an MP regeneration ring and verify that only the matching resource recovers. Verify that Time Stop still pays upkeep while timed gear recovery is suspended.
 
@@ -210,11 +238,11 @@ Test incoming criticals at idle, during windup and behind a guard. One direct cr
 
 Compare a cast to the swings possible during its charge and recovery. A light weapon can land almost three swings a second. Aim for about 5–6 shares per second on a well-aimed direct spell. A long private cooldown should buy extra burst while leaving room to weave in attacks. Judge summons, area control and defensive moves by their whole effect. Keep basic swings useful when conserving MP, dodging between hits or fighting a resistant enemy.
 
-[All 52 spell comparisons at levels 1, 30 and 99](benchmarks/spell-damage.csv) use the same weapon and a neutral target with 20 DEF and MDF. At level 1 with 45 ATK and 10 MAT an uncharged swing still deals 140. Full Explosion rose from 930 to 2,480 for 32 MP, one Cleave stroke from 346 to 692 for a 22 MP cast, and ten Final Light ticks from 400 to 930 for a 52 MP cast. Lightning rose from 134 to 186 for 5 MP. A boss with the same defenses takes the same damage. Check a real boss with phase changes and an elemental resistance before drawing conclusions about kill times.
+[All 52 spell comparisons at levels 1, 30 and 99](benchmarks/spell-damage.csv) use the same weapon and a neutral target with 20 DEF and MDF. At level 1 with 45 ATK and 10 MAT an uncharged swing still deals 140. Full Explosion rose from 930 to 3,720 for a full bar of MP, one Cleave stroke from 346 to 692 for a 22 MP cast, and ten Final Light ticks from 400 to 930 for a 52 MP cast. Lightning rose from 134 to 186 for 5 MP. These columns leave out maximum HP. The last two columns give the part of it that the sample takes from a foe and from a boss. Check a real boss with phase changes and an elemental resistance before drawing conclusions about kill times.
 
 Keep Free Magic off. Compare early releases, misses, held costs and a full 100 MP pool. Check for early one-shots and whether a second heavy cast leaves room for defense. These contact totals exclude extra damage from fires, falls and collapsing structures.
 
-The three laws trade differently. Weight of the Sky costs more than Explosion for fewer shares (20 to 24) and buys width, pinned foes and level ground. Folded Space deals little and is priced as movement: 10 MP to be elsewhere, 26 MP for a way back. Echoing Moment has no damage of its own. For 3 MP a plain swing gains 1.8 more swings spread over a second, so it pays in long fights, for slow heavy weapons and for foes that stay where they are. A foe that steps away makes the repeats miss. Watch three things in play: a fully charged swing with the loop on (6 strikes become 16.8), skills that cost no MP, and whether three repeats of a multi-hit weapon keep a normal foe from ever acting.
+The three laws trade differently. Weight of the Sky costs more than Explosion for fewer shares (20 to 24) and buys width, pinned foes and level ground. Folded Space deals little and is priced as movement: 10 MP to be elsewhere, 26 MP for a way back. Echoing Moment has no damage of its own. For 4 MP a plain swing gains five more swings spread over a second, so it pays for almost everything while MP lasts. A foe that steps away makes the repeats miss. Watch three things in play: a fully charged swing with the loop on (6 strikes become 36), skills that cost no MP, and whether five repeats of a multi-hit weapon keep a normal foe from ever acting.
 
 ## Checking the renderer
 
@@ -246,7 +274,7 @@ Before adding or tuning a move, write one sentence in the player's voice. For ex
 | Guard, dodge or Break | Reading an attack creates an opening | Poor timing leaves less stamina or loses the opening |
 | Lightning | Quick, inexpensive response to a distant threat | A crowd may justify a larger cast |
 | Cleave | Precise lines reward aim and positioning | A miss wastes a paid drawing. Stone and defended targets can survive. |
-| Explosion | A large payoff against clustered targets | Charging creates risk. Moving targets may escape. |
+| Explosion | The largest payoff against clustered targets | It takes all MP and leaves the caster helpless for 4 seconds. Whoever survives it gets a free blow. |
 | Time Fracture | Spend earned actions to rescue a bad position or execute a planned sequence | Using one charge now gives up the chance to bank a longer window |
 | Time Stop | Spend MP to reverse enemy movement, incoming shots, water and scenery damage | Upkeep competes with the next spell. HP loss and completed kills stand. You can reposition for a retreat, but the escape timer waits for time to resume. |
 
@@ -340,6 +368,26 @@ On sandbox map 9990, aim at the sand at tile (13, 23). Compare a small blast, a 
 
 ## Check map damage
 
+On map 30, walk along the belt, strike a side panel and rewind. Check the interaction directly in front of the neighbouring pressure vessel. On maps 95 and 102, leave one drum stack or vat intact and check pickup effects after the other breaks. Compare the maze bells on map 249 with the rooftop bells on 86 and 210. Rewind should restore exactly one tower per broken assembly. Check the fence opening on map 41 and the narrow red awning on 53 from both sides.
+
+Walk the Chaos Dungeon cage aisle on map 216. Break one frame at a time, aim above the base of a chimney and rewind. Check the neighbours, the aisle, the rear transfer and the wall switches separately. Repeat against the Slaughterhouse pump and furnace on map 30. Check the turn on map 96 and the missing grate on map 103 before and after a cut. Keep the original passage flags and verify that the railing cannot create a shortcut across the gap.
+
+At Ox Ward University (9), the Atrium (142) and the Chaos Dungeon (251), shoot through the opening, then aim at the frame. In Hanover (45) break one section of the tunnel and check the other five from both sides. Rewind across the hit and check both passageways. In Sick Clock Tower (24), compare the scaffold before and after a break with the character pages active and inactive. Confirm that the original interactions still run once and the attack grants no extra progress.
+
+In White Castletown (352), approach the upper landing from the front and from both sides. Compare a low shot down the centre of each arch with a hit on its crown. Rewind with the passage clear. Check the two doors, encounter and return route with the original event conditions. On the Dueling Grounds (351), check that breaking a wall removes its blue banner and leaves the adjacent columns intact.
+
+At the Sea Turtle Restaurant (27) walk along the stools and talk to the occupant before and after a short cut and rewind. Try the same sequence at the throne (137) and the bed (197). Check that the character settles onto the floor and returns with the furniture. In the Treasury (138) shoot between the curtains, then at a post. At Red Castle (148) approach the drop from above and check the scripted jump after a breach beside the gallery. In Chaos Dungeon room 287 walk past both couch ends, break one couch and undo the hit. Test the wall behind the altar separately. Repeat on desktop and in a headset.
+
+In Stomach (42), compare a narrow strike at a plate with a blast across the banquet. Check the counter and its interaction from both sides. In Storeroom (359), break one cake stand in the front row and rewind. The next display should stay intact. In Library Dream (101), climb between the two posts before and after a cut. On the terrace (236), test each direction at a corner and verify the same passage rules after rewind.
+
+In the Duchess’s Mansion, strike a cage from the side on maps 75 and 79. Check that its links come down with it and that the adjacent passage stays clear. Cut one cauldron in the rows on map 78 and one coffin on map 76, then rewind and inspect the neighbours. Test the event cage separately on 77. In Mystery Maze (276), cross the chain beside the armoured figure before and after damage. Verify the original event triggers and the route back.
+
+On map 165, climb the six sideways flights in both directions. Dent an outer tread and rewind. Check that the rail follows the tread and neighbouring sections remain in place. Break the frame on map 167, then check the closed gate on 168 with its normal event conditions.
+
+Walk the three lanes under the Snowfield arch (337) and the narrow cave entrance in Windless Valley (343). Aim through each opening at chest height, then strike the roof. Test the transfer before damage and after rewind. On the Suspension Bridge (342), break the ice beside the bridge and check the waterline and the rope deck separately.
+
+In the Chaos Dungeon, hit the restraint chair on map 225 and rewind. Its legs, seat and back should return together. On map 229 check that the recessed cabinets line up with the floor. In the Slaughterhouse (105), cut one workbench section and check the neighbouring stove. Walk across the spike strip in the Twins' Room (22) before and after rewind. Keep the original passage and event rules in all three states.
+
 At Serpent God's Altar, break the west wall beside the channel. Walk across its former base in both directions, step away and rewind. Check that the wall blocks the crossing again and that the five south exits to Ripon Grand Cathedral stay reachable. Repeat beside deep water and a locked gate to check that neither grants passage.
 
 Keep an aimed cut useful when a blast would remove too much cover. In Fuming Forest (Map 47), face east from (11, 3). Hit one span and check both faces, walk through, then try the next span. Rewind with a body in the gap and step away. The opening should close when clear. Two 0.6 wear hits from opposite sides should open one visible span. Walk across an unmarked edge on clear ground without using an attack. Try the same crossing after rewind. Check that a closed switch gate, a ledge or a transfer still controls its own route. Allow a wall to close around the player after a step, hold movement for 0.8 seconds and verify the return to the previous safe cell. A solid wall still needs 4 wear. Use the usual skill costs and stats for playtesting. Direct wear injection only tests collision.
@@ -408,7 +456,7 @@ Keep Free Magic off for economy tests. Give the blade and spell specialists the 
 
 ### Five short playtests
 
-1. **The last 32 MP.** At a normal cost rate, offer a group of enemies and a second threat just beyond it. The player can afford one Explosion, one Cleave plus two Lightning casts, or six Lightning casts with 2 MP left. Try each route. Count surviving enemies, incoming hits and resources left for the second threat. This is a test budget, independent of starting MP.
+1. **The last 32 MP.** At a normal cost rate, offer a group of enemies and a second threat just beyond it. The player can afford one Explosion, one Cleave plus two Lightning casts, or six Lightning casts with 2 MP left. Try each route. Count surviving enemies, incoming hits during the collapse after Explosion and resources left for the second threat. This is a test budget, independent of starting MP.
 2. **The wall and the enemy.** Put a fragile prop, a timber rail, masonry and an enemy in view. Compare a narrow cut with a wide one. Count strokes and paid drawings separately. Try a survivor, a lethal hit, Grit and revival. Check which rewards fired. A wide cut should reward lining up targets.
 
    Test the same facade at 10 ATK and 10 MAT at level 1, then at 100 of both at level 30. The starter needs four strokes. The stronger character can split four consecutive wall cells with one ray. Aim at a thick wall, a doorway and a second building across an alley. Power should reward lining up a cut through the first structure while the alley limits collateral damage. Draw a cross, cut a fallen half again and rewind. Check for floating lintels, duplicate debris, blocked transfers and changes to the quest page. Repeat beside water and across a looping seam.
@@ -422,15 +470,40 @@ Treat duplicate rewards, an unreachable quest, missing payment, an invalid save 
 
 A faster clear can be a good result if it came from better timing or a deliberate build. Track the tradeoff. A useful report explains why the stronger option still leaves room for another choice.
 
+### Overwhelming by design
+
+The cheat book is meant to be as overpowered as the ideas behind it. Since the change after v0.2.64 a full blow takes a part of the target's maximum HP, so it stays decisive at every level and against every HP pool. Opening the book is the player's opt-in. The native skill list and ordinary attacks are unchanged.
+
+Three things still make a choice interesting:
+
+- **MP.** Prices did not fall, apart from the cost of a stopped or slipped blow. A 100 MP pool buys one Serious Punch, two Voids or twenty Lightning strikes.
+- **Commitment.** Early releases and single ticks take as much less. A tapped punch takes 80% of a boss before defenses, a full one ends it.
+- **Bosses.** One full cast of a great spell takes 20 to 50%, so an ordinary boss needs two to five. They still cannot be held or moved, and phases that forbid death still hold.
+
+A critical triples a blow, fate included, so Void or Doom can end a boss in one lucky cast. Watch whether that feels like triumph or like a skipped fight. If it is the latter, take fate out of the critical before lowering any number.
+
+Things to check in play: whether anything beats Punch with Echoing Moment running, whether permanent Infinity makes guarding pointless once a character has MP regeneration, whether ten shadows that rise again slow the game down on a large map, and whether a script that starts at a certain HP still runs when one blow passes it.
+
+### Six powers by the rules of their originals
+
+Six powers were as strong as the idea behind them but did not follow its rules. The rule is now part of the choice:
+
+- **Explosion** is one answer for a whole fight. The price is everything: the MP bar, 4 seconds on the ground and a minute of waiting. It is wrong whenever something survives it. Check that the collapse is long enough to be punished by a boss and short enough to live through at the edge of the blast.
+- **Shrine** reaches 45 meters all round for 52 MP. It no longer needs aim, so its price is higher than before. It is wrong near foes you would rather leave asleep in plain sight.
+- **Bomb Touch** picks one victim and finishes it. **Undying Black Fire** does little for a loose crowd and much against a tight one.
+- **Arise** lasts and grows with what you have beaten. **March of Giants** is the most expensive fixed price at 70 MP and too large for anything precise.
+
+Measured in the sandbox at level 50 with Free Magic against 50,000 HP Red Beasts: one Shrine storm killed the common foes in front, beside and behind and took 42% from the one flagged as a boss. A few great cuts took 28%. The march killed the common foes and took 74% from the boss. A full Explosion killed all, the boss included. Black fire took about 3% of the boss per second. These foes stood still. Story bosses with phases, and the army over a whole chapter, still need play.
+
 ### The ten powers
 
 Each power needs a moment when it is the wrong choice.
 
 - **Serious Punch** costs 60 base MP. A 100 MP bar buys one punch with enough left for Cleave or Explosion. The player risks a weak hit if forced to release early. At the normal rate 59 MP must fail without spending anything. A full charge at 60 MP should hit as hard as one at 100 MP.
-- **Return** costs 40 MP before you know whether you need it, and one minute passes quickly. If players keep it up at all times, shorten the minute before raising the price.
-- **Infinity** deals little damage of its own. It is best against archers and casters and weak against a lone brute. Watch whether holding it through a whole boss fight is worth its upkeep.
-- **Illusion** needs two foes to be worth its MP. Against one it buys a few seconds with a false image.
-- **Arise** needs kills first. Compare time to clear a second group with and without it.
+- **Return** costs 40 MP before you know whether you need it, and 20 MP for each death after that. MP spent on attacks is a life less. If players stop avoiding blows, raise the price of a return before adding a time limit.
+- **Infinity** leaves the hands free, so its price is all that ends it: 14 MP and 5 more each second. A 100 MP pool lasts about 18 seconds with nothing left for attacks. It no longer answers a volley with one of its own. Guarding and dodging still pay better against a single foe.
+- **Illusion** needs two foes to be worth its MP. Against one it buys time with a false image. A boss with followers now fights them. A foe that mostly howls or guards hurts nobody.
+- **Arise** needs kills first, and then pays for the rest of the game. Its price is the MP of shadows that get up again, so a hard fight can drain a caster who keeps the army out. Compare time to clear a second group with and without it, and send the army away when learning a fight. If ten strong shadows make fights play themselves, raise the 3 MP before limiting how long they stay.
 - **Mind** is cheap because aim and swing speed do the work. A slow swing hurts no one.
 
 **Before the spell damage update.** Measured in the sandbox with the starting sandbox build: four Card Knights under Illusion lost two of their number in seven seconds. Three shadows took a fourth knight from full to 46% in about nine seconds. Six returned shots took two knights to 4% and 51%. Story balance and boss fights still need play.
@@ -452,11 +525,13 @@ Each power needs a moment when it is the wrong choice.
 
 - **Guardian Giant** and **No Mind** turn MP into safety. The toll per blow is what keeps guarding and dodging worthwhile. Raise the toll, not the upkeep, if players stop defending themselves.
 - **Worldbreaker**, **Thunder Coin** and **March of Giants** are for places more than for foes. The march costs the most, starts behind you and is slow. Quick foes walk out of its way.
+- **Worldbreaker** outdoors costs 52 MP instead of 46 and adds up to 9 shares of water damage to its 20. Indoors it pays the same and gets no waves, so another spell is the better buy there.
+- **Thunder Mark** costs 8 MP for every knife and every jump. Eight marks set up ahead make a good escape, at 64 MP before the first jump.
 - **Rubber World** also throws foes out of your reach. It is best against archers.
-- **Bomb Touch** rewards preparation. Six bombs cost 54 MP, more than an Explosion, and need time to place.
+- **Bomb Touch** is for one foe at a time. 14 MP and two presses remove a common foe cleanly. Against a group it is slow, and the foe keeps fighting until the second press.
 - **Dissection Room** risks everything on its end. Watch whether six stored cuts at once finish strong foes too easily, and whether trading places gets players past fights they should face.
-- **Undying Black Fire** is slow. If players burn a foe and run in circles, shorten how long it clings.
-- **Stone Shaping** is three tools for one price. The fist should win against one foe, thorns against a line, the cannon against buildings.
+- **Undying Black Fire** is slow and always ends a foe if you live long enough. That is its idea. It now takes a tight group too, so its price is the 2% of maximum HP for each second of looking. Ten seconds of it cost a fifth of your life. If players burn a boss and run in circles, lower its 0.5% of a boss's HP per tick before giving it an end.
+- **Stone Shaping** is three tools for one price. The fist should win against one foe, thorns against a line, the cannon against buildings. What stays is cover: 24 MP for a wall that foes walk around. If six works close every door in play, lower `most` before shortening their life.
 
 **Before the spell damage update.** The shares are first guesses. In the sandbox each cast took 1-3% from foes with a very large HP pool. Story foes, bosses and long fights still need play.
 

@@ -1144,6 +1144,24 @@ test('a hidden structure tile cannot lose collision separately or absorb damage 
   assert.ok(c.passes(e));
 });
 
+test('a joined throne protects its wall until its matching page breaks, then both rewind', t => {
+  const e = scenery(1, { tileId: 181, characterName: '' });
+  const { breach, mesh } = masonry(t, ['...', '.#.', '...'], { events: [e] });
+  const c = breach.chaos, page = e.page;
+  mesh.joinedEvents = new Map([[e.id, e.tileId]]);
+  const hit = () => c.clearTile(1, 1, {}, { power: 8, quiet: true });
+  assert.ok(!hit() && !c.removed(1, 1) && !c.passes(e));
+  c.strike([e], 1, 1, {}, 1.2, true, false);
+  assert.ok(c.passes(e) && !c.removed(1, 1));
+  e.page = { ...page };
+  assert.ok(!hit() && !c.removed(1, 1));
+  e.page = page;
+  assert.ok(hit() && c.removed(1, 1));
+  c.undo(-Infinity);
+  assert.ok(!c.passes(e) && !c.removed(1, 1) && !hit());
+  assert.equal(e.page, page);
+});
+
 test('physical event frames break and rewind while loot and story alternatives stay active', t => {
   const events = [['!$きのこ (3)', 6, 2], ['!$レモンの樹', 4, 0], ['!$_ido', 6, 2], ['!$紅茶', 2, 0],
     ['!Map1_a', 4, 0, 2], ['!$ウィンターベル (2)', 8, 1], ['!Chest', 8, 0, 5], ['!$きのこ (4)', 8, 0]]

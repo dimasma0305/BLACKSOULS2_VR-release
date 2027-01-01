@@ -1,157 +1,157 @@
-level,atk,mat,basic,spell,id,sample,mp_per_activation,upkeep_per_extra_second,cost_note,old_normal,old_boss,new_normal,new_boss,times_basic
-1,45,10,140,Fire,fire,Full fireball,10,0,,372,372,775,775,5.54
-1,45,10,140,Frost,frost,8 ticks,4,4,,376,376,592,592,4.23
-1,45,10,140,Wind,wind,Full gust,8,0,,322,322,806,806,5.76
-1,45,10,140,Growth,growth,"Utility, no direct damage",6,4,,0,0,0,0,0.00
-1,45,10,140,Explosion,explosion,Full single hit,32,0,On full charge,930,930,2480,2480,17.71
-1,45,10,140,Singularity,singularity,Full release,36,5,,1352,1352,5787,5787,41.34
-1,45,10,140,Tornado,tornado,4 pulses (3 s),42,0,,992,992,992,992,7.09
-1,45,10,140,Time,time,"Utility, no direct damage",25,6,Free to resume,0,0,0,0,0.00
-1,45,10,140,Cleave,cleave,3 overlapping cuts,22,0,,1038,1038,2076,2076,14.83
-1,45,10,140,Gather,gather,Full single hit,40,5,,1343,1343,4650,4650,33.21
-1,45,10,140,Zenith,zenith,Full single hit,48,0,,1447,1447,3100,3100,22.14
-1,45,10,140,Doom,doom,Full single hit,90,0,,2480,2480,2480,2480,17.71
-1,45,10,140,Shrine,shrine,7 wide cuts + finisher only,44,0,,1192,1192,1724,1724,12.31
-1,45,10,140,Gaze,gaze,1 pulse,10,6,,372,372,579,579,4.14
-1,45,10,140,Spear of Zeus,spear,Full direct + blast,34,0,,930,930,1705,1705,12.18
-1,45,10,140,Constellation,constellation,12 bolts,30,0,,468,468,792,792,5.66
-1,45,10,140,Vermilion,vermilion,11 shots incl. finisher,3,0,Per shot (11 payments),1133,1133,1133,1133,8.09
-1,45,10,140,Nadir,nadir,Full single hit,42,0,,1033,1033,1653,1653,11.81
-1,45,10,140,Lightning,lightning,Full single hit,5,0,,134,134,186,186,1.33
-1,45,10,140,Ward,ward,Opening shove,5,3,,114,114,114,114,0.81
-1,45,10,140,Wall of stone,rampart,Full single hit,12,0,,289,289,289,289,2.06
-1,45,10,140,Void Purple,void,Full single hit,46,0,,1550,1550,1550,1550,11.07
-1,45,10,140,Endless Armory,armory,20 light hits at +5%,8,5,,340,340,580,580,4.14
-1,45,10,140,Flash Draw,flash,Full single hit,20,0,,553,553,899,899,6.42
-1,45,10,140,Telekinesis,mind,Collision at strength 1,8,3,,310,310,310,310,2.21
-1,45,10,140,Arise,arise,1 soldier strike,38,0,,78,78,78,78,0.56
-1,45,10,140,Serious Punch,punch,Full downward punch at full MP,60,0,Fixed base price,2767,2767,2767,2767,19.76
-1,45,10,140,Infinity,infinity,Release pulse,8,4,,289,289,289,289,2.06
-1,45,10,140,Thunder Mark,mark,Knife + warp,8,0,Per cast (2 payments),322,322,322,322,2.30
-1,45,10,140,Return by Death,return,"Utility, no direct damage",40,0,,0,0,0,0,0.00
-1,45,10,140,Perfect Illusion,illusion,"Utility, no direct damage",30,0,,0,0,0,0,0.00
-1,45,10,140,Final Light,beam,10 beam ticks (1 s),52,0,,400,400,930,930,6.64
-1,45,10,140,Great Tide,tide,Full single hit,30,0,,827,827,1550,1550,11.07
-1,45,10,140,Sea of Trees,grove,Initial hit + 4 squeezes,34,0,,825,825,1445,1445,10.32
-1,45,10,140,Black Flame Dragon,dragon,2 passes + full dive,24,6,,1085,1085,2687,2687,19.19
-1,45,10,140,Absolute Zero,zero,Full single hit,26,5,,930,930,2377,2377,16.98
-1,45,10,140,Heaven's Sword,heaven,Full single hit,42,0,,1245,1245,2213,2213,15.81
-1,45,10,140,Thousand Petals,petals,6 ticks,8,5,,414,414,666,666,4.76
-1,45,10,140,Weightless,drift,Full single hit,26,5,,930,930,2377,2377,16.98
-1,45,10,140,Worldbreaker,rift,Full near hit (no falloff),46,0,,1240,1240,2067,2067,14.76
-1,45,10,140,Guardian Giant,giant,Slam,34,5,Extra 6 per block,703,703,703,703,5.02
-1,45,10,140,No Mind,trance,1 counter,22,3,Extra 4 per dodge,194,194,194,194,1.39
-1,45,10,140,Rubber World,bounce,Full direct + blast (no rebounds),28,0,,620,620,1317,1317,9.41
-1,45,10,140,Bomb Touch,bomb,Attached bomb + blast,9,0,,372,372,372,372,2.66
-1,45,10,140,Dissection Room,chamber,6 cuts resolved together,26,4,,1660,1660,1660,1660,11.86
-1,45,10,140,Undying Black Fire,pyre,2 ticks (1 s),12,6,,372,372,372,372,2.66
-1,45,10,140,Thunder Coin,rail,Full single hit,30,0,,930,930,1240,1240,8.86
-1,45,10,140,Stone Shaping,forge,4 cannon hits,24,0,,868,868,1304,1304,9.31
-1,45,10,140,March of Giants,march,1 contact,70,0,,362,362,362,362,2.59
-1,45,10,140,Weight of the Sky,crush,Full press,48,0,,,,2067,2067,14.76
-1,45,10,140,Folded Space,warp,Arrival,10,0,Extra 16 for two gates,,,362,362,2.59
-1,45,10,140,Echoing Moment,echo,Utility,24,4,Extra 3 per attack,,,0,0,0.00
-30,94,55,336,Fire,fire,Full fireball,10,0,,941,941,2052,2052,6.11
-30,94,55,336,Frost,frost,8 ticks,4,4,,944,944,1576,1576,4.69
-30,94,55,336,Wind,wind,Full gust,8,0,,815,815,2134,2134,6.35
-30,94,55,336,Growth,growth,"Utility, no direct damage",6,4,,0,0,0,0,0.00
-30,94,55,336,Explosion,explosion,Full single hit,32,0,On full charge,2352,2352,6566,6566,19.54
-30,94,55,336,Singularity,singularity,Full release,36,5,,3420,3420,15322,15322,45.60
-30,94,55,336,Tornado,tornado,4 pulses (3 s),42,0,,2508,2508,2628,2628,7.82
-30,94,55,336,Time,time,"Utility, no direct damage",25,6,Free to resume,0,0,0,0,0.00
-30,94,55,336,Cleave,cleave,3 overlapping cuts,22,0,,2253,2253,4806,4806,14.30
-30,94,55,336,Gather,gather,Full single hit,40,5,,3397,3397,12312,12312,36.64
-30,94,55,336,Zenith,zenith,Full single hit,48,0,,3659,3659,8208,8208,24.43
-30,94,55,336,Doom,doom,Full single hit,90,0,,6272,6272,6566,6566,19.54
-30,94,55,336,Shrine,shrine,7 wide cuts + finisher only,44,0,,2581,2581,3992,3992,11.88
-30,94,55,336,Gaze,gaze,1 pulse,10,6,,941,941,1532,1532,4.56
-30,94,55,336,Spear of Zeus,spear,Full direct + blast,34,0,,2352,2352,4515,4515,13.44
-30,94,55,336,Constellation,constellation,12 bolts,30,0,,1188,1188,2100,2100,6.25
-30,94,55,336,Vermilion,vermilion,11 shots incl. finisher,3,0,Per shot (11 payments),2875,2875,3014,3014,8.97
-30,94,55,336,Nadir,nadir,Full single hit,42,0,,2613,2613,4378,4378,13.03
-30,94,55,336,Lightning,lightning,Full single hit,5,0,,340,340,492,492,1.46
-30,94,55,336,Ward,ward,Opening shove,5,3,,287,287,301,301,0.90
-30,94,55,336,Wall of stone,rampart,Full single hit,12,0,,732,732,766,766,2.28
-30,94,55,336,Void Purple,void,Full single hit,46,0,,3920,3920,4104,4104,12.21
-30,94,55,336,Endless Armory,armory,20 light hits at +5%,8,5,,760,760,1340,1340,3.99
-30,94,55,336,Flash Draw,flash,Full single hit,20,0,,1201,1201,2083,2083,6.20
-30,94,55,336,Telekinesis,mind,Collision at strength 1,8,3,,784,784,821,821,2.44
-30,94,55,336,Arise,arise,1 soldier strike,38,0,,196,196,205,205,0.61
-30,94,55,336,Serious Punch,punch,Full downward punch at full MP,60,0,Fixed base price,6007,6007,6408,6408,19.07
-30,94,55,336,Infinity,infinity,Release pulse,8,4,,732,732,766,766,2.28
-30,94,55,336,Thunder Mark,mark,Knife + warp,8,0,Per cast (2 payments),815,815,854,854,2.54
-30,94,55,336,Return by Death,return,"Utility, no direct damage",40,0,,0,0,0,0,0.00
-30,94,55,336,Perfect Illusion,illusion,"Utility, no direct damage",30,0,,0,0,0,0,0.00
-30,94,55,336,Final Light,beam,10 beam ticks (1 s),52,0,,1020,1020,2460,2460,7.32
-30,94,55,336,Great Tide,tide,Full single hit,30,0,,2091,2091,4104,4104,12.21
-30,94,55,336,Sea of Trees,grove,Initial hit + 4 squeezes,34,0,,2089,2089,3832,3832,11.40
-30,94,55,336,Black Flame Dragon,dragon,2 passes + full dive,24,6,,2744,2744,7113,7113,21.17
-30,94,55,336,Absolute Zero,zero,Full single hit,26,5,,2352,2352,6293,6293,18.73
-30,94,55,336,Heaven's Sword,heaven,Full single hit,42,0,,2703,2703,5126,5126,15.26
-30,94,55,336,Thousand Petals,petals,6 ticks,8,5,,900,900,1536,1536,4.57
-30,94,55,336,Weightless,drift,Full single hit,26,5,,2352,2352,6293,6293,18.73
-30,94,55,336,Worldbreaker,rift,Full near hit (no falloff),46,0,,3136,3136,5472,5472,16.29
-30,94,55,336,Guardian Giant,giant,Slam,34,5,Extra 6 per block,1777,1777,1860,1860,5.54
-30,94,55,336,No Mind,trance,1 counter,22,3,Extra 4 per dodge,420,420,449,449,1.34
-30,94,55,336,Rubber World,bounce,Full direct + blast (no rebounds),28,0,,1568,1568,3489,3489,10.38
-30,94,55,336,Bomb Touch,bomb,Attached bomb + blast,9,0,,941,941,985,985,2.93
-30,94,55,336,Dissection Room,chamber,6 cuts resolved together,26,4,,3604,3604,3845,3845,11.44
-30,94,55,336,Undying Black Fire,pyre,2 ticks (1 s),12,6,,940,940,984,984,2.93
-30,94,55,336,Thunder Coin,rail,Full single hit,30,0,,2352,2352,3283,3283,9.77
-30,94,55,336,Stone Shaping,forge,4 cannon hits,24,0,,2196,2196,3448,3448,10.26
-30,94,55,336,March of Giants,march,1 contact,70,0,,915,915,958,958,2.85
-30,94,55,336,Weight of the Sky,crush,Full press,48,0,,,,5472,5472,16.29
-30,94,55,336,Folded Space,warp,Arrival,10,0,Extra 16 for two gates,,,958,958,2.85
-30,94,55,336,Echoing Moment,echo,Utility,24,4,Extra 3 per attack,,,0,0,0.00
-99,209,160,796,Fire,fire,Full fireball,10,0,,2273,2273,5382,5382,6.76
-99,209,160,796,Frost,frost,8 ticks,4,4,,2272,2272,4136,4136,5.20
-99,209,160,796,Wind,wind,Full gust,8,0,,1970,1970,5597,5597,7.03
-99,209,160,796,Growth,growth,"Utility, no direct damage",6,4,,0,0,0,0,0.00
-99,209,160,796,Explosion,explosion,Full single hit,32,0,On full charge,5682,5682,17222,17222,21.64
-99,209,160,796,Singularity,singularity,Full release,36,5,,8261,8261,40186,40186,50.48
-99,209,160,796,Tornado,tornado,4 pulses (3 s),42,0,,6060,6060,6888,6888,8.65
-99,209,160,796,Time,time,"Utility, no direct damage",25,6,Free to resume,0,0,0,0,0.00
-99,209,160,796,Cleave,cleave,3 overlapping cuts,22,0,,5103,5103,11646,11646,14.63
-99,209,160,796,Gather,gather,Full single hit,40,5,,8207,8207,32292,32292,40.57
-99,209,160,796,Zenith,zenith,Full single hit,48,0,,8839,8839,21528,21528,27.05
-99,209,160,796,Doom,doom,Full single hit,90,0,,15152,15152,17222,17222,21.64
-99,209,160,796,Shrine,shrine,7 wide cuts + finisher only,44,0,,5849,5849,9665,9665,12.14
-99,209,160,796,Gaze,gaze,1 pulse,10,6,,2273,2273,4019,4019,5.05
-99,209,160,796,Spear of Zeus,spear,Full direct + blast,34,0,,5682,5682,11840,11840,14.87
-99,209,160,796,Constellation,constellation,12 bolts,30,0,,2880,2880,5508,5508,6.92
-99,209,160,796,Vermilion,vermilion,11 shots incl. finisher,3,0,Per shot (11 payments),6945,6945,7890,7890,9.91
-99,209,160,796,Nadir,nadir,Full single hit,42,0,,6313,6313,11482,11482,14.42
-99,209,160,796,Lightning,lightning,Full single hit,5,0,,821,821,1292,1292,1.62
-99,209,160,796,Ward,ward,Opening shove,5,3,,694,694,789,789,0.99
-99,209,160,796,Wall of stone,rampart,Full single hit,12,0,,1768,1768,2009,2009,2.52
-99,209,160,796,Void Purple,void,Full single hit,46,0,,9470,9470,10764,10764,13.52
-99,209,160,796,Endless Armory,armory,20 light hits at +5%,8,5,,1720,1720,3260,3260,4.10
-99,209,160,796,Flash Draw,flash,Full single hit,20,0,,2721,2721,5047,5047,6.34
-99,209,160,796,Telekinesis,mind,Collision at strength 1,8,3,,1894,1894,2153,2153,2.70
-99,209,160,796,Arise,arise,1 soldier strike,38,0,,474,474,538,538,0.68
-99,209,160,796,Serious Punch,punch,Full downward punch at full MP,60,0,Fixed base price,13607,13607,15528,15528,19.51
-99,209,160,796,Infinity,infinity,Release pulse,8,4,,1768,1768,2009,2009,2.52
-99,209,160,796,Thunder Mark,mark,Knife + warp,8,0,Per cast (2 payments),1970,1970,2239,2239,2.81
-99,209,160,796,Return by Death,return,"Utility, no direct damage",40,0,,0,0,0,0,0.00
-99,209,160,796,Perfect Illusion,illusion,"Utility, no direct damage",30,0,,0,0,0,0,0.00
-99,209,160,796,Final Light,beam,10 beam ticks (1 s),52,0,,2460,2460,6460,6460,8.12
-99,209,160,796,Great Tide,tide,Full single hit,30,0,,5051,5051,10764,10764,13.52
-99,209,160,796,Sea of Trees,grove,Initial hit + 4 squeezes,34,0,,5049,5049,10048,10048,12.62
-99,209,160,796,Black Flame Dragon,dragon,2 passes + full dive,24,6,,6629,6629,18657,18657,23.44
-99,209,160,796,Absolute Zero,zero,Full single hit,26,5,,5682,5682,16505,16505,20.73
-99,209,160,796,Heaven's Sword,heaven,Full single hit,42,0,,6123,6123,12422,12422,15.61
-99,209,160,796,Thousand Petals,petals,6 ticks,8,5,,2040,2040,3726,3726,4.68
-99,209,160,796,Weightless,drift,Full single hit,26,5,,5682,5682,16505,16505,20.73
-99,209,160,796,Worldbreaker,rift,Full near hit (no falloff),46,0,,7576,7576,14352,14352,18.03
-99,209,160,796,Guardian Giant,giant,Slam,34,5,Extra 6 per block,4293,4293,4880,4880,6.13
-99,209,160,796,No Mind,trance,1 counter,22,3,Extra 4 per dodge,952,952,1087,1087,1.37
-99,209,160,796,Rubber World,bounce,Full direct + blast (no rebounds),28,0,,3788,3788,9150,9150,11.49
-99,209,160,796,Bomb Touch,bomb,Attached bomb + blast,9,0,,2273,2273,2583,2583,3.24
-99,209,160,796,Dissection Room,chamber,6 cuts resolved together,26,4,,8164,8164,9317,9317,11.70
-99,209,160,796,Undying Black Fire,pyre,2 ticks (1 s),12,6,,2272,2272,2584,2584,3.25
-99,209,160,796,Thunder Coin,rail,Full single hit,30,0,,5682,5682,8611,8611,10.82
-99,209,160,796,Stone Shaping,forge,4 cannon hits,24,0,,5304,5304,9040,9040,11.36
-99,209,160,796,March of Giants,march,1 contact,70,0,,2210,2210,2512,2512,3.16
-99,209,160,796,Weight of the Sky,crush,Full press,48,0,,,,14352,14352,18.03
-99,209,160,796,Folded Space,warp,Arrival,10,0,Extra 16 for two gates,,,2512,2512,3.16
-99,209,160,796,Echoing Moment,echo,Utility,24,4,Extra 3 per attack,,,0,0,0.00
+level,atk,mat,basic,spell,id,sample,mp_per_activation,upkeep_per_extra_second,cost_note,old_normal,old_boss,new_normal,new_boss,times_basic,foe_max_hp,boss_max_hp
+1,45,10,140,Fire,fire,Full fireball,10,0,,372,372,775,775,5.54,0.5,0.05
+1,45,10,140,Frost,frost,8 ticks,4,4,,376,376,592,592,4.23,0.32,0.032
+1,45,10,140,Wind,wind,Full gust,8,0,,322,322,806,806,5.76,0.4,0.04
+1,45,10,140,Growth,growth,"Utility, no direct damage",6,4,,0,0,0,0,0.00,0,0
+1,45,10,140,Explosion,explosion,Full single hit,100,0,All MP on full charge,930,930,3720,3720,26.57,3,1.2
+1,45,10,140,Singularity,singularity,Full release,36,5,,1352,1352,5787,5787,41.34,1.3,0.25
+1,45,10,140,Tornado,tornado,4 pulses (3 s),42,0,,992,992,992,992,7.09,0.6,0.048
+1,45,10,140,Time,time,"Utility, no direct damage",25,6,Free to resume,0,0,0,0,0.00,0,0
+1,45,10,140,Cleave,cleave,3 overlapping cuts,22,0,,1038,1038,2076,2076,14.83,3,0.24
+1,45,10,140,Gather,gather,Full single hit,40,5,,1343,1343,4650,4650,33.21,1.5,0.35
+1,45,10,140,Zenith,zenith,Full single hit,48,0,,1447,1447,3100,3100,22.14,1.3,0.3
+1,45,10,140,Doom,doom,Full single hit,90,0,,2480,2480,2480,2480,17.71,2,0.5
+1,45,10,140,Shrine,shrine,7 wide cuts + finisher only,52,0,,1192,1192,1724,1724,12.31,1.844,0.184
+1,45,10,140,Gaze,gaze,1 pulse,10,6,,372,372,579,579,4.14,0.35,0.03
+1,45,10,140,Spear of Zeus,spear,Full direct + blast,34,0,,930,930,1705,1705,12.18,1.25,0.175
+1,45,10,140,Constellation,constellation,12 bolts,30,0,,468,468,792,792,5.66,0.6,0.036
+1,45,10,140,Vermilion,vermilion,11 shots incl. finisher,3,0,Per shot (11 payments),1133,1133,1133,1133,8.09,0.943,0.063
+1,45,10,140,Nadir,nadir,Full single hit,42,0,,1033,1033,1653,1653,11.81,1.1,0.2
+1,45,10,140,Lightning,lightning,Full single hit,5,0,,134,134,186,186,1.33,0.15,0.012
+1,45,10,140,Ward,ward,Opening shove,5,3,,114,114,114,114,0.81,0.1,0.01
+1,45,10,140,Wall of stone,rampart,Full single hit,12,0,,289,289,289,289,2.06,0.2,0.02
+1,45,10,140,Void Purple,void,Full single hit,46,0,,1550,1550,1550,1550,11.07,1.5,0.5
+1,45,10,140,Endless Armory,armory,20 light hits at +5%,8,5,,340,340,580,580,4.14,1.05,0.063
+1,45,10,140,Flash Draw,flash,Full single hit,20,0,,553,553,899,899,6.42,1.3,0.2
+1,45,10,140,Telekinesis,mind,Collision at strength 1,8,3,,310,310,310,310,2.21,0.5,0.05
+1,45,10,140,Arise,arise,1 soldier strike,38,0,,78,78,78,78,0.56,0.08,0.006
+1,45,10,140,Serious Punch,punch,Full downward punch at full MP,60,0,Fixed base price,2767,2767,2767,2767,19.76,4,2
+1,45,10,140,Infinity,infinity,"Utility, no direct damage",14,5,,289,289,0,0,0.00,0,0
+1,45,10,140,Thunder Mark,mark,Knife + warp,8,0,Per cast (2 payments),322,322,322,322,2.30,0.52,0.065
+1,45,10,140,Return by Death,return,"Utility, no direct damage",40,0,,0,0,0,0,0.00,0,0
+1,45,10,140,Perfect Illusion,illusion,"Utility, no direct damage",30,0,,0,0,0,0,0.00,0,0
+1,45,10,140,Final Light,beam,10 beam ticks (1 s),52,0,,400,400,930,930,6.64,1.5,0.15
+1,45,10,140,Great Tide,tide,Full single hit,30,0,,827,827,1550,1550,11.07,0.6,0.1
+1,45,10,140,Sea of Trees,grove,Initial hit + 7 squeezes,34,0,,825,825,2839,2839,20.28,1.1,0.137
+1,45,10,140,Black Flame Dragon,dragon,2 passes + full dive,24,6,,1085,1085,2687,2687,19.19,1.696,0.283
+1,45,10,140,Absolute Zero,zero,Full single hit,26,5,,930,930,2377,2377,16.98,1.3,0.25
+1,45,10,140,Heaven's Sword,heaven,Full single hit,42,0,,1245,1245,2213,2213,15.81,1.5,0.45
+1,45,10,140,Thousand Petals,petals,6 ticks,8,5,,414,414,666,666,4.76,0.48,0.036
+1,45,10,140,Weightless,drift,Full single hit,26,5,,930,930,2377,2377,16.98,1,0.12
+1,45,10,140,Worldbreaker,rift,"Full near hit, without the waves",52,0,,1240,1240,2067,2067,14.76,1.1,0.2
+1,45,10,140,Guardian Giant,giant,Slam,34,5,Extra 6 per block,703,703,703,703,5.02,1.36,0.136
+1,45,10,140,No Mind,trance,1 counter,22,3,Extra 4 per dodge,194,194,194,194,1.39,0.3,0.03
+1,45,10,140,Rubber World,bounce,Full direct + blast (no rebounds),28,0,,620,620,1317,1317,9.41,0.9,0.105
+1,45,10,140,Bomb Touch,bomb,Its carrier,14,0,,372,372,413,413,2.95,2,0.2
+1,45,10,140,Dissection Room,chamber,6 cuts resolved together,26,4,,1660,1660,1660,1660,11.86,2.1,0.24
+1,45,10,140,Undying Black Fire,pyre,2 ticks (1 s),12,6,,372,372,372,372,2.66,0.12,0.01
+1,45,10,140,Thunder Coin,rail,Full single hit,30,0,,930,930,1240,1240,8.86,1,0.15
+1,45,10,140,Stone Shaping,forge,4 cannon hits,24,0,,868,868,1304,1304,9.31,1.96,0.168
+1,45,10,140,March of Giants,march,1 contact,70,0,,362,362,362,362,2.59,1.5,0.12
+1,45,10,140,Weight of the Sky,crush,Full press,48,0,,,,2067,2067,14.76,1.2,0.18
+1,45,10,140,Folded Space,warp,Arrival,10,0,Extra 16 for two gates,,,362,362,2.59,0.4,0.04
+1,45,10,140,Echoing Moment,echo,"Utility, no direct damage",24,4,Extra 3 per attack,,,0,0,0.00,0,0
+30,94,55,336,Fire,fire,Full fireball,10,0,,941,941,2052,2052,6.11,0.5,0.05
+30,94,55,336,Frost,frost,8 ticks,4,4,,944,944,1576,1576,4.69,0.32,0.032
+30,94,55,336,Wind,wind,Full gust,8,0,,815,815,2134,2134,6.35,0.4,0.04
+30,94,55,336,Growth,growth,"Utility, no direct damage",6,4,,0,0,0,0,0.00,0,0
+30,94,55,336,Explosion,explosion,Full single hit,132,0,All MP on full charge,2352,2352,9850,9850,29.32,3,1.2
+30,94,55,336,Singularity,singularity,Full release,36,5,,3420,3420,15322,15322,45.60,1.3,0.25
+30,94,55,336,Tornado,tornado,4 pulses (3 s),42,0,,2508,2508,2628,2628,7.82,0.6,0.048
+30,94,55,336,Time,time,"Utility, no direct damage",25,6,Free to resume,0,0,0,0,0.00,0,0
+30,94,55,336,Cleave,cleave,3 overlapping cuts,22,0,,2253,2253,4806,4806,14.30,3,0.24
+30,94,55,336,Gather,gather,Full single hit,40,5,,3397,3397,12312,12312,36.64,1.5,0.35
+30,94,55,336,Zenith,zenith,Full single hit,48,0,,3659,3659,8208,8208,24.43,1.3,0.3
+30,94,55,336,Doom,doom,Full single hit,90,0,,6272,6272,6566,6566,19.54,2,0.5
+30,94,55,336,Shrine,shrine,7 wide cuts + finisher only,52,0,,2581,2581,3992,3992,11.88,1.844,0.184
+30,94,55,336,Gaze,gaze,1 pulse,10,6,,941,941,1532,1532,4.56,0.35,0.03
+30,94,55,336,Spear of Zeus,spear,Full direct + blast,34,0,,2352,2352,4515,4515,13.44,1.25,0.175
+30,94,55,336,Constellation,constellation,12 bolts,30,0,,1188,1188,2100,2100,6.25,0.6,0.036
+30,94,55,336,Vermilion,vermilion,11 shots incl. finisher,3,0,Per shot (11 payments),2875,2875,3014,3014,8.97,0.943,0.063
+30,94,55,336,Nadir,nadir,Full single hit,42,0,,2613,2613,4378,4378,13.03,1.1,0.2
+30,94,55,336,Lightning,lightning,Full single hit,5,0,,340,340,492,492,1.46,0.15,0.012
+30,94,55,336,Ward,ward,Opening shove,5,3,,287,287,301,301,0.90,0.1,0.01
+30,94,55,336,Wall of stone,rampart,Full single hit,12,0,,732,732,766,766,2.28,0.2,0.02
+30,94,55,336,Void Purple,void,Full single hit,46,0,,3920,3920,4104,4104,12.21,1.5,0.5
+30,94,55,336,Endless Armory,armory,20 light hits at +5%,8,5,,760,760,1340,1340,3.99,1.05,0.063
+30,94,55,336,Flash Draw,flash,Full single hit,20,0,,1201,1201,2083,2083,6.20,1.3,0.2
+30,94,55,336,Telekinesis,mind,Collision at strength 1,8,3,,784,784,821,821,2.44,0.5,0.05
+30,94,55,336,Arise,arise,1 soldier strike,38,0,,196,196,205,205,0.61,0.08,0.006
+30,94,55,336,Serious Punch,punch,Full downward punch at full MP,60,0,Fixed base price,6007,6007,6408,6408,19.07,4,2
+30,94,55,336,Infinity,infinity,"Utility, no direct damage",14,5,,732,732,0,0,0.00,0,0
+30,94,55,336,Thunder Mark,mark,Knife + warp,8,0,Per cast (2 payments),815,815,854,854,2.54,0.52,0.065
+30,94,55,336,Return by Death,return,"Utility, no direct damage",40,0,,0,0,0,0,0.00,0,0
+30,94,55,336,Perfect Illusion,illusion,"Utility, no direct damage",30,0,,0,0,0,0,0.00,0,0
+30,94,55,336,Final Light,beam,10 beam ticks (1 s),52,0,,1020,1020,2460,2460,7.32,1.5,0.15
+30,94,55,336,Great Tide,tide,Full single hit,30,0,,2091,2091,4104,4104,12.21,0.6,0.1
+30,94,55,336,Sea of Trees,grove,Initial hit + 7 squeezes,34,0,,2089,2089,7524,7524,22.39,1.1,0.137
+30,94,55,336,Black Flame Dragon,dragon,2 passes + full dive,24,6,,2744,2744,7113,7113,21.17,1.696,0.283
+30,94,55,336,Absolute Zero,zero,Full single hit,26,5,,2352,2352,6293,6293,18.73,1.3,0.25
+30,94,55,336,Heaven's Sword,heaven,Full single hit,42,0,,2703,2703,5126,5126,15.26,1.5,0.45
+30,94,55,336,Thousand Petals,petals,6 ticks,8,5,,900,900,1536,1536,4.57,0.48,0.036
+30,94,55,336,Weightless,drift,Full single hit,26,5,,2352,2352,6293,6293,18.73,1,0.12
+30,94,55,336,Worldbreaker,rift,"Full near hit, without the waves",52,0,,3136,3136,5472,5472,16.29,1.1,0.2
+30,94,55,336,Guardian Giant,giant,Slam,34,5,Extra 6 per block,1777,1777,1860,1860,5.54,1.36,0.136
+30,94,55,336,No Mind,trance,1 counter,22,3,Extra 4 per dodge,420,420,449,449,1.34,0.3,0.03
+30,94,55,336,Rubber World,bounce,Full direct + blast (no rebounds),28,0,,1568,1568,3489,3489,10.38,0.9,0.105
+30,94,55,336,Bomb Touch,bomb,Its carrier,14,0,,941,941,1094,1094,3.26,2,0.2
+30,94,55,336,Dissection Room,chamber,6 cuts resolved together,26,4,,3604,3604,3845,3845,11.44,2.1,0.24
+30,94,55,336,Undying Black Fire,pyre,2 ticks (1 s),12,6,,940,940,984,984,2.93,0.12,0.01
+30,94,55,336,Thunder Coin,rail,Full single hit,30,0,,2352,2352,3283,3283,9.77,1,0.15
+30,94,55,336,Stone Shaping,forge,4 cannon hits,24,0,,2196,2196,3448,3448,10.26,1.96,0.168
+30,94,55,336,March of Giants,march,1 contact,70,0,,915,915,958,958,2.85,1.5,0.12
+30,94,55,336,Weight of the Sky,crush,Full press,48,0,,,,5472,5472,16.29,1.2,0.18
+30,94,55,336,Folded Space,warp,Arrival,10,0,Extra 16 for two gates,,,958,958,2.85,0.4,0.04
+30,94,55,336,Echoing Moment,echo,"Utility, no direct damage",24,4,Extra 3 per attack,,,0,0,0.00,0,0
+99,209,160,796,Fire,fire,Full fireball,10,0,,2273,2273,5382,5382,6.76,0.5,0.05
+99,209,160,796,Frost,frost,8 ticks,4,4,,2272,2272,4136,4136,5.20,0.32,0.032
+99,209,160,796,Wind,wind,Full gust,8,0,,1970,1970,5597,5597,7.03,0.4,0.04
+99,209,160,796,Growth,growth,"Utility, no direct damage",6,4,,0,0,0,0,0.00,0,0
+99,209,160,796,Explosion,explosion,Full single hit,205,0,All MP on full charge,5682,5682,25834,25834,32.45,3,1.2
+99,209,160,796,Singularity,singularity,Full release,36,5,,8261,8261,40186,40186,50.48,1.3,0.25
+99,209,160,796,Tornado,tornado,4 pulses (3 s),42,0,,6060,6060,6888,6888,8.65,0.6,0.048
+99,209,160,796,Time,time,"Utility, no direct damage",25,6,Free to resume,0,0,0,0,0.00,0,0
+99,209,160,796,Cleave,cleave,3 overlapping cuts,22,0,,5103,5103,11646,11646,14.63,3,0.24
+99,209,160,796,Gather,gather,Full single hit,40,5,,8207,8207,32292,32292,40.57,1.5,0.35
+99,209,160,796,Zenith,zenith,Full single hit,48,0,,8839,8839,21528,21528,27.05,1.3,0.3
+99,209,160,796,Doom,doom,Full single hit,90,0,,15152,15152,17222,17222,21.64,2,0.5
+99,209,160,796,Shrine,shrine,7 wide cuts + finisher only,52,0,,5849,5849,9665,9665,12.14,1.844,0.184
+99,209,160,796,Gaze,gaze,1 pulse,10,6,,2273,2273,4019,4019,5.05,0.35,0.03
+99,209,160,796,Spear of Zeus,spear,Full direct + blast,34,0,,5682,5682,11840,11840,14.87,1.25,0.175
+99,209,160,796,Constellation,constellation,12 bolts,30,0,,2880,2880,5508,5508,6.92,0.6,0.036
+99,209,160,796,Vermilion,vermilion,11 shots incl. finisher,3,0,Per shot (11 payments),6945,6945,7890,7890,9.91,0.943,0.063
+99,209,160,796,Nadir,nadir,Full single hit,42,0,,6313,6313,11482,11482,14.42,1.1,0.2
+99,209,160,796,Lightning,lightning,Full single hit,5,0,,821,821,1292,1292,1.62,0.15,0.012
+99,209,160,796,Ward,ward,Opening shove,5,3,,694,694,789,789,0.99,0.1,0.01
+99,209,160,796,Wall of stone,rampart,Full single hit,12,0,,1768,1768,2009,2009,2.52,0.2,0.02
+99,209,160,796,Void Purple,void,Full single hit,46,0,,9470,9470,10764,10764,13.52,1.5,0.5
+99,209,160,796,Endless Armory,armory,20 light hits at +5%,8,5,,1720,1720,3260,3260,4.10,1.05,0.063
+99,209,160,796,Flash Draw,flash,Full single hit,20,0,,2721,2721,5047,5047,6.34,1.3,0.2
+99,209,160,796,Telekinesis,mind,Collision at strength 1,8,3,,1894,1894,2153,2153,2.70,0.5,0.05
+99,209,160,796,Arise,arise,1 soldier strike,38,0,,474,474,538,538,0.68,0.08,0.006
+99,209,160,796,Serious Punch,punch,Full downward punch at full MP,60,0,Fixed base price,13607,13607,15528,15528,19.51,4,2
+99,209,160,796,Infinity,infinity,"Utility, no direct damage",14,5,,1768,1768,0,0,0.00,0,0
+99,209,160,796,Thunder Mark,mark,Knife + warp,8,0,Per cast (2 payments),1970,1970,2239,2239,2.81,0.52,0.065
+99,209,160,796,Return by Death,return,"Utility, no direct damage",40,0,,0,0,0,0,0.00,0,0
+99,209,160,796,Perfect Illusion,illusion,"Utility, no direct damage",30,0,,0,0,0,0,0.00,0,0
+99,209,160,796,Final Light,beam,10 beam ticks (1 s),52,0,,2460,2460,6460,6460,8.12,1.5,0.15
+99,209,160,796,Great Tide,tide,Full single hit,30,0,,5051,5051,10764,10764,13.52,0.6,0.1
+99,209,160,796,Sea of Trees,grove,Initial hit + 7 squeezes,34,0,,5049,5049,19734,19734,24.79,1.1,0.137
+99,209,160,796,Black Flame Dragon,dragon,2 passes + full dive,24,6,,6629,6629,18657,18657,23.44,1.696,0.283
+99,209,160,796,Absolute Zero,zero,Full single hit,26,5,,5682,5682,16505,16505,20.73,1.3,0.25
+99,209,160,796,Heaven's Sword,heaven,Full single hit,42,0,,6123,6123,12422,12422,15.61,1.5,0.45
+99,209,160,796,Thousand Petals,petals,6 ticks,8,5,,2040,2040,3726,3726,4.68,0.48,0.036
+99,209,160,796,Weightless,drift,Full single hit,26,5,,5682,5682,16505,16505,20.73,1,0.12
+99,209,160,796,Worldbreaker,rift,"Full near hit, without the waves",52,0,,7576,7576,14352,14352,18.03,1.1,0.2
+99,209,160,796,Guardian Giant,giant,Slam,34,5,Extra 6 per block,4293,4293,4880,4880,6.13,1.36,0.136
+99,209,160,796,No Mind,trance,1 counter,22,3,Extra 4 per dodge,952,952,1087,1087,1.37,0.3,0.03
+99,209,160,796,Rubber World,bounce,Full direct + blast (no rebounds),28,0,,3788,3788,9150,9150,11.49,0.9,0.105
+99,209,160,796,Bomb Touch,bomb,Its carrier,14,0,,2273,2273,2870,2870,3.61,2,0.2
+99,209,160,796,Dissection Room,chamber,6 cuts resolved together,26,4,,8164,8164,9317,9317,11.70,2.1,0.24
+99,209,160,796,Undying Black Fire,pyre,2 ticks (1 s),12,6,,2272,2272,2584,2584,3.25,0.12,0.01
+99,209,160,796,Thunder Coin,rail,Full single hit,30,0,,5682,5682,8611,8611,10.82,1,0.15
+99,209,160,796,Stone Shaping,forge,4 cannon hits,24,0,,5304,5304,9040,9040,11.36,1.96,0.168
+99,209,160,796,March of Giants,march,1 contact,70,0,,2210,2210,2512,2512,3.16,1.5,0.12
+99,209,160,796,Weight of the Sky,crush,Full press,48,0,,,,14352,14352,18.03,1.2,0.18
+99,209,160,796,Folded Space,warp,Arrival,10,0,Extra 16 for two gates,,,2512,2512,3.16,0.4,0.04
+99,209,160,796,Echoing Moment,echo,"Utility, no direct damage",24,4,Extra 3 per attack,,,0,0,0.00,0,0

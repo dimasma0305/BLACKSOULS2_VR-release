@@ -16,6 +16,7 @@ const scriptedArt = new Map([
   ['!$Shadow-Mirror-Parts1(Ace)', 'mirror layer'], ['!$Shadow-Mirror(Ace)', 'mirror layer'],
   ['!$幽霊船', 'ship backdrop'], ['!$目玉_1', 'eye overlay'], ['!$地中海ベル01', 'bell overlay'],
   ['!$巨人家', 'paired battle actor'],
+  ['!$地中海ベル02', 'bell overlay'],
   ['!$風車', 'windmill sails'],
 ]);
 export function originalEventRole(name) {

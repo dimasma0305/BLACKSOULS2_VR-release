@@ -1,5 +1,36 @@
 import { gardenSheet, silkSheet } from './silk.js';
 import { lutwidge, works } from './mill.js';
+import { manor, chains } from './manor.js';
+import { hallSheet } from './frost-hall.js';
+import { quadSheet } from './quad.js';
+import { naveSheet, naveFixture, fitNave } from './nave.js';
+import { spireFixture, fitSpire } from './spire-fixtures.js';
+import { frostlineFixture, fitFrostline } from './frostline-fixtures.js';
+import { entertainFixture, fitEntertain } from './entertain-fixtures.js';
+import { giantFixture, fitGiant } from './giant-fixtures.js';
+import { boroughFixture, fitBorough } from './borough-fixtures.js';
+import { treatsFixture, fitTreats } from './treats-fixtures.js';
+import { phantomFixture, fitPhantom } from './phantom-fixtures.js';
+import { pageantFixture, fitPageant } from './pageant-fixtures.js';
+import { depthsFixture, fitDepths } from './depths-fixtures.js';
+import { nurseryFixture, fitNursery } from './nursery-fixtures.js';
+import { marinaFixture, fitMarina } from './marina-fixtures.js';
+import { cavernsFixture, fitCaverns } from './caverns-fixtures.js';
+import { academyFixture, fitAcademy } from './academy-fixtures.js';
+import { wildwoodFixture, fitWildwood } from './wildwood-fixtures.js';
+import { sweetFixture, fitSweet } from './sweet-fixtures.js';
+import { tavernFixture, fitTavern } from './tavern-fixtures.js';
+import { thicketFixture, fitThicket } from './thicket-fixtures.js';
+import { expressFixture, fitExpress } from './express-fixtures.js';
+import { gourdFixture, fitGourd } from './gourd-fixtures.js';
+import { lodgingFixture, fitLodging } from './lodging-fixtures.js';
+import { coveFixture, fitCove } from './cove-fixtures.js';
+import { LIBRARY_ART } from './scenery-catalog.js';
+import { folioFixture, fitFolio } from './folio-fixtures.js';
+import { azureFixture, fitAzure } from './azure-fixtures.js';
+import { oysterFixture, fitOyster } from './oyster-fixtures.js';
+import { houseFixture, fitHouse } from './house-fixtures.js';
+import { cabinets, foundryFixture, stacks, machines } from './foundry.js';
 
 // Exposed south faces are authored from the front, one 32px tile per course.
 // Keep every fitting inside its own column so a broken neighbour leaves a
@@ -43,7 +74,42 @@ for (const [first, inset, top, sill, rise = 0, width = 1, rows = 2] of [
 
 export function wallFixture(sheet, tile) {
   const k = tile & 255;
+  const borough = boroughFixture(sheet, k);
+  if (borough) return borough;
+  const treats = treatsFixture(sheet, k);
+  if (treats) return treats;
+  const phantom = phantomFixture(sheet, k);
+  if (phantom) return phantom;
+  const pageant = pageantFixture(sheet, k);
+  if (pageant) return pageant;
+  const depths = depthsFixture(sheet, k);
+  if (depths) return depths;
+  const nursery = nurseryFixture(sheet, k);
+  if (nursery) return nursery;
+  const marina = marinaFixture(sheet, k);
+  if (marina) return marina;
   switch (sheet) {
+    case 'City_TileC':
+      if ([150, 158, 165, 167, 173, 175].includes(k)) return 'river window';
+      break;
+    case quadSheet:
+      if (k === 238) return 'hanging sign';
+      if (k >= 216 && k <= 242 && k % 8 <= 2) return 'balcony course';
+      break;
+    case hallSheet:
+      if (k === 224 || k === 232) return 'winter banner';
+      if ([1, 3, 44, 226].includes(k)) return 'ice frieze';
+      break;
+    case chains:
+      if (k === 25) return 'wall shackle';
+      break;
+    case manor:
+      if ([4, 5, 12, 13].includes(k)) return 'knight relief';
+      if (k === 36) return 'wall shackle';
+      if (k === 84 || k === 85) return 'beast mask';
+      if ([188, 189, 190, 196, 197, 198, 205, 206].includes(k)) return 'manor standard';
+      if ([57, 58, 65, 66, 73, 74, 81, 82].includes(k)) return 'recessed cage';
+      break;
     case works:
       if ([10, 67, 68, 75, 76, 77, 78, 85, 86].includes(k)) return 'mill grille';
       if ([83, 84, 90, 91, 157].includes(k)) return 'mill control';
@@ -72,8 +138,18 @@ export function wallFixture(sheet, tile) {
       if (k === 191 || k === 198 || k === 199 || k === 206 || k === 207) return 'coastal vine';
       if (k === 108 || k === 118 || k === 119) return 'coastal slit';
       break;
+    case '古い羊の店２':
+      if ([192, 193, 194, 195, 196, 200, 202, 203, 204, 206, 207, 208, 210, 211, 212, 214, 215].includes(k))
+        return 'gift trim';
+      break;
+    case 'TileE_interior2':
+      if (casements.has(k)) return 'casement';
+      if ([2, 10, 39, 47, 53, 61].includes(k)) return 'midnight pane';
+      if ([98, 106, 114, 122].includes(k)) return 'ribbed column';
+      break;
     case 'TileE_exterior':
       if (casements.has(k)) return 'casement';
+      if ([53, 54, 55, 61, 62, 63, 79, 105, 113, 114, 116].includes(k)) return 'broken casing';
       break;
     case gardenSheet:
       if (k === 48 || k === 56) return 'flower window';
@@ -120,22 +196,81 @@ export function wallFixture(sheet, tile) {
       if ([65, 74, 75, 117, 120, 122, 165, 187, 195, 203, 212, 219, 220, 225].includes(k))
         return 'display ledge';
       break;
+    case naveSheet: return naveFixture(k);
+    case 'City_TileE-2 (2)':
+    case '時計塔':
+    case 'evilcastle_C': return spireFixture(sheet, k);
+    case '雪国 (2)':
+    case '雪国 (3)':
+    case '雪国 (4)':
+    case 'ウィンターベル':
+    case 'ウィンターベル (11)':
+    case 'かまくらTile':
+    case '雪仕様吊橋タイル': return frostlineFixture(sheet, k);
+    case 'クインランド (3)':
+    case 'クインランド (2)': return entertainFixture(sheet, k);
+    case '巨大部屋-4':
+    case '巨大部屋-2':
+    case '巨大部屋-3':
+    case '巨大部屋-1':
+    case 'フリッセル (4)': return giantFixture(sheet, k);
+    case 'オックス・ウォード (2)':
+    case 'オックス・ウォード (3)':
+    case 'オックス・ウォード':
+    case '本棚':
+    case 'ラドウィッジ下層': return academyFixture(sheet, k);
+    case 'do10':
+    case '名無しの森 (3)':
+    case '名無しの森':
+    case 'do7':
+    case '名無しの森 (2)': return wildwoodFixture(sheet, k);
+    case '食肉園 (8)': return sweetFixture(sheet, k);
+    case 'tileb_interior': return tavernFixture(sheet, k);
+    case 'do8':
+    case '雪国 (10)': return thicketFixture(sheet, k);
+    case 'RoyalTileset-TileE':
+    case '廃駅３': return expressFixture(sheet, k);
+    case 'かぼちゃの家Ｂ':
+    case 'オイスターＢ': return gourdFixture(sheet, k);
+    case 'ラドウィッジ下層 (4)':
+    case 'クリミア (4)': return lodgingFixture(sheet, k);
+    case 'PirateShipInv-Cove': return coveFixture(k);
+    case LIBRARY_ART: return folioFixture(k);
+    case '地中海Tile_B': return azureFixture(k);
+    case 'オイスターＣ': return oysterFixture(k);
     case 'Inside_B':
       if (k >= 144 && k <= 159) return 'stage curtain';
-      if (k === 53 || k === 61) return 'wine cabinet';
       if (k === 160 || k === 168) return 'pendulum clock';
       if (k === 166 || k === 167) return 'landscape';
       if (k === 35 || k === 43) return 'chapel glass';
       if (k === 38 || k === 46) return 'barred hatch';
-      break;
+      return houseFixture(k);
     case 'tilec_interior':
       if (k === 119 || k === 127) return 'stone angel';
+      if ([3, 4, 11, 12].includes(k)) return 'stag trophy';
+      if ([13, 21, 20, 28, 29, 37].includes(k)) return 'castle pennant';
+      if (k === 66) return 'armorial shield';
+      if (k >= 132 && k <= 159 && k % 8 >= 4) return 'carved arcade';
+      if ([180, 187, 188, 195, 196, 197, 203, 204, 205].includes(k)) return 'gilded altarpiece';
+      if (k >= 224) return 'castle gallery';
       break;
     case 'Inside_C':
-      if (k >= 25 && k <= 28) return 'bottle ledge';
+      if (k >= 25 && k <= 31) return 'bottle ledge';
+      if ([10, 11, 17, 18, 19, 46, 47, 53, 87, 102].includes(k)) return 'pantry shelf';
+      if ([123, 129, 132, 133, 136].includes(k)) return 'tool hooks';
+      if (k === 191 || k === 199) return 'cracked pier';
+      if ([203, 211, 212, 219, 220].includes(k)) return 'brass boiler';
       break;
     case 'クリミア (6)':
       if ([186, 187, 194, 195, 202, 203].includes(k)) return 'hospital screen';
+      if ([6, 7, 14, 15].includes(k)) return 'ward shutter';
+      if ([160, 161, 168, 169, 176, 177].includes(k)) return 'ward lift';
+      if ([38, 39, 46, 47, 86, 87, 94, 95, 101, 109, 151, 159].includes(k)) return 'ward sash';
+      if ([130, 131, 138, 139].includes(k)) return 'ward porthole';
+      if ([184, 185, 192, 193, 200, 201, 188, 189, 196, 197, 204, 205].includes(k)) return 'ward blind';
+      if (k === 210 || k === 211) return 'ward air grille';
+      if (k === 20 || k === 28 || k === 68 || k === 76) return 'ward utilities';
+      if ([21, 29, 81, 82, 89, 90, 85, 93, 198, 199, 206, 207, 208, 209, 216, 217, 224, 225, 240, 248].includes(k)) return 'ward frame';
       break;
     case 'ウィンターベル (1)':
       if (k === 201) return 'town ladder';
@@ -222,13 +357,31 @@ export function wallFixture(sheet, tile) {
       if ([7, 15, 75, 164, 165].includes(k)) return 'ship fitting';
       if ([39, 47].includes(k)) return 'hook post';
       break;
-    case 'InsideBhai2a2':
+    case machines:
+    case stacks:
+      return foundryFixture(sheet, k) || null;
+    case cabinets:
       if (pipes.has(k)) return 'pipe';
       if ([24, 25, 32, 33].includes(k)) return 'hanging basin';
       if (k === 9) return 'mirror';
       if (k === 17) return 'iron washstand';
+      return foundryFixture(sheet, k) || null;
+    case 'クインランド':
+      if ([133, 134, 141, 142].includes(k)) return 'gold proscenium';
+      if (k === 71) return 'palace sconce';
       break;
     case 'FW_Horror_Tile-C':
+      if ([6, 14, 22, 199].includes(k)) return 'ward smear';
+      if (k === 13 || k === 21) return 'ward cord';
+      if (k === 173) return 'ward note';
+      if (k === 150) return 'tool hooks';
+      if ([51, 53, 54, 55, 59, 61, 62, 63, 66, 68, 69, 70, 71, 74, 76, 77, 78, 79].includes(k)) return 'inset cabinet';
+      if ([134, 135, 142, 143].includes(k)) return 'ward chain';
+      if ([144, 145, 152, 153, 216, 217, 218, 219].includes(k)) return 'ward portrait';
+      if ([162, 163, 164, 170, 171, 172].includes(k)) return 'ward mirror';
+      if (k === 226 || k === 234) return 'blade rack';
+      if (k === 148 || k === 156) return 'ward boards';
+      if ([37, 39, 45, 47].includes(k)) return 'barred panel';
       if (k === 38 || k === 46) return 'prison slit';
       if (k === 67 || k === 75) return 'wall effigy';
       if (k === 158) return 'tool hooks';
@@ -240,7 +393,7 @@ export function wallFixture(sheet, tile) {
       break;
     case 'Outside_B':
     case 'Dungeon_B': {
-      if (sheet === 'Dungeon_B' && [112, 113, 114, 116, 118, 120, 121, 122, 124, 126].includes(k))
+      if (sheet === 'Dungeon_B' && [112, 113, 114, 115, 116, 118, 120, 121, 122, 123, 124, 126].includes(k))
         return 'mine supports';
       if (sheet === 'Outside_B') {
         if (k === 6) return 'shop plaque';
@@ -258,9 +411,16 @@ export function wallFixture(sheet, tile) {
       if ([192, 193, 200, 201].includes(frame)) return 'climber';
       if ([194, 202].includes(frame)) return 'trailing vine';
       if (frame === 195 || frame === 203) return 'wall fern';
+      if (sheet === 'Dungeon_B') return cavernsFixture(sheet, k);
       break;
     }
     case 'VXTileC':
+      if (k === 39 || k === 47) return 'parish doorway';
+      if ([42, 132, 140, 148, 156, 164, 165, 172, 173].includes(k)) return 'parish window';
+      if ([134, 135, 142, 143, 150, 151, 158, 159, 166, 167].includes(k)) return 'bay window';
+      if ([69, 70, 77, 78].includes(k)) return 'hanging pennant';
+      if ([29, 85, 86, 93, 94, 114].includes(k)) return 'dormer trim';
+      if ([118, 126, 211, 215, 223].includes(k)) return 'parish sill';
       if ([168, 169, 170, 176, 177, 178, 184, 186].includes(k)) return 'garden lattice';
       if (k >= 180 && k <= 183 || k >= 188 && k <= 191) return 'shutter';
       if ([75, 76, 84].includes(k)) return 'trailing vine';
@@ -289,7 +449,10 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
     const len = Math.hypot(X - x, Y - y), dx = (Y - y) / len, dy = (x - X) / len;
     // The two halves of a wide arch terminate on the column boundary.
     const start = seam && x === 0 ? 0 : dx * radius, end = seam && X === 1 ? 0 : dx * tip;
-    const cap = z => [point(x + start, y + dy * radius, z), point(x - start, y - dy * radius, z),
+    // Slanted casing sections meet at a horizontal cut. Square the end
+    // there so neither section sticks into the neighbouring damage cell.
+    const startY = seam && (y === 0 || y === 1) ? 0 : dy * radius;
+    const cap = z => [point(x + start, y + startY, z), point(x - start, y - startY, z),
       point(X - end, Y - dy * tip, z), point(X + end, Y + dy * tip, z)];
     const a = cap(back), b = cap(front);
     face(mat, ...b);
@@ -313,7 +476,373 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
       face(paint, A, B, C, D);
     }
   }
-  if (kind === 'village window') {
+  if (kind && oysterFixture(k) === kind) return fitOyster(kind, k, color, original, bar, loop);
+  if (kind && azureFixture(k) === kind) return fitAzure(kind, k, color, original, bar, loop);
+  if (kind && folioFixture(k) === kind) return fitFolio(kind, k, color, original, bar);
+  if (kind && coveFixture(k) === kind) return fitCove(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('lodging ')) return fitLodging(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('gourd ')) return fitGourd(kind, k, color, original, bar, loop);
+  if (['royal crest', 'royal pennant', 'royal curtain', 'carriage clock', 'station dial', 'station pinion', 'station grille'].includes(kind)) return fitExpress(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('thicket ')) return fitThicket(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('tavern ')) return fitTavern(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('sweet ')) return fitSweet(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('wildwood ')) return fitWildwood(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('academy ')) return fitAcademy(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('giant ')) return fitGiant(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('borough ')) return fitBorough(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('treats ')) return fitTreats(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('phantom ')) return fitPhantom(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('pageant ')) return fitPageant(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('depths ')) return fitDepths(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('nursery ')) return fitNursery(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('marina ')) return fitMarina(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('caverns ')) return fitCaverns(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('entertain ')) return fitEntertain(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('frostline ')) return fitFrostline(kind, k, color, original, bar, loop);
+  if (kind?.startsWith('spire ')) return fitSpire(kind, k, color, original, bar, loop);
+  if (kind === 'lancet' || kind === 'rose' || kind === 'arched light')
+    return fitNave(k, color, original, bar, loop);
+  if (kind && kind !== 'wine cabinet' && kind !== 'library shelves' && houseFixture(k) === kind)
+    return fitHouse(kind, k, color, original, bar, loop);
+  if (kind === 'ward shutter') {
+    const casing = color(66, 61, 55), lip = color(102, 96, 90);
+    original([0.021, 0.021]);
+    const edge = k % 2 ? 0.955 : 0.045;
+    bar(casing, edge, 0, edge, 1, 0.044, 0, 0.118);
+    const rim = k < 8 ? 0.05 : 0.95;
+    bar(lip, 0, rim, 1, rim, 0.044, 0, 0.083);
+    for (let j = 1; j <= 5; j++) bar(casing, 0, j / 6, 1, j / 6, 0.011, 0.02, 0.04);
+    if (k >= 14) bar(lip, k % 2 ? 0.1 : 0.65, 0.74, k % 2 ? 0.35 : 0.9, 0.74, 0.028, 0.02, 0.092);
+    return;
+  } else if (kind === 'ward lift') {
+    // The left tile is mostly clear. Keep the two original call buttons
+    // beside the cab and leave the event's floor number above the doors.
+    original([0.018, 0.018]);
+    const trim = color(84, 81, 77);
+    if (k === 160 || k === 161) {
+      bar(trim, k === 160 ? 0.825 : 0, 0.94, 1, 0.94, 0.05, 0, 0.092);
+    } else if (k % 2) {
+      for (const x of [0.034, 0.966]) bar(trim, x, k === 169 ? 0.016 : 0, x, 1, 0.03, 0, 0.097);
+      bar(color(53, 51, 49), 0.5, k === 169 ? 0.17 : 0, 0.5, 1, 0.009, 0.018, 0.024);
+      const rim = k === 169 ? 0.085 : 0.956;
+      bar(trim, 0, rim, 1, rim, 0.04, 0, 0.124);
+    } else if (k === 168 || k === 176) {
+      bar(trim, 0.882, 0, 0.882, 1, 0.043, 0, 0.092);
+      if (k === 168) {
+        bar(trim, 0.674, 0.31, 0.674, 0.61, 0.066, 0, 0.075);
+        loop(color(183, 172, 139), 0.674, 0.46, 0.048, 0.048, 0.022, 0.095, 8);
+      }
+    }
+    return;
+  } else if (kind === 'ward sash' || kind === 'ward porthole') {
+    const port = kind === 'ward porthole', dark = k >= 101 && !port;
+    const frame = dark ? color(90, 72, 62) : color(180, 186, 189);
+    const upper = k === 38 || k === 39 || k === 86 || k === 87 || k === 101 || k === 151 || k === 130 || k === 131;
+    const narrow = k === 86 || k === 87 || k === 94 || k === 95;
+    const low = k === 46 || k === 47 ? 0.43 : narrow ? 0.618 : 0.953;
+    const start = k === 151 ? 0.287 : 0;
+    original([0.026, 0.026]);
+    for (const x of narrow ? [0.126, 0.84] : [0.037, 0.963]) bar(frame, x, start, x, upper ? 1 : low, 0.034, 0, 0.089);
+    const y = upper ? start + 0.039 : low;
+    bar(frame, narrow ? 0.076 : 0, y, narrow ? 0.908 : 1, y, 0.038, 0, upper ? 0.095 : 0.164);
+    if (port && upper) loop(frame, 0.5, 0.72, 0.232, 0.244, 0.031, 0.087);
+    return;
+  } else if (kind === 'ward air grille') {
+    original([0.022, 0.022]);
+    for (const y of [0.43, 0.55, 0.67])
+      bar(color(67, 66, 63), 0.015, y, 0.985, y, 0.024, 0.02, 0.09);
+    return;
+  } else if (kind === 'ward blind') {
+    const blue = k % 8 >= 4, rod = blue ? color(77, 68, 96) : color(156, 146, 123);
+    original([0.022, 0.066, 0.039, 0.081, 0.026, 0.038, 0.022]);
+    const l = blue && !(k % 2) ? 0.32 : 0, r = blue && k % 2 ? 0.63 : 1;
+    if (k < 192) bar(rod, l, blue ? 0.39 : 0.63, r, blue ? 0.39 : 0.63, 0.033, 0, 0.106);
+    else if (k >= 200) bar(rod, l, 0.47, r, 0.47, 0.02, 0.012, 0.091);
+    else {
+      const x = k % 2 ? r - 0.03 : l + 0.03;
+      bar(rod, x, 0, x, 1, 0.019, 0, 0.087);
+    }
+    return;
+  } else if (kind === 'ward utilities' || kind === 'ward frame') {
+    const utility = kind === 'ward utilities';
+    original(utility ? [0.008, 0.071, 0.074, 0.008] : [0.009, 0.046, 0.046, 0.009]);
+    if (k === 216 || k === 217 || k === 224 || k === 225) {
+      const frame = color(106, 83, 51), rim = k < 224 ? 0.068 : 0.185;
+      const x = k % 2 ? 0.47 : 0.34;
+      bar(frame, x, k < 224 ? rim : 0, x, k < 224 ? 1 : rim, 0.038, 0, 0.085);
+      bar(frame, k % 2 ? 0 : x, rim, k % 2 ? x : 1, rim, 0.033, 0, 0.09);
+    } else if (utility) {
+      const iron = color(73, 79, 71);
+      if (k === 28) for (const y of [0.19, 0.41, 0.63]) bar(iron, 0.15, y, 0.88, y, 0.02, 0.048, 0.099);
+      else if (k === 20) bar(iron, 0.13, 0.64, 0.91, 0.64, 0.042, 0, 0.102);
+      else bar(iron, 0.47, k === 68 ? 0.63 : 0, 0.47, 1, 0.064, 0, 0.079);
+    } else if (k === 198 || k === 199 || k === 206 || k === 207) {
+      const brass = color(150, 118, 60), right = k % 2, top = k < 206;
+      bar(brass, right ? 0.03 : 0.97, top ? 0.32 : 0.68, right ? 0.59 : 0.41, top ? 0.96 : 0.04, 0.036, 0, 0.073);
+    } else {
+      const split = k === 81 || k === 82 || k === 89 || k === 90;
+      const high = k === 21 || k === 81 || k === 82 || k === 85 || k === 208 || k === 209 || k === 240;
+      const y = high ? k === 21 ? 0.223 : 0.046 : 0.467;
+      const l = split && k % 2 ? 0.45 : 0.04, r = split && !(k % 2) || k === 209 ? 0.55 : 0.96;
+      bar(color(92, 86, 77), l, y, r, y, 0.032, 0, high ? 0.074 : 0.108);
+    }
+    return;
+  } else if (kind === 'parish doorway') {
+    const trim = color(74, 46, 28), stud = color(163, 119, 74);
+    for (const x of [0.058, 0.942]) {
+      bar(trim, x, k === 39 ? 0.514 : 0, x, 1, 0.043, 0, 0.103);
+      bar(stud, x, 0.731, x, 0.817, 0.029, 0.098, 0.131);
+    }
+    if (k === 39) bar(trim, 0.015, 0.501, 0.985, 0.501, 0.051, 0, 0.142);
+    return;
+  } else if (kind === 'parish window' || kind === 'bay window') {
+    const bay = kind === 'bay window', right = bay && k % 2;
+    const frame = color(81, 53, 33), rim = color(137, 113, 84);
+    const depth = bay ? 0.159 : 0.048;
+    if (bay) original(right ? [0.159, 0.161, 0.159, 0.019] : [0.019, 0.159, 0.161, 0.159]);
+    else original([0.026, 0.048, 0.026]);
+    const upper = [132, 134, 135, 148, 150, 151].includes(k);
+    const lower = [140, 142, 143, 156, 158, 159, 166, 167].includes(k);
+    const a = lower ? 0 : 0.139, b = upper ? 1 : 0.854;
+    for (const x of [0.164, 0.836]) {
+      const z = bay && (right ? x > 0.5 : x < 0.5) ? 0.105 : depth;
+      bar(frame, x, a, x, b, 0.024, 0, z + 0.032);
+    }
+    if (!upper) bar(rim, 0.071, b, 0.929, b, 0.042, 0, depth + 0.065);
+    return;
+  } else if (kind === 'hanging pennant') {
+    original([0.024, 0.074, 0.033, 0.082, 0.035]);
+    const x = k % 2 ? 0.824 : 0.176;
+    bar(color(128, 79, 33), x, 0, x, 1, 0.022, 0, 0.089);
+    return;
+  } else if (kind === 'dormer trim') {
+    original([0.018, 0.072, 0.115, 0.072, 0.018]);
+    const left = k === 85 || k === 93;
+    if (k === 114) loop(color(129, 92, 63), 0.5, 0.475, 0.28, 0.282, 0.037, 0.154);
+    else bar(color(82, 48, 31), left ? 0.978 : 0.022, 0.137, left ? 0.242 : 0.758, 0.942, 0.023, 0.011, 0.138);
+    return;
+  } else if (kind === 'parish sill') {
+    original([0.031, 0.084, 0.031]);
+    const y = k === 118 ? 0.89 : k === 126 ? 0.274 : 0.654;
+    bar(color(112, 77, 43), 0.084, y, 0.916, y, 0.032, 0, 0.129);
+    return;
+  } else if (kind === 'lift surround') {
+    original([0.028, 0.043, 0.028]);
+    const col = k % 8;
+    if (col !== 1) {
+      const u = col ? 0.879 : 0.121;
+      bar(color(84, 54, 28), u, 0, u, 1, 0.103, 0, 0.16);
+      for (const y of [0.1, 0.9]) bar(color(185, 139, 77), u, y, u, y + 0.048, 0.024, 0.16, 0.191);
+    } else bar(color(40, 29, 22), 0.5, 0, 0.5, 1, 0.015, 0.03, 0.085);
+    return;
+  } else if (kind === 'cabinet') {
+    const iron = color(63, 48, 39), wear = color(149, 117, 81);
+    original([0.076, 0.092, 0.092, 0.076]);
+    for (const x of [0.021, 0.979]) bar(iron, x, 0, x, 1, 0.021, 0, 0.116);
+    if ([164, 165, 166, 186, 187, 188, 38].includes(k)) {
+      for (const y of [0.31, 0.791]) bar(iron, 0.041, y, 0.959, y, 0.026, 0.091, 0.17);
+    } else if ([10, 11, 12, 13, 34, 35, 37, 136, 137, 141, 142, 143, 160].includes(k)) {
+      const x = k === 10 || k === 34 || k === 136 ? 0.864 : 0.148;
+      bar(wear, x, 0.172, x, 0.564, 0.025, 0.088, 0.173);
+    }
+    return;
+  } else if (kind === 'ribbed duct') {
+    original([0.008, 0.132, 0.207, 0.235, 0.207, 0.132, 0.008]);
+    for (const x of [0.139, 0.861]) bar(color(119, 78, 39), x, 0, x, 1, 0.027, 0.058, 0.155);
+    return;
+  } else if (kind === 'tap') {
+    original([0.015, 0.016]);
+    const bronze = color(164, 89, 38);
+    bar(bronze, 0.5, 0.446, 0.5, 0.713, 0.043, 0, 0.198);
+    bar(bronze, 0.35, 0.453, 0.65, 0.453, 0.022, 0.063, 0.148);
+    return;
+  } else if (kind === 'observation slot' || kind === 'mesh screen') {
+    const mesh = kind === 'mesh screen', top = mesh ? k === 246 : k < 232;
+    const metal = mesh ? color(57, 73, 56) : color(88, 58, 37);
+    original([0.015, 0.018, 0.015]);
+    const y = mesh ? top ? 0.046 : 0.928 : top ? 0.592 : 0.414;
+    bar(metal, 0.028, y, 0.972, y, 0.041, 0, 0.111);
+    for (const x of [0.061, 0.939]) bar(metal, x, top ? y : 0, x, top ? 1 : y, 0.034, 0, 0.098);
+    if (mesh) for (let i = 0; i < 4; i++) {
+      const u = 0.217 * i;
+      bar(metal, 0.079 + u, 0.084, 0.265 + u, 0.932, 0.012, 0.025, 0.061);
+      bar(metal, 0.265 + u, 0.084, 0.079 + u, 0.932, 0.012, 0.025, 0.061);
+    }
+    return;
+  } else if (['service panel', 'vent cover', 'switch box', 'level sign'].includes(kind)) {
+    const metal = color(103, 77, 48);
+    original([0.041, 0.057, 0.057, 0.041]);
+    if (kind === 'vent cover') {
+      const top = k === 212 ? 0.638 : 0.092, bottom = k === 220 ? 0.422 : 0.887;
+      for (let y = top; y <= bottom; y += 0.116) bar(metal, 0.121, y, 0.889, y, 0.022, 0.038, 0.107);
+    } else if (kind === 'service panel') {
+      for (const x of [0.082, 0.918]) bar(metal, x, 0.071, x, 0.929, 0.026, 0, 0.073);
+    } else if (kind === 'switch box') bar(metal, 0.49, 0.415, 0.533, 0.629, 0.042, 0.042, 0.173);
+    else bar(metal, 0.095, 0.706, 0.905, 0.706, 0.026, 0, 0.093);
+    return;
+  } else if (kind === 'steel band' || kind === 'service frame') {
+    original([0.031, 0.041, 0.031]);
+    const edge = color(101, 70, 40);
+    if (kind === 'steel band') {
+      const y = k >= 248 ? 0.435 : 0.566;
+      bar(edge, 0, y, 1, y, 0.027, 0, 0.087);
+    } else {
+      const x = k % 2 ? 0.869 : 0.126;
+      bar(edge, x, 0.01, x, 0.99, 0.037, 0, 0.098);
+    }
+    return;
+  } else if (kind === 'balcony course') {
+    const ash = color(113, 102, 85), trim = color(178, 159, 123);
+    original([0.012, 0.019, 0.012]);
+    if (k % 8 !== 1) {
+      const x = k % 8 ? 0.836 : 0.164;
+      bar(ash, x, 0.001, x, 0.999, 0.074, 0, 0.102);
+      bar(trim, x, 0.001, x, 0.999, 0.028, 0.099, 0.137);
+    }
+    if (k < 232 || k >= 240) {
+      bar(ash, 0, 0.172, 1, 0.172, 0.084, 0, 0.147);
+      bar(trim, 0, 0.113, 1, 0.113, 0.041, 0.133, 0.166);
+    } else bar(ash, 0, 0.976, 1, 0.976, 0.023, 0, 0.062);
+    return;
+  } else if (kind === 'hanging sign') {
+    original([0.072, 0.076, 0.072]);
+    const brass = color(169, 112, 43);
+    bar(brass, 0.017, 0.351, 0.976, 0.351, 0.043, 0, 0.095);
+    for (const x of [0.236, 0.746]) bar(brass, x, 0.385, x, 0.493, 0.018, 0.015, 0.108);
+    return;
+  } else if (kind === 'castle gallery') {
+    const top = !(k & 8), f = k & ~8;
+    const bronze = color(138, 87, 43), bevel = color(203, 151, 71);
+    const [first, last] = f === 224 || f === 225 ? [224, 225] :
+      f >= 228 && f <= 230 ? [228, 230] : f === 244 || f === 245 ? [244, 245] : [f, f];
+    const left = f === first, right = f === last;
+    const inset = f === 231 ? 0.151 : f === 226 || f === 227 ? 0.105 : 0.032;
+    const l = left ? inset : 0, r = right ? 1 - inset : 1;
+    const y = top ? 0.137 : 0.837;
+    if (f >= 240 && f < 244) {
+      // The small unframed portraits have different silhouettes. Keep
+      // the painted outline and lift only the carved centre of the frame.
+      original([0.014, 0.064, 0.094, 0.064, 0.014]);
+      bar(bronze, 0.471, 0.461, 0.529, 0.461, 0.036, 0, 0.047);
+    } else if (f >= 246) {
+      original([0.042, 0.077, 0.101, 0.077, 0.042]);
+      for (const x of [0.056, 0.944]) bar(bronze, x, top ? 0.412 : 0, x, top ? 1 : 0.782, 0.044, 0, 0.121);
+      if (!top) bar(bevel, 0.012, 0.802, 0.988, 0.802, 0.038, 0, 0.135);
+    } else {
+      original([0.046, 0.046]);
+      for (const x of [l, r]) if (x > 0 && x < 1)
+        bar(bronze, x, 0.001, x, 0.999, 0.029, 0, 0.082);
+      bar(bronze, l, y, r, y, 0.042, 0, 0.094);
+      bar(bevel, l, y, r, y, 0.012, 0.09, 0.11);
+    }
+    return;
+  } else if (kind === 'carved arcade') {
+    const wood = color(65, 38, 24), gilt = color(156, 97, 49);
+    const left = !(k & 1), x = left ? 0.061 : 0.939;
+    original([0.036, 0.047, 0.036]);
+    bar(wood, x, 0, x, 1, 0.058, 0, 0.142);
+    bar(gilt, x, 0, x, 1, 0.013, 0.141, 0.159);
+    if (k < 140) {
+      bar(wood, 0, 0.297, 1, 0.297, 0.087, 0, 0.127);
+      bar(gilt, x, 0.781, 1 - x, 0.445, 0.037, 0, 0.103);
+    } else if (k >= 156) {
+      for (const u of [0.253, 0.5, 0.747]) bar(wood, u, 0.239, u, 0.96, 0.04, 0, 0.106);
+      for (const v of [0.221, 0.937]) bar(wood, 0, v, 1, v, 0.052, 0, 0.162);
+    }
+    return;
+  } else if (kind === 'gilded altarpiece') {
+    const gilt = color(179, 127, 58);
+    original([0.044, 0.099, 0.124, 0.099, 0.044]);
+    if (k === 180 || k === 187 || k === 188) {
+      bar(gilt, 0.5, 0.147, 0.5, 0.886, 0.024, 0, 0.144);
+      bar(gilt, 0.382, 0.414, 0.618, 0.414, 0.02, 0, 0.149);
+    } else {
+      for (const x of [0.047, 0.953]) bar(gilt, x, 0, x, 1, 0.039, 0, 0.116);
+      if (k >= 203) bar(gilt, 0.004, 0.893, 0.996, 0.893, 0.067, 0, 0.162);
+    }
+    return;
+  } else if (kind === 'stag trophy') {
+    const horn = color(202, 175, 132), hide = color(105, 70, 43);
+    const left = k & 1, u = t => left ? t : 1 - t;
+    original([0.006, 0.078, 0.159, 0.214, 0.267].map((z, j, a) => left ? z : a[4 - j]));
+    if (k < 8) {
+      bar(horn, u(0.903), 0.953, u(0.226), 0.38, 0.056, 0.051, 0.199, 0.029);
+      for (const x of [0.251, 0.522, 0.748])
+        bar(horn, u(x), 0.222 + x * 0.811, u(x + 0.048), 0.516 * x, 0.029, 0.082, 0.195, 0.01);
+    } else {
+      bar(hide, u(0.896), 0.009, u(0.9), 0.771, 0.097, 0.008, 0.229);
+    }
+    return;
+  } else if (kind === 'castle pennant' || kind === 'armorial shield') {
+    const brass = color(175, 127, 69);
+    if (k === 66) {
+      original([0.011, 0.131, 0.173, 0.131, 0.011]);
+      bar(brass, 0.408, 0.506, 0.592, 0.506, 0.041, 0, 0.192);
+    } else {
+      original([0.017, 0.096, 0.031, 0.079, 0.039, 0.105, 0.015]);
+      if (k === 13 || k === 20 || k === 29 || k === 37) bar(brass, 0.007, 0.066, 0.993, 0.066, 0.039, 0, 0.123);
+      else bar(brass, 0.387, 0.116, 0.613, 0.116, 0.019, 0, 0.038);
+    }
+    return;
+  } else if (kind === 'winter banner') {
+    original([0.016, 0.044, 0.092, 0.063, 0.021, 0.062, 0.094, 0.046, 0.019]);
+    const silver = color(142, 185, 233);
+    if (k === 224) bar(silver, 0.073, 0.046, 0.927, 0.046, 0.042, 0, 0.113);
+    else for (const x of [0.29, 0.71]) bar(silver, x, 0.29, 0.5, 0.591, 0.016, 0.021, 0.099);
+    return;
+  } else if (kind === 'ice frieze') {
+    const pale = color(149, 205, 255), blue = color(58, 108, 192);
+    original([0.035, 0.119, 0.148, 0.123, 0.035]);
+    bar(blue, 0, 0.952, 1, 0.952, 0.048, 0, 0.172);
+    if (k === 226) {
+      for (const x of [0.17, 0.83]) {
+        bar(pale, x, 0.91, x, 0.406, 0.051, 0, 0.162);
+        bar(pale, x, 0.406, 0.5, 0.088, 0.052, 0, 0.162);
+      }
+    } else if (k === 44) bar(pale, 0, 0.17, 1, 0.17, 0.063, 0, 0.178);
+    else bar(pale, k === 1 ? 0.07 : 0.93, 0.917, k === 1 ? 0.93 : 0.07, 0.08, 0.051, 0, 0.169);
+    return;
+  } else if (kind === 'knight relief') {
+    original([0.015, 0.076, 0.136, 0.123, 0.073, 0.015]);
+    const at = k < 8 ? 0.024 : 0.976;
+    bar(color(70, 72, 77), 0.298, at, 0.702, at, 0.023, 0, 0.16);
+    return;
+  } else if (kind === 'wall shackle') {
+    const metal = color(97, 94, 103);
+    bar(color(47, 42, 53), 0.5, 0.289, 0.5, 0.661, 0.184, 0, 0.073);
+    loop(metal, 0.5, 0.57, 0.173, 0.214, 0.038, 0.179);
+    bar(metal, 0.5, 0.242, 0.5, 0.434, 0.069, 0.064, 0.212);
+    return;
+  } else if (kind === 'beast mask') {
+    const bronze = color(85, 76, 83);
+    original([0.019, 0.087, 0.16, 0.198, 0.16, 0.087, 0.019]);
+    for (const d of [-1, 1]) {
+      bar(bronze, 0.5 + d * 0.228, 0.399, 0.5 + d * 0.359, 0.178, 0.069, 0.046, 0.151, 0.009);
+      bar(color(k === 84 ? 183 : 132, 55, 48), 0.5 + d * 0.086, 0.477, 0.5 + d * 0.206, 0.418,
+        0.019, 0.141, 0.188);
+    }
+    loop(bronze, 0.5, 0.764, 0.118, 0.118, 0.028, 0.219);
+    return;
+  } else if (kind === 'recessed cage') {
+    // The cell cuts through two columns. Close every rail at the seam.
+    const side = k % 2, material = color(68, 64, 65);
+    if (k === 81 || k === 82) {
+      bar(material, 0, 0.046, 1, 0.046, 0.046, 0, 0.188);
+    } else if (k === 57 || k === 58) {
+      original([0.022, 0.072, 0.022]);
+      bar(material, 0, side ? 0.87 : 0.489, 1, side ? 0.489 : 0.87, 0.037, 0, 0.141, 0.046, true);
+      bar(material, 0, 0.901, 1, 0.901, 0.048, 0, 0.231);
+    } else {
+      original([0.015, 0.043, 0.015]);
+      for (let i = 0; i < 5; i++) {
+        const x = 0.1 + i * 0.2, r = Math.abs(x - side);
+        const z = 0.26 - r * r * 0.172;
+        bar(material, x, 0, x, 1, 0.024, z - 0.056, z);
+      }
+      bar(material, 0, 0.913, 1, 0.913, 0.046, 0, 0.269);
+    }
+    return;
+  } else if (kind === 'village window') {
     const wood = color(89, 54, 31), sill = color(137, 89, 53);
     const narrow = k === 42 || k === 43, high = k === 38 || k === 39;
     const top = narrow ? 0.161 : high ? 0.61 : 0.11, bottom = narrow ? 0.581 : high ? 1 : 0.837;
@@ -501,6 +1030,15 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
       }
     }
     return;
+  } else if (kind === 'river window') {
+    const timber = color(71, 43, 25), oak = color(128, 86, 48);
+    const upper = k === 150 || k === 165 || k === 167;
+    original([0.027, 0.027]);
+    for (const u of [0.051, 0.949]) bar(timber, u, 0, u, 1, 0.049, 0, 0.093);
+    const y = upper ? 0.055 : 0.945;
+    bar(oak, 0, y, 1, y, 0.052, 0, upper ? 0.13 : 0.191);
+    if (!upper) for (const u of [0.162, 0.838]) bar(timber, u, 0.79, u, 0.905, 0.049, 0, 0.148);
+    return;
   } else if (kind === 'blue shutters') {
     const navy = color(25, 54, 89), azure = color(61, 118, 160);
     const open = k >= 152, left = k % 2 === 0;
@@ -562,6 +1100,63 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
       }
     }
     original([0.066, 0.114, 0.083, 0.131, 0.062]);
+    return;
+  } else if (kind === 'gift trim') {
+    // The windows share the wall's damage record and use the original glass.
+    const oak = color(91, 56, 32), edge = color(183, 147, 99);
+    original([0.011, 0.011]);
+    if (k === 196) loop(edge, 0.5, 0.5, 0.481, 0.481, 0.041, 0.079, 16);
+    else {
+      const low = [208, 210, 211, 212, 214, 215].includes(k);
+      const upper = [200, 202, 203, 204, 206, 207].includes(k);
+      for (const x of [0.031, 0.969]) bar(oak, x, 0, x, 1, 0.029, 0, 0.07);
+      if (!low) bar(edge, 0, 0.035, 1, 0.035, 0.033, 0, 0.097);
+      if (!upper) bar(edge, 0, 0.953, 1, 0.953, 0.046, 0, 0.121);
+    }
+    return;
+  } else if (kind === 'broken casing') {
+    // These are fragments of the wall dressing in the Tea Party and
+    // Clock Tower. Keep the gaps in the original and raise only the trim.
+    const oak = color(81, 54, 27), rim = color(146, 107, 58);
+    original([0.009, 0.009]);
+    if (k === 53 || k === 61) {
+      const top = k === 53;
+      for (const side of [-1, 1])
+        bar(oak, 0.5 + side * 0.21, top ? 1 : 0, 0.5 + side * 0.086, top ? 0.71 : 0.33, 0.032, 0, 0.102, 0.032, true);
+      if (!top) bar(rim, 0.365, 0.34, 0.635, 0.34, 0.047, 0, 0.133);
+    } else if (k === 54 || k === 62) {
+      const y = k === 54 ? 0.63 : 0.21;
+      bar(oak, 0.13, y, 0.87, y, 0.053, 0, 0.12);
+      for (let i = 0; i < 3; i++) {
+        const x = 0.251 + i * 0.25;
+        bar(rim, x, y - 0.029, x, k === 54 ? 1 : 0, 0.106, 0, 0.085);
+      }
+    } else if (k === 55 || k === 63 || k === 79) {
+      for (const x of k === 63 ? [0.5] : [0.143, 0.5, 0.857])
+        bar(oak, x, k === 55 ? 0.216 : 0, x, k === 79 ? 0.38 : 0.95, 0.047, 0, 0.081);
+    } else {
+      const right = k === 114 || k === 116;
+      const x = right ? 0.37 : 0.758, y = k === 105 ? 1 : k === 113 ? 0 : 0.5;
+      bar(oak, x, y, x + (right ? 0.156 : -0.152), y + (k === 105 ? -0.42 : 0.362), 0.054, 0, 0.089, 0.019, true);
+    }
+    return;
+  } else if (kind === 'ribbed column') {
+    const shade = color(61, 51, 43), edge = color(116, 105, 88);
+    original([0.041, 0.106, 0.157, 0.178, 0.157, 0.106, 0.041]);
+    for (const x of [0.06, 0.94]) bar(shade, x, 0, x, 1, 0.043, 0, 0.118);
+    for (const y of [0.238, 0.737]) bar(edge, 0, y, 1, y, 0.019, 0.038, 0.19);
+    return;
+  } else if (kind === 'midnight pane') {
+    const head = k === 2 || k === 39 || k === 53, niche = k === 53 || k === 61;
+    const x = niche ? 0.23 : k < 11 ? 0.047 : 0.162;
+    const y = head ? (niche ? 0.51 : 0.43) : (niche ? 0.42 : 0.56);
+    const frame = color(63, 54, 44), trim = color(152, 126, 84);
+    original([0.016, 0.028, 0.016]);
+    for (const u of [x, 1 - x]) {
+      bar(frame, u, head ? y : 0, u, head ? 1 : y, 0.033, 0, 0.123);
+      if (niche && head) bar(trim, u, y, 0.5, y - 0.13, 0.026, 0, 0.135);
+    }
+    if (!niche || !head) bar(trim, x, y, 1 - x, y, 0.035, 0, 0.134);
     return;
   } else if (kind === 'casement' || kind === 'garden portal') {
     const portal = kind === 'garden portal';
@@ -662,12 +1257,13 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
     bar(deep, 0.5, 0.371, 0.5, 0.629, 0.128, 0, 0.129);
     loop(deep, 0.5, 0.5, 0.213, 0.213, 0.116, 0.204);
     loop(red, 0.5, 0.5, 0.183, 0.183, 0.058, 0.247, 12, pollen);
-  } else if (kind === 'stage curtain' || kind === 'hospital screen') {
+  } else if (kind === 'stage curtain' || kind === 'hospital screen' || kind === 'manor standard') {
     // Keep the painted stripes and torn edges. Use the same fold
     // profile on every course, including stacked runs of drapery.
     const folds = [0.012, 0.069, 0.103, 0.082, 0.018, 0.072, 0.126, 0.078, 0.024, 0.068, 0.091, 0.063, 0.012];
     original(folds);
-    const upper = k === 4 || k >= 208 && k <= 215 || k >= 144 && k <= 151 || k === 186 || k === 187;
+    const upper = kind === 'manor standard' ? k < 196 :
+      k === 4 || k >= 208 && k <= 215 || k >= 144 && k <= 151 || k === 186 || k === 187;
     if (upper) {
       const rod = kind === 'hospital screen' ? color(159, 158, 146) : color(106, 66, 31);
       bar(rod, 0, 0.037, 1, 0.037, 0.034, 0, 0.135);
@@ -692,8 +1288,31 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
       for (const x of [0.048, 0.952]) bar(granite, x, 0.81, x, 1, 0.041, 0, 0.094);
     }
     return;
+  } else if (kind === 'brass boiler') {
+    const brass = color(180, 115, 34), edge = color(246, 198, 89);
+    if (k === 203) {
+      original([0.014, 0.014, 0.09, 0.134, 0.09, 0.014, 0.014]);
+      bar(brass, 0.5, 0, 0.5, 1, 0.101, 0, 0.158);
+      bar(edge, 0.5, 0.09, 0.5, 0.14, 0.127, 0, 0.194);
+    } else {
+      original([0.021, 0.173, 0.238, 0.173, 0.021]);
+      if (k % 2) bar(brass, 0.162, 0.9, 0.844, 0.9, 0.036, 0, 0.265);
+      else loop(edge, 0.5, 0.48, 0.15, 0.151, 0.034, 0.252);
+    }
+    return;
+  } else if (kind === 'cracked pier') {
+    original([0.021, 0.117, 0.144, 0.093, 0.019]);
+    bar(color(88, 89, 85), 0.075, 0.96, 0.92, 0.96, 0.038, 0, 0.163);
+    return;
+  } else if (kind === 'tool hooks' || kind === 'pantry shelf') {
+    const hook = kind === 'tool hooks';
+    original(hook ? [0.043, 0.096, 0.043] : [0.072, 0.221, 0.193, 0.072]);
+    const y = hook ? 0.248 : 0.936;
+    bar(color(98, 61, 38), 0.017, y, 0.983, y, 0.038, 0, hook ? 0.038 : 0.254);
+    for (const x of [0.19, 0.81]) bar(color(128, 108, 73), x, y, x, y - 0.164, 0.021, 0, 0.064);
+    return;
   } else if (kind === 'bottle ledge') {
-    const shelf = color(103, 65, 42), glass = color(134, 21, 48), label = color(228, 214, 180);
+    const shelf = color(103, 65, 42), glass = k >= 29 ? color(131, 72, 23) : color(134, 21, 48), label = color(228, 214, 180);
     const y = 0.832;
     bar(shelf, 0.016, y + 0.043, 0.984, y + 0.043, 0.043, 0, 0.342);
     if (k === 28) {
@@ -702,8 +1321,8 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
       bar(label, 0.32, y - 0.091, 0.457, y - 0.091, 0.092, 0.079, 0.263);
       bar(glass, 0.563, y - 0.091, 0.637, y - 0.091, 0.091, 0.081, 0.261, 0.038);
       bar(glass, 0.637, y - 0.091, 0.777, y - 0.091, 0.038, 0.133, 0.209);
-    } else for (let i = 0; i < k - 24; i++) {
-      const x = 0.5 + (i - (k - 25) / 2) * 0.25;
+    } else for (let i = 0; i < k % 4; i++) {
+      const x = 0.5 + (i - (k % 4 - 1) / 2) * 0.25;
       bar(glass, x, y, x, 0.548, 0.088, 0.083, 0.259);
       bar(label, x, 0.77, x, 0.621, 0.089, 0.082, 0.26);
       bar(glass, x, 0.548, x, 0.482, 0.088, 0.084, 0.258, 0.036);
@@ -715,7 +1334,7 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
     const timber = color(100, 58, 29), lip = color(170, 122, 70);
     original([0.025, 0.087, 0.087, 0.025]);
     for (const x of [0.032, 0.968]) bar(timber, x, 0, x, 1, 0.031, 0, 0.153);
-    const upper = k === 53 || k === 129;
+    const upper = k >= 52 && k <= 55 || k >= 68 && k <= 71 || k === 129;
     for (const y of upper ? [0.047, 0.578] : [0.46, 0.934]) {
       bar(timber, 0.011, y, 0.989, y, 0.045, 0, 0.176);
       bar(lip, 0.013, y - 0.016, 0.987, y - 0.016, 0.012, 0.17, 0.19);
@@ -1180,6 +1799,82 @@ export function fitWall(kind, tile, corners, emit, color, original, patina) {
         (top ? 0.99 : 0.01) + (top ? -1 : 1) * 0.266 * Math.sin(i * Math.PI / 8)];
       for (let i = 0; i < 8; i++) bar(rim, ...edge(i), ...edge(i + 1), 0.027, 0.068, 0.229);
     } else loop(rim, 0.5, 0.5, 0.31, 0.213, 0.029, 0.226);
+  } else if (kind === 'gold proscenium') {
+    const top = k < 141, outer = k % 2 ? 0.082 : 0.918, inner = k % 2 ? 1 : 0;
+    const oak = color(89, 53, 37), gilt = color(214, 161, 73);
+    original([0.012, 0.012]);
+    bar(oak, outer, 0, outer, 1, 0.078, 0, 0.107);
+    bar(gilt, outer, 0, outer, 1, 0.026, 0.103, 0.125);
+    if (top) {
+      bar(oak, 0, 0.093, 1, 0.093, 0.08, 0, 0.116);
+      bar(gilt, 0, 0.16, 1, 0.16, 0.024, 0.112, 0.142);
+      for (let j = 0; j < 5; j++) {
+        const a = (j + 0.5) / 5, x = outer + (inner - outer) * a;
+        const h = 0.82 - 0.516 * Math.sqrt(a);
+        bar(gilt, x, h, x, h + 0.11, 0.09, 0, 0.114);
+      }
+    }
+  } else if (kind === 'palace sconce') {
+    const gilt = color(181, 133, 68);
+    original([0.012, 0.029, 0.013]);
+    bar(dark, 0.412, 0.239, 0.412, 0.868, 0.072, 0, 0.103);
+    bar(gilt, 0.412, 0.698, 0.412, 0.75, 0.059, 0.096, 0.243);
+    bar(color(243, 191, 72), 0.412, 0.274, 0.412, 0.694, 0.099, 0.138, 0.286, 0.073);
+    for (const y of [0.248, 0.691]) bar(gilt, 0.282, y, 0.542, y, 0.031, 0.112, 0.308);
+  } else if (kind === 'inset cabinet') {
+    const lower = !!(k & 8), closed = [51, 59, 66, 74].includes(k);
+    const wood = color(76, 66, 56), lip = color(130, 117, 100);
+    // Side panels meet across the course seam. The original contents sit
+    // behind the shelf edge, not stretched around the entire wall cell.
+    original(closed ? [0.125, 0.125] : [0.047, 0.047]);
+    for (const x of [0.033, 0.967]) bar(wood, x, 0, x, 1, 0.032, 0, 0.148);
+    const h = lower ? 0.95 : 0.05;
+    bar(lip, 0, h, 1, h, 0.049, 0, 0.17);
+    if (closed) {
+      bar(iron, 0.497, 0, 0.497, 1, 0.013, 0, 0.133);
+      for (const x of [0.414, 0.586]) bar(iron, x, lower ? 0 : 0.87, x, lower ? 0.13 : 1, 0.017, 0.116, 0.18);
+    } else {
+      for (const y of lower ? [0.475] : [0.526, 0.976]) bar(wood, 0.048, y, 0.952, y, 0.023, 0.031, 0.148);
+    }
+  } else if (kind === 'ward cord') {
+    original([0.017, 0.017]);
+    for (const x of [0.43, 0.52]) bar(color(102, 78, 51), x, 0, x, k === 13 ? 1 : 0.7, 0.034, 0, 0.075);
+    if (k === 21) loop(dark, 0.475, 0.779, 0.093, 0.169, 0.033, 0.079);
+  } else if (kind === 'ward smear') {
+    // Preserve the artist's stain on the masonry without adding a new target.
+    original([0.006, 0.006]);
+    for (const x of [0.416, 0.494]) bar(color(79, 23, 26), x, 0.491, x, x + 0.187, 0.009, 0, 0.01, 0.003);
+  } else if (kind === 'ward note') {
+    original([0.023, 0.014, 0.018, 0.032]);
+    bar(iron, 0.534, 0.194, 0.56, 0.24, 0.019, 0, 0.05);
+  } else if (kind === 'ward chain') {
+    original([0.018, 0.032, 0.018]);
+    for (let j = 0; j < 6; j++) loop(iron, 0.494, 0.099 + 0.16 * j, j % 2 ? 0.039 : 0.065, 0.095, 0.018, 0.073, 8);
+    bar(dark, 0.396, 0.051, 0.59, 0.051, 0.033, 0, 0.086);
+  } else if (kind === 'ward portrait' || kind === 'ward mirror') {
+    const mirror = kind === 'ward mirror', full = k >= 216;
+    const rim = color(138, 93, 48), upper = !(k & 8);
+    original([0.031, 0.031]);
+    const l = full ? 0.111 : 0.064;
+    for (const x of [l, 1 - l])
+      bar(rim, x, full || upper ? 0.068 : 0, x, full || !upper ? 0.932 : 1, 0.026, 0, 0.065);
+    if (full || upper) bar(rim, l - 0.026, 0.066, 1 - l + 0.026, 0.066, 0.033, 0, 0.078);
+    if (full || !upper) bar(rim, l - 0.026, 0.934, 1 - l + 0.026, 0.934, 0.033, 0, 0.078);
+    if (mirror) bar(iron, 0.457, upper ? 0.063 : 0.92, 0.543, upper ? 0.063 : 0.92, 0.034, 0.06, 0.097);
+  } else if (kind === 'blade rack') {
+    bar(dark, 0.132, 0.5, 0.132, 0.96, 0.044, 0, 0.069);
+    for (const y of [0.578, 0.844]) {
+      bar(iron, 0.138, y, 0.894, y, 0.048, 0.06, 0.099, 0.014);
+      bar(dark, 0.06, y, 0.36, y, 0.046, 0.055, 0.128);
+    }
+  } else if (kind === 'ward boards') {
+    const upper = k === 148;
+    for (const d of [-1, 1]) bar(color(92, 58, 38), 0.5 + d * 0.31, upper ? 0.132 : 0.868,
+      0.5 + d * 0.024, upper ? 0.982 : 0.018, 0.05, 0, d < 0 ? 0.08 : 0.111);
+  } else if (kind === 'barred panel') {
+    original([0.023, 0.023]);
+    for (const x of [0.085, 0.915]) bar(iron, x, 0, x, 1, 0.032, 0, 0.072);
+    bar(dark, 0.07, 0.5, 0.93, 0.5, 0.037, 0, 0.091);
   } else if (kind === 'prison slit') {
     const top = k === 38, start = top ? 0.743 : 0, end = top ? 1 : 0.262;
     original([0.009, 0.009]);

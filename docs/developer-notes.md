@@ -29,9 +29,198 @@ Event 11 advances the clock in two 900-tick intervals. Event 10 displays the cha
 
 ## Reviewing scenery across maps
 
+### Quiet Windows capture checks
+
+`apps/client/bench/sandbox.ps1` runs silently in the background by default, including `-Preview` and paired client runs. For timing comparisons with earlier visible runs, use `-Foreground` for both builds when it is safe for a game window to take focus and play sound. The normal game launcher is independent of this setting.
+
+Use `apps/client/bench/quiet-probe.ps1 -ProbeDirectory $root` in place of starting a temporary Electrobun capture probe directly. The capture harness must supply its own `probe.exe`, app copy, unused port and isolated saves under a temporary `souls-eb-test-<guid>` directory. Have the probe close its own host and write results there before it exits. The helper does not bundle a probe or any game data.
+
+It starts the probe below normal priority on a private Windows desktop with its own muted WebView2 profile. The sandbox also sets `mute=1` on the test page before the game loads. Check for `"muted": true` in the report to confirm the game mixer is silent. It never switches the user's desktop. The helper restores the caller's environment when it returns. If desktop creation fails, stop the capture. Do not retry on the interactive desktop. Occlusion throttling is disabled for these visual checks. Measure foreground performance separately.
+
+### City streets and raised objects
+
+The audit of all 410 maps counted 134,981 fixed upper tiles, 992 tile event pages and 12,758 character graphic pages. All fixed cells now have a recorded treatment. No rows remain in the generic blocking, passable, overlay, tile event fallback or object sheet categories. The inventory retains 1,203 character sheet pages, 2,919 moving pages and 2,605 animated pages under their original handling. Check the active page in play before deciding what can be struck. A classified cell may form part of a larger model, a surface detail or an intentional gap. This inventory does not establish that every possible view or story state has been seen.
+
+#### Final scenery review
+
+The previous inventory left 5,999 cells on 69 sheets across 121 maps. These counts refer to source cells. A fitted prop may span several cells, and a cell may instead belong to a roof, wall, deck or floor.
+
+| Area | Cells reviewed | Placement and damage |
+| --- | ---: | --- |
+| Forests | 754 | Tree houses, cliff edges, crops and remains share their actual supports. Preserve 77 blank markers over existing terrain. Eighteen on otherwise open ground need visible stone models. |
+| Academy and archive | 648 | The 28 interactive bookcases on map 181 combine a fixed top with a lower event. Only join the matching active page. Breaking a case grants no page change or reward. |
+| Giant rooms | 542 | Fit the original portrait to the front wall in paired strips. The support owns both strips. Leave the recessed entrance open. |
+| Heart Garden | 268 | Target the arch sides and crown separately from the path. Fallen trunks follow their diagonal footprint. The lily pads leave the bed and water in place. |
+| Circus and fairground | 516 | Keep the stage lip, transparent floor masks, stairs and paving. Attach stalls, signs, boats, stools and rides to their own supports. |
+| Castle and tower | 425 | Red roofs require the matching gatehouse and surrounding courses. Keep walkable gaps clear. The giant clock on map 159 uses ten wall owners, including the narrow rim over the service slot. The puzzle on map 160 is a separate event. |
+| Caverns | 145 | Keep the ladder and its landing continuous. Five metal grates on map 239 and a plank on 294 have floor ranges independent of the water below. |
+| Winter and harbour | 756 | Preserve transparent mask cells, reflections and walking surfaces. Four cliff crests on map 353 are already breakable masonry. Removing their tiles would drop the cliff by 22 tiles. |
+| Playrooms, ward and shops | 938 | Keep chalk, blood, floor marks and window light on their surfaces. Use furnished beds, toys, kitchen equipment, lockers and decorated trees. The shop portrait uses the installed picture. |
+| Courtyard and banquet rooms | 284 | Keep the path below the beams and washing line open. Give plants and table settings physical depth. Climbers and sconces belong to the wall. |
+| Seabed and station | 254 | Fit the arch ribs above the walkway on 197. Preserve the eye mosaic on the floor. Separate wagons, counters and grouped cargo on 45. |
+| Towns and mines | 469 | Reserve complete roof footprints before placing loose ends. Preserve floor tracks, leaves and marks on the lift floor. |
+
+For a static prop the presence of a rendered mesh can establish a hit target even when the source marker has no opaque pixels. Never use that exception on an empty tile without a model. Check the graphics and actual hit response in the installed art pass. Opaque test textures alone missed all 18 transparent rock markers on map 305.
+
+Keep actors, moving scenery and page-driven effects in their existing event paths. The mixed body sheet uses slot 0 for body poses, slot 1 for blood and slot 2 for messages. Keep floor numbers, sigils, the eye overlay and the fountain frame legible. The chess pieces have battle and movement pages. Preserve the victims and changing blades in the execution scenes, the changing presents on 323, the phonograph states, the wheelchair scene and speaking snowmen. The hotel silhouettes are actors. The audit labels these cases without rewriting event conditions.
+
+#### Verification
+
+All 2,896 client tests, lint and the production build passed. A separate mesh check on the 410 cached map layouts used placeholder textures. All 802,466 floor samples and 30,707,572 vertices were finite. The check verified 270 event links. On map 57 the four narrow posts of each fairground awning take low hits. Check all four directions of travel underneath the cloth. A passable square can support an overhead prop.
+
+The Windows development checks used a muted copy of Electrobun with WebView2 and WebGPU. Across five capture runs on 39 maps, 934 direct prop strikes covered 898 distinct placements. Each target broke and the rewind stroke restored its original geometry indices or instance transform. A further 17 wall checks exercised tile removal and undo. The captures show the red castle gate, fairground carts, station wagons and other samples before and after the changes. These checks exercise the destruction and rewind systems directly. They do not measure foreground frame rate, headset play or full quest routes. The old and new Windows probes both logged a rejection with an empty method name and `remoteObjectId` 0. Its origin is unresolved. Check the captured images, map identity, break counts and restored buffers separately.
+
+#### Inns, station, forest and dining rooms
+
+This pass reviewed 1,938 previously unclassified cells across 57 maps. The counts include projected artwork, deliberate floor details and shared props. A single model can occupy several cells.
+
+- The inn and clinic sheets (`ラドウィッジ下層 (4)` and `クリミア (4)`) account for 411 cells. The last margin of a sleeping mat can be passable. Anchor its model one row back. The top drawings of the hob, screen, lockers and fridge over empty space on maps 318 and 324 do not create extra floor.
+- `do8` has 199 cells. Fifty are canopy edges on the floor. The bank uses 32 wall reliefs, and 16 vine cells use the ladder path. In the forest on map 161 the branch at (71,63) crosses from elevation −8 to 9. Its roots sit on row 64. Keep the opening below the branch clear.
+- `雪国 (10)` has 136 rock cells, 33 stair and landing cells and 16 windows. Keep the painted ground beneath small stones on otherwise empty tiles. When a rock sits above a separate event, keep the two owners distinct.
+- `かぼちゃの家Ｂ` and `オイスターＢ` have 391 cells. Frame 73 beneath the writing set belongs to the compound desk when its page is present. The 27 transparent sea lanes stay open. The two rails on map 116 flank a level carpet.
+- `RoyalTileset-TileE` and `廃駅３` have 381 cells. Their 76 props occupy 271 cells, 39 cells project onto wall courses and 71 belong to the floor, including stair edges and window light. Keep the palace arch and carriage openings clear. The five pickup pages still use live supports.
+- `食肉園 (8)` has 188 cells. The bed on map 83 uses nine floor cells and six art cells above them. Separate mattress, post and canopy hit regions belong to a single damage key. The pastry cabinet, sweets and blue bookcase have independent models. The end of the vanity on map 244 is built into the partition.
+- `tileb_interior` has 183 cells across five maps. There are 45 props covering 124 cells, 51 direct wall fittings and eight projected cells. On map 148 the blocked edges of the kitchen counters and cupboards sit at the same −2 level as the adjoining kitchen floor.
+
+The muted Electrobun comparisons used WebView2, WebGPU and isolated saves on 32 map loads. The first run struck 387 matched props. Rewind immediately returned the original render data on 386. At Pumpkin Base the player stood in the last object's footprint at (4,17), which deferred the restore. The installed client recheck on nine maps returned all 125 prop meshes and nine sampled wall sections. At Pumpkin Base the final object returned after moving to (5,19). The baseline and recheck both recorded a WebView message with an empty method name and call ID 2. It carried no stack trace, and no sampled rewind remained pending. Of the sampled upper tiles, only 13 blocked upper margins in the clinic changed to void and five blocked kitchen cells changed floor height. All 410 scanned layouts also built with placeholder textures. These checks cover selected views and destruction, leaving headset play, complete quests and foreground frame rates untested.
+
+#### Garden, library, city and shoreline
+
+This pass reviewed 1,579 cells on 51 maps. The shared matcher in `tile-drawing.js` reserves only a complete pattern. Its bottom rows define the footprint. Painted rows above it never decide the height of the base. Movement still uses the source flags for walkable drawings.
+
+- `City_TileD` covers 246 placements. The six affected maps have 126 pitched roof cells, 48 walkable tips adjoining the gables, 50 curtain wall cells, four parapet corners and four timber assemblies across 18 cells. Two returns on map 130 keep the original height of their masonry.
+- `オイスターＣ` covers 244 cells on 13 maps. There are 63 props across 103 cells, 136 relief and architectural cells, four transparent margins and one passable opening. On map 124, keep the original centre frame 100 on the lintel above 108. Moving that painting to the deeper wall exposed a strip of rock across the opening. The jambs and projecting trim stay in their own wall damage ranges.
+- `地中海Tile_B` covers 224 cells on seven maps. There are 155 cells with physical owners, 45 fitted courses, two doorway frames, 20 rug tiles and two window highlights. Keep the passable door on map 354 open. The original rug and light drawings follow the floor.
+- The library sheet `f35a7904…` has 157 cells in 119 independent props, 28 wall details and 37 transparent margins. Retain clipped sets of spines over the walking lane and leave the 46 stools already identified by the furniture system with that system.
+- The web sheet `781c035d…` has 117 cells in 66 objects, seven transparent or single-pixel margins and 94 additional stain tiles. The four exceptional spill cells on map 276 follow the slab even where the original layer has a star or directional flag. Keep all original passage bits.
+- `RoyalTileset-TileD` covers 210 cells in 139 props and five walkable deck tiles on the Croquet Grounds. Reeds and terrestrial grass skip recognized bridge decks. The water continues to simulate underneath.
+- `PirateShipInv-Cove` has 115 props across 158 cells and 52 wall courses, including two original crystal frames around an open doorway on map 252. The only art over 25 walkable seabed cells is the scatter itself. Preserve their floor in the mesh when the drawing becomes an independent object. The same rule applies to three shale cells in the silk rooms.
+
+The muted WebView2 runs used WebGPU and isolated saves. They struck and restored 698 matched props in 25 map loads including existing books and ship debris. The comparison found no change in floor height or void status at the sampled cells. Two doorway probes hit open tiles and a third was covered by an active linked event. A follow-up cleared and rewound both jambs and the lintel on map 124, with the transfer still open. The gallery and garden checks are visual and functional checks. They do not measure foreground FPS or verify headset play or a complete quest route.
+
+#### Stained glass, indoor furnishings and winter towers
+
+This pass reviewed 1,196 more cells on 42 maps.
+
+- `Inside_B` has 99 new independent props from 117 cells. Count 155 more wall and cap tiles for the new profiles. The wine shelves can be six courses high and the dungeon organ wraps a stepped support. Project each visible section onto its own wall. Preserve buried cabinet backing inside solid blocks, the rope foot’s ladder flag and the void behind each basement grille. Adjacent boards still form connected fence sections.
+- `フリッセル` has 221 pieces of glass and tracery in the restaurant, castle and restored throne room. Each light breaks with its support. Keep the 26 translucent white floor highlights on the floor. In the castle, the joined throne pages at the foot of the central glass protect their cells until the matching prop breaks. Never erase a page or open a quest route as part of a wall hit.
+- `TileE_interior2` uses 68 conventional wall courses, 134 fitted courses and five independent frames assembled from 22 cells. Keep the east and west recesses clear. Inspect the library from the walkable terrace above the void.
+- `リポン２` supplies 72 objects from 227 cells across four maps. Each pew, statue, organ or altar has one target across its footprint.
+- `雪国 (1)` accounts for 226 roof and masonry cells. Six previously recognised tower pairs on maps 347 and 409 also needed their full height above the cliffs. Synthetic builds found 48 affected cells, with no change to neighbouring heights, blocking, pits or floors.
+
+The isolated Electrobun WebGPU checks covered the 176 new freestanding targets across 28 sampled maps. All 176 broke and recovered their draw data after rewind. At 28 distinct wall sites, check that the affected geometry disappears and its original indices return. At two of those sites on map 170, a wall strike correctly stops at an intact throne. Breaking the throne releases six matched event tiles, allowing a second strike to remove the exposed wall. The previous guard kept blocking this second strike. Recheck the throne after a page change and after rewind. Headless mesh checks use placeholder artwork. None of these checks measure foreground performance, headset behaviour or full quest routes.
+
+#### Winterbell, shoreline, underwater ruins and fairgrounds
+
+This pass reviewed 1,310 additional cells across 17 maps. Of these, 1,275 form 452 objects. Five deck cells use the floor damage path, 19 window cells use the wall fixture path and two wheel tiles belong to an existing cart. The remaining nine cells are documented margins. No other sheet gained unreviewed cells.
+
+- `地中海Tile_E` on 353 and 356 has 58 objects across 273 cells. Check the entire arch drawing and open lanes before claiming any tiles. Only the piers have solid feet. The moving bell frames come from the original sheet. Their mounts follow one damage owner per structure. The perched character remains on the terrace when the tower breaks. No event coordinates or pages change. Count the projecting quay feet when fitting the adjacent cloister wall so that the beach stays at its original elevation. In the isolated desktop scene, map 356 row 9 measures 3 tiles high at x25–31 and 0 at x32–34. Losing that junction raised the beach to 7.25. Fit the stair edges to the existing slopes and keep the jetty landings and crossings walkable.
+- `嘆き` on 7, 26, 113 and 201 has 204 objects across 262 cells, including seven beached boats and fourteen mangroves. Four clipped tips at the south edge have no lower trunk on the map.
+- `do3` on 117, 118, 122, 123 and 124 has 73 corals and four temples across 263 cells. Preserve the lanes beneath the lintels and the original battle and transfer events.
+- `クイーン・ランド (5)` on 46, 57, 167 and 374 has 80 objects across 244 cells. Keep the bench interaction and the side lanes beneath hanging pennants. The cart takes two more wheel cells. Five transparent corner cells on frames 160 and 162 have no geometry.
+- `古い羊の店２` on 32 and 304 has 33 objects across 233 cells. The shop fronts share a runtime atlas made from the installed tiles. Sample only the merchandise under the new roof. Match the 19 remaining window cells to existing walls.
+
+For the next interior review, check the `Inside_B` wall pairs first. Inspect the bar runs beside the three-cell opening on maps 19 and 81 separately from the counter on 261. Confirm the original art before grouping the organ on 255 or assigning the water and roof fragments on 375. Preserve the adjacent door, bookcase and flame events.
+
+#### Stations, court interiors and towers
+
+This pass reviewed 1,488 additional upper tiles. Comparing the sheet, frame and treatment counts with the preceding inventory found no increase in unreviewed cells on other sheets.
+
+- `廃駅` has 229 cells grouped into 24 breakable objects on maps 45, 163 and 164. Match the entire vehicle and its passage flags first. On map 45 the boarding lane under the left end of the carriage is open. Aim above 3.13 m to hit the canopy there. The passenger and steam events stay separate. Mount the two plates on the exposed face, four courses from the original drawing. The 48 rail, turntable and platform cells are floor details. The transparent train margin retains its native collision.
+- `Outside_C` has 19 towers across 219 cells. A cropped shaft keeps only its surviving foot. The 47 golden roof cells on map 240 form 36 panels and 11 projecting crest tiles. Fit these before generic roofs. Fourteen other cells form seven breakable pieces including the two gargoyles and the snow-covered hay. Keep the two-cell Billingsgate entrance in the wall and leave its threshold open.
+- `RoyalTileset-TileB` has 99 objects across 279 cells, 44 stair treads and six dark thresholds. Use the installed portrait images on the frames. `ウィンターベル (7)` gains 135 objects across 300 cells, a planter cap, two deck ends and a threshold.
+- `TileE_exterior` has 59 objects across 252 cells and 12 mounted details. Preserve 29 transparent markers, a floor crack and a threshold glow. The clock tower crossing has two narrow supports outside the lane. Keep its high targets separate from the passage.
+
+Muted Electrobun WebGPU checks with isolated saves hit 273 objects on 22 maps and restored all 273 instance transforms. Twelve wall checks hid and restored their geometry. The probe starts each scene directly and exercises the damage and restore paths. Test normal progression, timed play and headset controls separately.
+
+#### Ward interiors, plants and white terraces
+
+- `world/office.js` joins 134 cells into 68 furniture pieces on `クリミア (3)`. Keep the 27 rug cells flat. `world/ward-fittings.js` recognizes 81 stair cells and 97 deck cells including the one-board threshold. The reach mask could previously turn part of the stairs on map 313 into a wall. Only complete passable rows qualify. Doorway detection must leave the board under the animated door on map 328.
+- On `クリミア (6)` fit the original images to their supporting wall columns. Map 318 uses six independently supported sections for the coffee awning. Map 316 has two window drawings that extend above the wall. Check the entire drawing before hiding any source tile. Keep 99 wall stencil cells and five street litter cells painted. Map 324 has two complete background drawings outside the room, 14 cells without a usable front or floor. They supply no freestanding prop.
+- `world/botanics.js` gives 299 cells on `treesrestaffmar11_soruve` 209 breakable models. Ten transparent lift markers and three transparent planter margins keep native passage. Check the lever behind the palm on map 228.
+- On `地中海Tile_C`, fit the event shade before the steps on map 353. The empty center at (58, 38) is fully transparent. Turning it into a rim would produce a model that cannot be struck. Keep both open portal thresholds and the eight sloped stair cells separate from the rails. The 194 standalone pieces use five model families. Inspect wall returns in the mesh as well as the inventory.
+
+The 348 outstanding `City_TileC` cells were on maps 2–5, 130 and 132. In `world/townhouses.js`, fit the foundation that wraps across the sheet before fitting regular houses, then extend the eaves into cropped columns. The inn on map 132 stands over hedge tiles. The houses at the southeast corner of map 5 use blocked vertical courses on a water bed. Leave the water, stars and connectors underneath intact. Attach each roof segment and its trim to its wall's index range. A porch takes the two masonry cells behind it as supports. Its artwork covers ten cells but only the four under its roof accept overhead hits.
+
+Frame 80 is transparent. It belongs to the inn stair when frame 88 follows it. The 20 remaining copies around the wagon yard, and the 12 blank dormer corners at frames 139 and 147, must not extrude into buildings. Keep the original passage data. On map 181 the 21 archive piles sit on individual shelves above the event row. On map 242 the 19 rooftop angels use the supporting height at the plinth. Their damage keys come from the original base coordinates, separate from event graphics and adjacent props.
+
+### Town details and the Slaughterhouse machinery
+
+The 357 outstanding `VXTileC` cells included 115 cells for 38 props, one bracket on a garden fence, 157 potential wall fittings, 12 wooden thresholds and 72 upper gable projections already absorbed by connected roofs. `world/parish.js` checks the drawing and distinguishes the blocked maze foundation from the rooftop supports. The individual terrace inlays sit at the local surface height. The bracket on map 41 belongs to the end post south of the opening. Door trim on the lintel shares its damage range. Existing animated doors and transfer pages keep their own lifetime.
+
+On `InsideEhai2`, 95 of the 118 outstanding cells form 26 props. Six are floor stains, 16 are wall details and one is a fully transparent margin. The conveyor uses frame 35 for the standing height. The centre of its housing has no low hit target. The retort stops on the last blocked row before the interaction in front. Keep the supply counter underneath its contents and the original pickup effects on their event pages.
+
+### Industrial rooms, cabinets and catwalks
+
+`InsideBhai2a2` and `InsideDhai2` accounted for 712 of the previous 16,446 outstanding cells on maps 30, 95, 96, 102, 103, 105, 216, 323, 325 and 396. Of these, 419 form 76 props. Others include wall fittings, grilles, cabinet feet, ten rail sections and one missing grate. Papers, grime and steel treads stay on the floor. The audit counts potential wall fittings even where an adjoining wall hides the face.
+
+`world/foundry.js` separates source art, supports and targets. Require the entire drawing and check each obstructed foot before merging it. The partial pump base leaves its lane clear. Cabinet feet fold onto the front of a matching wall only when both upper courses are present. The catwalk returns use the last intact walking surface for height. Keep the clipped grate out of the rendered deck and preserve the original map for passage and scripts.
+
+The muted WebGPU Electrobun probe used a temporary profile and isolated saves. It struck and rewound all 76 prop instances across the industrial rooms and checked removal and restoration at 33 distinct wall, railing and duct sites. These are functional checks. They do not measure foreground frame rate, headset behaviour or complete quest routes.
+
+### University, station, clock tower and dungeon exteriors
+
+The 370 outstanding `TileD_exterior1` cells included 253 prop cells, 64 roof candidates, 23 balcony courses, two sign fittings, 12 patches of straw, five landing cells and 11 empty fence margins. Roof panels require solid support at mesh construction. Balcony courses and signs keep the installed artwork on exposed faces. Clipped or hidden fittings can stay inside a wall. Ground details remain with the underlying surface.
+
+`world/quad.js` matches the complete gate, tunnel or scaffold before consuming its drawing. The middle lane and the two sides of Hanover's tunnel have no ground-level hit target. Each of its six cross sections can break separately. The two posts of the pointed arch stand on the last row. Its missing centre cells carry independent scenery. On map 24 the three actors and their interaction pages are independent of the timberwork. Keep the original on-wall offsets and platform lip when testing different story states.
+
+The muted Electrobun WebGPU run covered maps 9, 24, 45, 142, 159, 164 and 251. All 86 sampled stands broke and recovered their original draw data through rewind. Nine wall and roof sections passed separate removal and undo checks. At the university, check that the side ornaments rest on the landing while the transfer stays open. On map 251 the stock supports differ by 2.5 tiles. Both sockets must follow their own support height. No headset or full story run was performed.
+
+### Castle interiors, Ox Ward and the restaurant
+
+The 379 remaining `tilec_interior` placements consisted of 177 prop cells, 157 wall fitting candidates, 36 rug cells, eight portrait cells and one finial. Mounted paintings, trophies, panels and pennants retain the installed artwork and belong to their exposed wall columns. The two-course Chaos Dungeon altarpiece on map 287 folds the two upper rows onto the backing. On map 148 the eight portraits at the scripted drop move onto bare masonry in columns 36 and 37. This changes only the mesh view. The original drop through row 11 and the landing at row 17 still use the authored events.
+
+`world/regal.js` also matches 70 cells of `tileb_interior`. Frames 236 and 237 are the tops of opposite-facing chairs. Frame 243 belongs to a planter only with 251 below it. Do not turn the chair backs into saplings. A reversed pair at the Sea Turtle Restaurant stands on its upper cell. A two-cell chair painted entirely on wall courses at (6,19) and the isolated 243 above other art at (98,6) in Ox Ward remain in the review queue, along with the rest of that sheet.
+
+For the Queen's Chamber and House for the Princess check the occupied front row before, during and after a break. The stand owns only the furniture. Character height uses the existing seat lookup and falls back to the floor while the stand is broken. Never replace a talking character, an item sparkle or a transfer page with a furnishing.
+
+### White Castletown and the Dueling Grounds
+
+The 410-map audit after the ice hall pass found 17,265 generic upper tiles on 112 sheets. Of these, 9,954 block movement, 3,752 are passable and 3,559 are overlays. The largest remaining groups are `tilec_interior` (379), `TileD_exterior1` (370), `InsideBhai2a2` (358), `VXTileC` (357) and `InsideDhai2` (354). Fixed tile and event page totals are unchanged.
+
+All 384 placements of `ウィンターベル (9)` on maps 345, 351 and 352 have a treatment. The 69 props use 328 cells. The other 56 are 33 potential wall fittings, 16 stair tiles, six carpet tiles and one landing detail. A wall fitting only renders on an exposed course. On map 351 inspect the foot of the supporting wall at row 3 when testing the banner at rows 0 and 1.
+
+`world/frost-hall.js` matches complete drawings and movement flags before claiming a footprint. The gate centres at (12, 5), (12, 13) and (12, 39) on map 352 have no low collision cylinder. Keep the original events and the lower masonry. The two canopies sit on four supports each above the timber walls. The penguin on map 345 is passable and its event stays on the source cell.
+
+The built-in rules for map 352 require the 25 × 40 layout and tileset 124. The two cross flights and front flight meet at 0.9 tiles above the plaza. Use the A5 ice surface for the side steps to keep the painted diagonal and railing out of their texture. The rail geometry shares the terrain damage range. Check a dent on each of (6, 8), (18, 8) and (12, 11), then compare the original index ranges after rewind.
+
+### Banquets, storerooms and galleries
+
+Run `node apps/client/bench/scenery-audit.mjs PORT --by-map` against the isolated service. The 410-map inventory covers 134,981 fixed upper tiles, 992 tile event pages and 12,758 character graphic pages. The earlier interior pass reduced generic placements to 17,649 on 113 sheets.
+
+The remaining 399 generic placements on `Inside_C` spanned 21 maps. The new rules cover 359 cells with free or supported props, 34 with wall fittings, four with the transparent boiler margin and two with masonry fragments on the ground. Retain the original wall relief, stains, books and event page rules. A fitting is a candidate until its supporting face renders. Interior frames can come from different slots. Check the sheet, flags and lower layers in `world/inside.js` before claiming cells.
+
+Compare the counters in Stomach (42) with the displays in Storeroom (359). Tableware on a counter uses the support height. The same dish on a blocked floor has its own low stand. The stand and dish take damage together. On the four library layouts the gallery post has one foot below two wall courses. The terrace on 236 uses passable caps and directional sides. Check both the walking lane and the impact position at the edge. Wall tools, the boiler and cracked piers share wall damage. Verify the original wall indices after undo as well as the prop transforms after rewind.
+
+On map 236 at (11, 12), the railing and a bare tree share world coordinates. Use the interior anchor for both the instance lookup and damage state. Reusing just the centre position merged the two models. Verify 23 terrace sections, leave the tree standing when striking the corner, then rewind. The synthetic fixture also checks two objects with the same base height.
+
+### Mansion, maze and dungeon scenery
+
+The earlier manor pass reduced generic upper-layer placements from 18,578 to 18,048 on 114 sheets. A zero generic count alone cannot verify a scene.
+
+The two manor sheets previously had 394 generic `evilcastle_B` and 136 generic `evilcastle_E` placements. Check maps 19, 75–81, 227 and 276. Keep 32 shadow tiles, five soot tiles and nine ritual circle tiles on the surface. The six instances of frame 204 are fully transparent over existing masonry. The 92 wall fitting candidates need their original wall to render. Compare actual captures with the audit, including previously classified art. For example, 48 cells marked flat were parts of twelve silver coffins. Complete groups now match before the flat furniture fallback.
+
+Match fixed scenery in `manor.js` after event structures. The iron cages use both sheets. Match the two blocked feet before consuming paired chain rows, and keep a neighbouring shadow when the chain is clipped. On map 77, the loose chain crosses a blocked A2 layer. Use its exposed front for support and keep the underlying layer. The separate event cage, cauldron and book remain under page control. The floor chain in Mystery Maze follows the original passable row beside the scripted events.
+
+### Palace and snowfield scenery
+
+The palace and snowfield scan covered 134,981 upper-layer tiles, 992 tile event pages and 12,758 character graphic pages across 410 maps. The generic tile count fell from 19,367 to 18,578 across 116 sheets. Event candidates need separate page checks. Leave character drawings, motion, interactions and effects with the event.
+
+* On maps 165, 167 and 168 the 404 previously generic `クインランド` placements include 120 stair cells and 28 transparent side margins. Build each sloped handrail into the floor range of its tread. Match the vertical gallery rails separately. Keep the real gate event behind its painted surround.
+* On maps 336, 337, 338, 342, 343, 344 and 350 the 385 previously generic `ウィンターベル (6)` placements include 210 walkable snow patches. Preserve directional bank collision and fit complete arches before treating rock fragments as individual formations. Frame 205 above 213 is the narrow cave mouth. Its side piers stand on row 8 in Windless Valley. The original transfer stays clear and the map edge behind it stays blocked. Water and walkable shoots retain the original surface underneath.
+* For the quiet desktop check, record original part indices and instance transforms. Strike each selected model with 600 wear, wait three frames, rewind three seconds and compare the restored parts after five more frames. Also dent one outer tread on each of map 165's six flights and compare the floor ranges. These checks exercise restoration and ownership. They do not play the quest events or measure foreground frame times.
+
+### Infirmary furniture and fittings
+
+The earlier infirmary pass reduced generic upper-layer placements from 19,758 on 119 sheets to 19,367 on 118 sheets. All 391 previously generic placements on `FW_Horror_Tile-C` now match a model, a support or a surface treatment. Generic counts include intentional art and transparent margins. They do not measure visual correctness.
+
+For the quiet Electrobun check, use disposable state on maps 67, 16, 229, 105, 63, 225, 22 and 323. Compare intact and restored part indices or instance transforms after striking the selected props with 600 wear. Check for duplicate keys, missing parts and pending restorations. This forced hit checks ownership and rewind independently of skill tuning.
+
+Match complete chair, piano and cabinet drawings before the smaller patterns in the scenery catalogue. Keep the front feet on the floor and leave the original passage underneath any overhanging artwork alone. For wall-only shelves and hanging tools, add the relief to the south face of the same damage column. The short top course above the inset cabinet should be plain masonry. Preserve the original paintings and mirror art. Floor stains and scattered eyes are intentional surface details. The raised shears on map 225 use the ledge as support.
+
 ### City chapels, timber galleries and gatehouses
 
-The 410-map scan had 496 remaining generic City_TileE placements on maps 2, 5, 8, 33, 36, 58, 130, 132, 153 and 221. Of these, 91 are transparent margins and five define collision around the animated fountain. Preserve those flags and the event pages. The global count now stands at 19,758 generic placements on 119 sheets, including 756 transparent cells. The audit counts candidates. Only the live map knows which roofs have solid support.
+The 410-map scan had 496 remaining generic City_TileE placements on maps 2, 5, 8, 33, 36, 58, 130, 132, 153 and 221. Of these, 91 are transparent margins and five define collision around the animated fountain. Preserve those flags and the event pages. That pass left 19,758 generic placements on 119 sheets, including 756 transparent cells. The audit counts candidates. Only the live map knows which roofs have solid support.
 
 `city-fronts.js` matches the complete nine-column cathedral across the sheet boundary. On 33 the event door at (36, 8) sits in front of the nave. Its side aisles have independent slopes. The cemetery gate farther south uses a changing event page. Keep its lane clear of the painted battlement rows. At the south edges of 2, 130, 132 and 221 the belfry faces north. Do not infer a second entrance from the cropped drawing. The hall on 5 keeps its original Gothic window wall below the new roof.
 
@@ -1040,6 +1229,16 @@ FPS pools frame counts and elapsed requestAnimationFrame time. Percentiles are m
 The broader ground queue includes work beyond calculating heights. It took 2.5% longer during the 180 blast frames despite faster isolated deformation. Slabs also took longer. The worker reported four late updates across all four candidate runs and zero on the baseline. Every run emptied the field and restored 10,686 stones, zero craters, zero remaining bodies and slabs and all six starting floor heights after an 8.91 s rewind and 30 resume frames. Resting water volume stayed within 0.001 m³ and the original water level and bed returned. Both builds logged the known empty-method Electrobun message.
 
 A separate 1080p WebGL 2 run on the Radeon 890M restored 25 craters and 204 active bodies to the original empty state. Set `SOULS_RENDERER=webgl` for that run and pass its output via `--webgl <log>`. This checks the desktop fallback only. Headset pacing and full quest runs remain untested.
+
+## Fate and lifted limits in the cheat book
+
+`fate: [foe, boss]` in `game/skill-library.js` is the part of maximum HP that a blow of `share` takes. `enemyBlow(c, share, e)` puts it into the damage formula as `Math.max(own, b.mhp * least)`, so `computeDamage` applies elements, rates, guard and criticals and `checkEnemyDeath` handles Grit, revival and immortal phases. No second damage path exists. Callers without a target, such as falling masonry in `chaos.js`, get the plain blow. Validation requires a fate on every spell with a share.
+
+`levy` moved to `combat/cheat-cost.js` so that powers, legends and laws share it. Infinity became a toggle with the same pattern as No Mind and Echoing Moment: `off`, its own upkeep and a cancelled hand. A shot is held for `keep` seconds, then `reflectOntoEnemy` changes its owner, which keeps it from being caught twice.
+
+Return by Death used to seize every foe within 16 meters on waking. `seize` goes through `spellContact`, which engages roaming foes, so a return near a peaceful enemy started a fight with it. It now seizes only foes that already have a battle. On map 47 this had let a wandering Tove kill the player seconds after a return.
+
+Checked on Windows in Chrome with an RTX 4060 Laptop GPU, in the sandbox with Free Magic at level 50, against two 50,000 HP Red Beasts, one flagged as a boss. Common foe and boss lost: Void 100% and 50%, Explosion 100% and 53%, Rift 100% and 19%, Heaven's Sword 100% and 45%, Punch 100% and 100%, Gather 100% and 35%, Tornado 100% and 22%, Wind 40% and 6%, Lightning 15% and 1.4%. Repeated by Echoing Moment, Void ran at 58 FPS and Weight of the Sky at 58 FPS with a worst frame of 100 ms. Four Headless Knights under Illusion lost three within about six seconds, the one flagged as a boss included. No headset, native desktop window, real boss script or full quest run was tested.
 
 ## Reproducing the book damage comparison
 
@@ -2106,6 +2305,33 @@ by bending the rules for the rest.
 Do not draw a side by stretching the outline's own pixels: outlines are black. MARK in
 solid-bodies.js names lights, smoke, blood and floor signs, which stay flat. The user noticed
 objects of the wrong width at once: check a new kind of picture at 45 and 90 degrees.
+
+### Six powers by their originals' rules (unreleased)
+
+Explosion, Shrine, Bomb Touch, Undying Black Fire, Arise and March of Giants kept their strength and took on the limits and reach of the ideas they come from. Names, looks and sounds stay our own.
+
+- New fields in the [skill library](../apps/client/src/game/skill-library.js): `rest` (seconds before the spell can be cast again, kept through `CheatMagic.clear()` and so through a transfer), `down` (seconds the caster lies helpless), `beside` (part of a Bomb Touch blow for those next to it), `steam` (part of a footfall), `ranks`. `all` spends the whole bar and `mp` is then the least it needs.
+- **Collapse.** `CheatMagic.down` is true until `downTill` on the cast clock. `restrainCheck` in `combat.js` treats it like a restraint, without adding or removing a state. The desktop camera sinks by `slump`. In a headset the view never moves by itself. Only the tint and the lost control show it.
+- **Shrine** has no dome. `flay` takes every foe within `reach` of the cast point. Foes outside a battle also need line of sight, so that a storm does not wake rooms behind walls.
+- **Bomb Touch** keeps one live mark in `cheat.armed`. `vanish` uses the same removal as Void, so nothing is left to fall. The defeat itself goes through the normal damage path once.
+- **Undying Black Fire** is one live spell with `life` Infinity (its spread and strain came later, see below). A second cast takes over its list. It ends when no patch is left and nobody burns, or on `clear()`.
+- **Arise** stores its army in [`game/shadow-army.js`](../apps/client/src/game/shadow-army.js) as `G.state.shadows`. A save gets a `shadows` field only when there is an army. `shadowsFrom` checks every number on load, older saves have none, and older versions of the mod ignore the field. The sandbox works on its own copy of the state. `watch` calls the army up again after a transfer, a load or a death. Outlines come from `combat.battlerSkin(id)`, which reads the installed game's battler picture at runtime. Until it has loaded, or without one, a shade has our own knight shape.
+- **Ranks.** Without a foe to fight, shadows stand four abreast behind the way last walked, the tall ones at the back. Before, large ones filled the whole view.
+- **March of Giants** lets only the first rank break things and queues at most 160 cuts, one every 35 ms.
+
+Checked in Chrome on Windows with an RTX 4060 Laptop GPU, in the sandbox: median 70 to 74 FPS during a Shrine storm (worst frame 46 ms), 42 FPS in the 1.5 seconds after an Explosion with damage to a tower (88 ms), 170 FPS over a march (58 ms), and 225 FPS with ten shadows against 240 without. On story map 47 all six cost their listed price, and no switch or variable changed. Only the gold and items of a foe that Explosion killed did. Not checked: a headset, a story boss with phases, a full quest run with the army.
+
+### Five more by their originals' rules (unreleased)
+
+Infinity, Thunder Mark, Worldbreaker, Undying Black Fire and Stone Shaping.
+
+- **Infinity** marks a spent shot `limp`. `projectileStep` in `combat.js` then only looks for the floor and walls, and `finishProjectiles` removes it without its burst. A limp shot can never strike, be dodged or be reflected. `reflectOntoEnemy` is no longer used here and the spell has no `share`. Foes are slowed by scaling their own inward step with the distance, so one that stands still is never moved.
+- **Thunder Mark** keeps `cheat.knives` instead of `cheat.knife`. `looked` picks the mark nearest to the line of sight, within about 5 degrees or 0.6 m, and never one you stand at. `reach` still allows only cells one could walk to. The far sign is drawn without a depth test and only while the spell is in the hand.
+- **Worldbreaker** adds two `tide` effects with their own `pace`, `blow`, `over`, `gap`, `rise` and `meets`. They share one `done` set, so a foe is hit once.
+- **Undying Black Fire** has `spread` and `strain` in the library. HP is taken from the actor directly in half-second steps and never to zero. `i18n` text names the cost.
+- **Stone Shaping** keeps `shapes` on a live effect without an end. `stones`, `topple`, `hewn`, `bar` and `unmake` in `cheat-magic.js` serve both it and Earth Rampart. `breakables.js` calls `topple` from `blast` and `sweep` and `hewn` from `blading`. So ordinary weapons break raised stone as well. `mend` in the sandbox and a rewind call `unmake`.
+
+Checked in Chrome on Windows with an RTX 4060 Laptop GPU, in the sandbox: nine shots held and dropped with no HP lost (240 FPS), five jumps between four marks (240 FPS), Worldbreaker with both waves at a median of about 99 FPS with a worst frame of 71 ms, five burning foes at 229 FPS, and thorns, fist and cannon standing at 240 FPS until fire broke the fist. On story map 47 each cost its listed price, and no switch, variable, item, gold or experience changed. The water has no row in the damage table. Not checked: a headset, a story boss with phases, a full quest run.
 
 ## Tearing, cleared ground and marks of magic (unreleased)
 

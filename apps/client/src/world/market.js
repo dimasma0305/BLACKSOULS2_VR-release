@@ -15,7 +15,7 @@ import { memorialPieces, memorialSheet } from './memorials.js';
 import { rigTargets, wreckDrawing } from './shipwreck.js';
 import { villageMarket, beachParasols } from './village.js';
 import { ossuarySheet, vaultPieces } from './vault.js';
-import { silkArt, silkPieces } from './silk.js';
+import { silkArt, silkPieces, silkTargets } from './silk.js';
 import { autumnPieces } from './autumn.js';
 import { cabinPieces } from './cabins.js';
 import { quayPieces } from './quays.js';
@@ -27,6 +27,76 @@ import { fieldPieces } from './field.js';
 import { nightmarePieces } from './nightmare.js';
 import { castletownPieces } from './castletown.js';
 import { clinicPieces } from './clinic.js';
+import { infirmaryPieces } from './infirmary.js';
+import { queenPieces, queenSheet } from './queen.js';
+import { snowfield, snowfieldPieces } from './snowfield.js';
+import { manor, manorPieces } from './manor.js';
+import { insidePieces } from './inside.js';
+import { regalPieces, regalTargets, studyPieces, studySheet } from './regal.js';
+import { fitStocks, quadPieces, quadSheet, quadTargets } from './quad.js';
+import { foundrySheet, foundryPieces, foundryTargets } from './foundry.js';
+import { botanicPieces, botanicSheet, botanicTargets } from './botanics.js';
+import { officePieces, officeSheet, officeTargets } from './office.js';
+import { fittingSheet, wardProjections } from './ward-fittings.js';
+import { seaSheet, seasidePieces, seasideTargets } from './seaside.js';
+import { courtSheet, courtPieces, courtTargets } from './royal-court.js';
+import { streetSheet, streetPieces, streetTargets } from './bell-street.js';
+import { stationSheet, railwayPieces, railwayTargets } from './railway.js';
+import { outsideSmallPieces } from './outside-smalls.js';
+import { rampartPieces } from './ramparts.js';
+import { boroughPieces, boroughTargets, boroughSheets } from './borough.js';
+import { treatsPieces, treatsTargets, treatsSheet } from './treats.js';
+import { phantomPieces, phantomTargets } from './phantom.js';
+import { pageantPieces, pageantTargets, pageantSheets } from './pageant.js';
+import { depthsPieces, depthsTargets } from './depths.js';
+import { nurseryPieces, nurseryTargets, nurserySheet } from './nursery.js';
+import { marinaPieces, marinaTargets, marinaMounts, marinaSheets } from './marina.js';
+import { spirePieces, spireTargets } from './spire.js';
+import { frostlinePieces, frostlineTargets, frostlineMounts, frostlineSheets } from './frostline.js';
+import { entertainPieces, entertainTargets, entertainSheets } from './entertain.js';
+import { cavernsPieces, cavernsTargets } from './caverns.js';
+import { heartwayPieces, heartwayTargets } from './heartway.js';
+import { giantPieces, giantTargets, giantSheets } from './giant.js';
+import { academyPieces, academyTargets, academySheet } from './academy.js';
+import { wildwoodPieces, wildwoodTargets, wildwoodSheets, wildwoodMounts } from './wildwood.js';
+import { sweetPieces, sweetTargets } from './sweet.js';
+import { tavernPieces, tavernTargets } from './tavern.js';
+import { thicketPieces, thicketTargets } from './thicket.js';
+import { expressPieces, expressTargets } from './express.js';
+import { gourdPieces, gourdTargets } from './gourd.js';
+import { lodgingPieces, lodgingTargets, lodgingSheets, lodgingMounts } from './lodging.js';
+import { coveSheet, covePieces, coveTargets } from './cove.js';
+import { folioPieces, folioTargets } from './folio.js';
+import { bowerSheet, bowerPieces, bowerTargets } from './bower.js';
+import { azureSheet, azurePieces, azureTargets } from './azure.js';
+import { oysterSheet, oysterPieces, oysterTargets } from './oyster.js';
+import { hearthPieces, hearthTargets } from './hearth.js';
+import { districtPieces, districtTargets } from './district-pieces.js';
+import { houseMounts } from './house-mounts.js';
+import { oysterMounts } from './oyster-fixtures.js';
+import { boroughMounts } from './borough-fixtures.js';
+import { pageantMounts } from './pageant-fixtures.js';
+import { depthsMounts } from './depths-fixtures.js';
+import { nurseryMounts } from './nursery-fixtures.js';
+import { spireMounts } from './spire-fixtures.js';
+import { entertainMounts } from './entertain-fixtures.js';
+import { giantMounts } from './giant-fixtures.js';
+import { sweetMounts } from './sweet-fixtures.js';
+import { tavernMounts } from './tavern-fixtures.js';
+import { expressMounts } from './express-fixtures.js';
+import { riponSheet, riponPieces, riponTargets } from './ripon.js';
+import { starlightSheet, starlightPieces, starlightTargets, starlightMounts } from './starlight.js';
+import { naveSheet, naveMounts } from './nave.js';
+import { loggiaPieces, loggiaTargets, fitQuay } from './loggia.js';
+import { terracePieces, terraceTargets, fitTerrace } from './terrace-parapet.js';
+import { cobaltPieces, cobaltTargets } from './cobalt.js';
+import { giftSheet, giftPieces, giftTargets } from './gift-market.js';
+import { carnivalPieces, carnivalTargets } from './carnival.js';
+import { seaTemplePieces, seaTempleTargets } from './sea-temple.js';
+import { lamentSheet, lamentPieces, lamentTargets } from './lament.js';
+import { outskirtsSheet, outskirtsPieces, outskirtsTargets } from './outskirts.js';
+import { parishPieces, parishTargets } from './parish.js';
+import { frostHallPieces, hallSheet, hallTargets } from './frost-hall.js';
 import { cityPassages } from './city-fronts.js';
 import { coastalPieces, coastalSheet, coastTargets } from './coastal-town.js';
 import { LIBRARY_ART, scenerySheets, sceneryLook, scenerySurface } from './scenery-catalog.js';
@@ -363,12 +433,49 @@ export function marketView(grid, events) {
   const pieces = [], names = grid.tileset.tileset_names;
   if (!names?.some(name => fairSheet(name) || name === heartSheet || name === works || sheets.has(name) ||
       coastalSheet(name) || walkwaySheet(name) || sporeSheet(name) || name === wardSheet || memorialSheet(name) ||
-      name === 'Dungeon_C' || name === ossuarySheet || silkArt(name) || name === 'do2' || name === 'PirateShipD' ||
-      name?.startsWith('Rural_Tile')) && !events?.size) return { grid, pieces };
+      name === 'Dungeon_C' || name === queenSheet || name === snowfield || name === manor || name === hallSheet || name === ossuarySheet ||
+      silkArt(name) || name === 'do2' || name === 'PirateShipD' || name === studySheet ||
+      name === botanicSheet || name === officeSheet || name === fittingSheet || name === seaSheet ||
+      name === courtSheet || name === streetSheet || name === outskirtsSheet || name === stationSheet ||
+      name === 'Outside_C' ||
+      boroughSheets.includes(name) ||
+      treatsSheet(name) ||
+      name === 'B_おばけ改編③' || name === 'B_おばけ改変①' ||
+      pageantSheets.includes(name) ||
+      name === '海底' || name === '廃駅 (2)' ||
+      nurserySheet(name) ||
+      marinaSheets.includes(name) ||
+      name === 'City_TileE-2 (2)' || name === '時計塔' || name === 'evilcastle_C' ||
+      frostlineSheets.includes(name) ||
+      entertainSheets.includes(name) ||
+      name === 'Dungeon_B' ||
+      name === '心臓の庭園' || name === '心臓の庭園3' ||
+      giantSheets.includes(name) ||
+      academySheet(name) ||
+      wildwoodSheets.includes(name) ||
+      name === '食肉園 (8)' ||
+      name === 'tileb_interior' ||
+      name === 'do8' || name === '雪国 (10)' ||
+      name === 'RoyalTileset-TileE' || name === '廃駅３' ||
+      name === 'かぼちゃの家Ｂ' || name === 'オイスターＢ' ||
+      name === 'ラドウィッジ下層 (4)' || name === 'クリミア (4)' ||
+      name === coveSheet ||
+      name === LIBRARY_ART ||
+      name === bowerSheet ||
+      name === azureSheet ||
+      name === oysterSheet ||
+      name === riponSheet ||
+      name === starlightSheet ||
+      name === naveSheet ||
+      name === giftSheet ||
+      name === 'do3' ||
+      name === lamentSheet ||
+      name === quadSheet || foundrySheet(name) || name?.startsWith('Rural_Tile')) && !events?.size) return { grid, pieces };
   const occupied = new Set(), apron = new Map(), counters = new Set(), at = (x, y) => x + grid.w * y;
   const overlays = [], shade = names.indexOf('地中海Tile_D', 5);
   const winter = names.indexOf('雪国 (1)', 5);
   eventStructures(grid, events, pieces, occupied, overlays);
+  districtPieces(grid, pieces, occupied);
   villageMarket(grid, pieces, occupied);
   vaultPieces(grid, pieces, occupied);
   silkPieces(grid, pieces, occupied);
@@ -382,14 +489,36 @@ export function marketView(grid, events) {
   if (names.some(sporeSheet)) forestPieces(grid, pieces, occupied);
   if (names.includes(heartSheet)) heartPieces(grid, pieces, occupied);
   fairPieces(grid, pieces, occupied);
+  pageantPieces(grid, pieces, occupied);
+  carnivalPieces(grid, pieces, occupied);
   const boards = walkways(grid, pieces, occupied);
   clinicPieces(grid, pieces, occupied);
+  infirmaryPieces(grid, pieces, occupied);
+  queenPieces(grid, pieces, occupied);
+  snowfieldPieces(grid, pieces, occupied);
+  manorPieces(grid, pieces, occupied);
+  insidePieces(grid, pieces, occupied);
+  const { panels, portraitArt } = regalPieces(grid, pieces, occupied) || {};
+  studyPieces(grid, pieces, occupied);
+  quadPieces(grid, pieces, occupied);
+  foundryPieces(grid, pieces, occupied);
+  officePieces(grid, pieces, occupied);
+  botanicPieces(grid, pieces, occupied);
+  lamentPieces(grid, pieces, occupied);
+  railwayPieces(grid, pieces, occupied);
+  courtPieces(grid, pieces, occupied);
+  parishPieces(grid, pieces, occupied);
+  frostHallPieces(grid, pieces, occupied);
   cityPassages(grid, pieces, occupied);
   let projection = wreckDrawing(grid, pieces, occupied, boards, events, overlays);
   if (names.some(coastalSheet)) coastalPieces(grid, pieces, occupied, boards);
   if (winter >= 5) winterBells(grid, (winter - 5) * 256, events, pieces, occupied, overlays);
   if (names.includes('雪国 (4)')) snowEvents(grid, events, pieces, overlays);
   if (shade >= 5) shades(grid, (shade - 5) * 256, pieces, occupied, events, overlays);
+  seasidePieces(grid, pieces, occupied);
+  loggiaPieces(grid, pieces, occupied, boards);
+  terracePieces(grid, pieces, occupied);
+  cobaltPieces(grid, pieces, occupied);
   const canopySheet = names.indexOf('VXTileC', 5);
   if (canopySheet >= 5) awnings(grid, (canopySheet - 5) * 256, pieces, occupied);
   const ship = names.indexOf('mapc_01', 5);
@@ -712,6 +841,27 @@ export function marketView(grid, events) {
         anchor: feet[0], feet, cells, cols, pose: first, preserveLane: true, keepBed: !checker, foundation: true });
       continue;
     }
+    // The dungeon's angels stand on a roof or a raised stone cap. Their
+    // wings can project over water. Only the plinth supports the statue.
+    const angel = sheet === 'Outside_C' && (style === 'leftAngel' || style === 'rightAngel') &&
+      (isRoof(lower) || isWallTop(lower)) && (grid.flag(lower) & F.ALL);
+    // In the Fairy Tale Archive the painted piles end one course above
+    // the bookcase. Mount each shelf on the masonry behind the changing
+    // bookcase event, never taking its picture or its interaction square.
+    const caseTop = sheet === LIBRARY_ART && y + 2 < grid.h && grid.tile(x, y + 1, 2);
+    const archive = caseTop && names[5 + (caseTop >> 8)] === '本棚' &&
+      [0, 4, 5, 16, 48].includes(caseTop & 255) && (first === 59 || first === 60) && h === 2 &&
+      cols[0][1] === tile - 8 && isWallSide(lower) && grid.tile(x, y - 1, 0) === lower &&
+      isWallSide(grid.tile(x, y + 1, 0)) && !grid.anyPassable(x, y + 1);
+    if ((angel || archive) && !desk && (grid.flag(tile) & (F.ALL | F.STAR)) === F.ALL &&
+        (grid.flag(cols[0][1]) & F.STAR) && !grid.anyPassable(x, y)) {
+      const cells = [[x, y], [x, y - 1]];
+      for (const cell of cells) occupied.add(at(...cell));
+      pieces.push({ style, model, x, y: archive ? y + 2 : y, w, depth: 1, cols, cells,
+        feet: [[x, y]], anchor: [x, archive ? y + 1 : y], onLedge: true, keepBed: true,
+        standKey: 'raised:' + cells[0], preserveLane: true, pose: archive ? 1 : 0, archive, raisedPair: true });
+      continue;
+    }
     const shelf = style === 'scholarCase' || style === 'wardBooks' || style === 'medicineCase';
     if (style === 'courtColumn' || shelf) {
       // Only the bookcase's bottom row stands on the floor. Two
@@ -943,20 +1093,77 @@ export function marketView(grid, events) {
   if (ship >= 5) quayPieces(grid, ship, pieces, occupied, boards, apron, projection ??= new Set(), counters);
   commonPieces(grid, pieces, occupied, apron);
   cryptPieces(grid, pieces, occupied);
-  if (!pieces.length && !projection?.size) return { grid, pieces, boards };
+  streetPieces(grid, pieces, occupied);
+  outskirtsPieces(grid, pieces, occupied, apron);
+  outsideSmallPieces(grid, pieces, occupied);
+  rampartPieces(grid, pieces, occupied);
+  giftPieces(grid, pieces, occupied);
+  treatsPieces(grid, pieces, occupied);
+  phantomPieces(grid, pieces, occupied);
+  depthsPieces(grid, pieces, occupied);
+  nurseryPieces(grid, pieces, occupied);
+  marinaPieces(grid, pieces, occupied);
+  spirePieces(grid, pieces, occupied);
+  frostlinePieces(grid, pieces, occupied);
+  entertainPieces(grid, pieces, occupied);
+  cavernsPieces(grid, pieces, occupied);
+  heartwayPieces(grid, pieces, occupied);
+  giantPieces(grid, pieces, occupied);
+  academyPieces(grid, pieces, occupied, events, overlays, apron);
+  wildwoodPieces(grid, pieces, occupied);
+  sweetPieces(grid, pieces, occupied);
+  tavernPieces(grid, pieces, occupied);
+  thicketPieces(grid, pieces, occupied);
+  expressPieces(grid, pieces, occupied);
+  gourdPieces(grid, pieces, occupied);
+  lodgingPieces(grid, pieces, occupied);
+  covePieces(grid, pieces, occupied);
+  folioPieces(grid, pieces, occupied);
+  bowerPieces(grid, pieces, occupied);
+  azurePieces(grid, pieces, occupied);
+  oysterPieces(grid, pieces, occupied);
+  hearthPieces(grid, pieces, occupied);
+  riponPieces(grid, pieces, occupied);
+  starlightPieces(grid, pieces, occupied);
+  boroughPieces(grid, pieces, occupied);
+  let starlight = names.includes(starlightSheet) ? starlightMounts(grid, occupied, projection ??= new Set()) : null;
+  if (names.includes(naveSheet)) naveMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('Inside_B')) houseMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (lodgingSheets.some(s => names.includes(s))) lodgingMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('RoyalTileset-TileE') || names.includes('廃駅３')) expressMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes(oysterSheet)) oysterMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (pageantSheets.some(s => names.includes(s))) pageantMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('海底')) depthsMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('B_おばけ改変②')) nurseryMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (marinaSheets.some(s => names.includes(s))) marinaMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('時計塔')) spireMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (frostlineSheets.some(s => names.includes(s))) frostlineMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('クインランド (2)')) entertainMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('巨大部屋-4')) giantMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (wildwoodSheets.some(s => names.includes(s))) wildwoodMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('食肉園 (8)')) sweetMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('tileb_interior')) tavernMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  if (names.includes('InsideChai1') || names.includes('RoyalTileset-TileC')) boroughMounts(grid, occupied, projection ??= new Set(), starlight ??= new Map());
+  seaTemplePieces(grid, pieces, occupied);
+  const ward = wardProjections(grid, occupied);
+  if (!pieces.length && !projection?.size && !panels && !portraitArt && !ward?.hidden.size) return { grid, pieces, boards };
   const openEnds = new Set(pieces.filter(p => p.openEnd).map(p => at(...p.feet[0])));
   // Some cap margins and tiny shoots are the walkable layer above a
   // blocked planting bed. Only a blocked stem can expose another floor.
   for (const p of pieces) if (p.spore || p.preserveLane || p.style === 'mast' || p.style === 'wreckRail') for (const [x, y] of p.cells)
     if (p.keepBed || grid.anyPassable(x, y)) openEnds.add(at(x, y));
   const covered = (x, y) => grid.valid(x, y) && occupied.has(at(x, y));
-  return { pieces, overlays, boards, projection, grid: Object.assign(Object.create(grid), {
+  return { pieces, overlays, boards, projection, panels, portraitArt, ward, starlight, grid: Object.assign(Object.create(grid), {
     tile: (x, y, z) => {
       if (z === 2 && (covered(x, y) || projection?.has(at(x, y)))) return 0;
+      if (z === 2 && ward && grid.valid(x, y) && ward.hidden.has(at(x, y))) return 0;
+      if (z === 2 && portraitArt && grid.valid(x, y) && portraitArt.has(at(x, y))) return portraitArt.get(at(x, y));
       if (z === 1 && grid.valid(x, y) && counters.has(at(x, y))) return 0;
       if (z === 0 && grid.valid(x, y) && apron.has(at(x, y))) return apron.get(at(x, y));
       return grid.tile(x, y, z);
     },
+    // The walkable rope foot still carries the map's original ladder flag.
+    isLadder: (x, y) => grid.isLadder(x, y),
     passage: (x, y, bit, extra) => covered(x, y) && !openEnds.has(at(x, y)) ?
       floor(x, y, bit, extra) : grid.passage(x, y, bit, extra),
   }) };
@@ -980,7 +1187,10 @@ function shadeSite({ style, x, y, w, depth }, exposed, supportAt) {
 }
 
 export function addMarketProps(pieces, models, props, floorAt, T, supportAt = floorAt, exposed = () => true, pondAt = () => false) {
-  for (const piece of pieces) {
+  for (const source of pieces) {
+    const piece = source.terrace ? fitTerrace(source, floorAt, supportAt, T) :
+      source.style === 'quayArch' ? fitQuay(source, supportAt, T) :
+      source.style === 'quadStocks' ? fitStocks(source, supportAt, T) : source;
     const { style, model: custom, depth, w, feet, cells, cols, pose } = piece;
     // A passable roof tile may become the top of a solid cliff when
     // the map mesh is built. Use its walking surface, not a neighbour below.
@@ -988,18 +1198,25 @@ export function addMarketProps(pieces, models, props, floorAt, T, supportAt = fl
     const portrait = style === 'familyPortrait' || style === 'changedPortrait';
     const left = piece.feet[0][0];
     const bridge = style === 'snowSpan' || style === 'snowWalk';
-    const site = style === 'supplyRack' && pose ?
+    const site = piece.archive ?
+      { x: piece.x, y: piece.y, base: Math.max(floorAt(piece.x, piece.y) + 2, supportAt(piece.x, piece.y)) } :
+      style === 'parishAwning' ?
+      { x: piece.x, y: piece.y, base: floorAt(...piece.anchor) + 2.58 / T } :
+      style === 'supplyRack' && pose ?
       { x: piece.x, y: piece.y, base: Math.max(floorAt(...piece.anchor), supportAt(...feet[0]) - piece.high / T) } :
+      style === 'dropChain' ? { x: piece.x, y: piece.y + 1, base: supportAt(left, piece.y) - piece.high / T } :
+      piece.courtMount != null ? { x: piece.x, y: piece.y, base: floorAt(...piece.anchor) + piece.courtMount / T } :
       piece.mount ? { x: piece.x, y: piece.y, base: floorAt(...piece.anchor) + 2.1 / T } :
       style === 'snowOverpass' ?
       { x: piece.x, y: piece.y, base: Math.max(...piece.supports.map(([a, b]) => supportAt(a, b))) - 0.23 } :
       (style === 'fieldLily' || style === 'pondBloom' && pondAt(...piece.anchor)) && exposed(...piece.anchor) ?
       { x: piece.x, y: piece.y, base: floorAt(...piece.anchor) - 0.06 } :
-      style === 'castleGrate' || style === 'tiledAwning' ?
+      style === 'castleGrate' || style === 'tiledAwning' || style === 'cityPorch' ?
       { x: piece.x, y: piece.y, base: floorAt(...piece.anchor) + 1.64 } :
       style === 'townGallery' || style === 'coveredWalk' ?
       { x: piece.x, y: piece.y, base: Math.max(...feet.map(([a, b]) => floorAt(a, b))) + 1.8 } :
       style === 'shutter' ? { x: piece.x, y: piece.y + 0.5, base: floorAt(left, piece.y + 1) } :
+      piece.landing ? { x: piece.x, y: piece.y + 0.78, base: floorAt(left, piece.y + 1) } :
       piece.lane ? { x: piece.x, y: piece.y, base: floorAt(left, piece.y + piece.lane) } :
       style === 'frostVine' ?
       { x: piece.x, y: piece.y, base: floorAt(left, piece.wall + 1) } : style === 'boardCrest' ?
@@ -1016,10 +1233,14 @@ export function addMarketProps(pieces, models, props, floorAt, T, supportAt = fl
     const look = custom ? piece.interior && storageLook(style) || sceneryLook(style, w * T / 2, depth * T / 2, pose) :
       { kind: 'prop', model, style, fixed: true, wide: w * T / 2, deep: depth * T / 2, pose,
       dark: [67, 39, 22], mid: [133, 85, 43], light: [190, 143, 78] };
-    const standKey = piece.pages?.length ? 'page:' + piece.pages[0].id : piece.spore ? 'fungus:' + feet[0] : `${cx},${cz}`;
+    // An edge rail and a tree can share a cell without sharing their
+    // instance matrices (the west corner of the terrace on map 236).
+    const standKey = piece.pages?.length ? 'page:' + piece.pages[0].id : piece.spore ? 'fungus:' + feet[0] :
+      piece.standKey ?? `${cx},${cz}`;
     models.push({ id: `${model}/${style}/${w}/${depth}${pose ? '/' + pose : ''}`, x: cx, z: cz, y: base * T, look, standKey });
     const prop = { kind: 'stand', x, y, w, base, feet, cells, cols, material: custom ? scenerySurface(style) : undefined,
       stands: standKey, parts: [] };
+    if (piece.standKey) prop.damageKey = standKey;
     if (piece.vault || piece.silk || piece.autumn || piece.cabin || piece.quay || piece.common || piece.crypt || piece.interior) {
       prop.depth = depth;
       if (piece.onLedge || !exposed(...piece.anchor)) {
@@ -1032,7 +1253,76 @@ export function addMarketProps(pieces, models, props, floorAt, T, supportAt = fl
         }
       }
       prop.targets = feet.map(([a, b]) => [a, b, 0, piece.high, piece.radius]);
+      if (piece.hall) hallTargets(prop, piece);
+      if (piece.district) districtTargets(prop, piece);
+      if (piece.regal) regalTargets(prop, piece);
+      if (piece.quad) quadTargets(prop, piece);
+      if (piece.foundry) foundryTargets(prop, piece);
+      if (piece.botanic) botanicTargets(prop, piece);
+      if (piece.borough) boroughTargets(prop, piece);
+      if (piece.treats) treatsTargets(prop, piece);
+      if (piece.phantom) phantomTargets(prop, piece);
+      if (piece.pageant) pageantTargets(prop, piece);
+      if (piece.depths) depthsTargets(prop, piece);
+      if (piece.nursery) nurseryTargets(prop, piece);
+      if (piece.marina) marinaTargets(prop, piece);
+      if (piece.spire) spireTargets(prop, piece);
+      if (piece.frostline) frostlineTargets(prop, piece);
+      if (piece.entertain) entertainTargets(prop, piece);
+      if (piece.caverns) cavernsTargets(prop, piece);
+      if (piece.heartway) heartwayTargets(prop, piece);
+      if (piece.giant) giantTargets(prop, piece);
+      if (piece.academy) academyTargets(prop, piece);
+      if (piece.wildwood) wildwoodTargets(prop, piece);
+      if (piece.sweet) sweetTargets(prop, piece);
+      if (piece.tavern) tavernTargets(prop, piece);
+      if (piece.thicket) thicketTargets(prop, piece);
+      if (piece.express) expressTargets(prop, piece);
+      if (piece.gourd) gourdTargets(prop, piece);
+      if (piece.lodging) lodgingTargets(prop, piece);
+      if (piece.cove) coveTargets(prop, piece);
+      if (piece.folio) folioTargets(prop, piece);
+      if (piece.bower) bowerTargets(prop, piece);
+      if (piece.azure) azureTargets(prop, piece);
+      if (piece.oyster) oysterTargets(prop, piece);
+      if (piece.silk) silkTargets(prop, piece);
+      if (piece.hearth) hearthTargets(prop, piece);
+      if (piece.ripon) riponTargets(prop, piece);
+      if (piece.starlight) starlightTargets(prop, piece);
+      if (piece.loggia) loggiaTargets(prop, piece);
+      if (piece.terrace) terraceTargets(prop, piece);
+      if (piece.cobalt) cobaltTargets(prop, piece);
+      if (piece.gift) giftTargets(prop, piece);
+      if (piece.carnival) carnivalTargets(prop, piece);
+      if (piece.seaTemple) seaTempleTargets(prop, piece);
+      if (piece.lament) lamentTargets(prop, piece);
+      if (piece.office) officeTargets(prop, piece);
+      if (piece.seaside) seasideTargets(prop, piece);
+      if (piece.court) courtTargets(prop, piece);
+      if (piece.street) streetTargets(prop, piece);
+      if (piece.outskirts) outskirtsTargets(prop, piece);
+      if (piece.parish) parishTargets(prop, piece);
+      if (style === 'gallerySpindles') prop.targets = [[x, y + 0.39, 0, piece.high, 0.72]];
+      if (style === 'balconyReturn') prop.targets = [[x + (pose % 2 ? 0.39 : -0.39), y, 0, piece.high, 0.72]];
+      if (style === 'gallerySpindles' || style === 'balconyReturn') prop.edgeRail = true;
+      if (style === 'ironCage' && !piece.pages) prop.targets = [[x, y, 0, 2.75, 0.99], [x, y, 2.75, piece.high, 0.13]];
+      if (style === 'ironMaiden') prop.targets = [[x, y, 0, piece.high, 0.92]];
+      if (style === 'dropChain') prop.targets = [[x, y, 0.11, piece.high, 0.15]];
+      if (style === 'floorLinks') prop.targets = [[x, y, 0, piece.high, 0.115]];
       if (style === 'waitingBench') prop.seatHeight = 0.57;
+      if (style === 'wardStool') prop.seatHeight = 0.52;
+      if (style === 'clubChair' || style === 'clubSofa') prop.seatHeight = 0.56;
+      if (style === 'courtPortal') prop.targets = [[x, y, 2.41, piece.high, 1.45],
+        [x - 0.91, y, 0, 2.41, 0.19], [x + 0.91, y, 0, 2.41, 0.19]];
+      if (style === 'galleryBaluster') prop.targets = [[x + (pose < 128 ? 0.44 : -0.44), y, 0, piece.high, 0.35]];
+      if (style === 'iceCave') prop.targets.push([x, y, 2.64, piece.high, 0.94]);
+      if (style === 'glacierArch') {
+        for (const z of [y - 1, y, y + 1]) for (const dx of [-1, 0, 1])
+          prop.targets.push([x + dx, z, 3.64, piece.high, 0.86]);
+      }
+      if (style === 'rockWindow') prop.targets = [[x, y, 0, 0.74, 1.96],
+        [x - 1, y, 0, 2.51, 0.61], [x + 1, y, 0, 3.45, 0.62], [x, y, 2.8, piece.high, 1.17]];
+      if (style === 'velvetSeat' || style === 'restraintSeat') prop.seatHeight = 0.62;
       if (style === 'courtPlanter') prop.targets.push([x + 0.5, y, 1.2, piece.high, 1.19]);
       if (style === 'supplyRack' && pose) prop.targets = feet.map(([a]) => [a, y, 0, piece.high, 0.54]);
       if (style === 'sideStores' || style === 'sideDivider')
@@ -1055,6 +1345,7 @@ export function addMarketProps(pieces, models, props, floorAt, T, supportAt = fl
         prop.supports = [piece.mount];
         prop.targets = [[x + (pose === 213 ? 0.185 : -0.185), y, 0, piece.high, 0.43]];
       }
+      if (piece.railway) railwayTargets(prop, piece);
       if (piece.common) commonTargets(piece, prop, T);
       if (piece.crypt) cryptTargets(piece, prop);
       if (style === 'oakBench') prop.seatHeight = 0.509;
@@ -1222,11 +1513,12 @@ export function addMarketProps(pieces, models, props, floorAt, T, supportAt = fl
       prop.hung = prop.overheadOnly = true;
       prop.supports = piece.supports;
       prop.targets = feet.map(([a, b]) => [a, b, Math.abs(a - x) > 2 ? 0 : 0.83, 4.01]);
-    } else if (style === 'castleGrate' || style === 'tiledAwning') {
+    } else if (style === 'castleGrate' || style === 'tiledAwning' || style === 'cityPorch') {
       prop.hung = prop.overheadOnly = prop.clearBelow = true;
       prop.supports = piece.supports;
       prop.depth = depth;
-      prop.targets = feet.map(([a, b]) => style === 'castleGrate' ? [a, b, 0, 1.98, 0.52] :
+      prop.targets = feet.map(([a, b]) => style === 'cityPorch' ? [a, b, b < y ? 0 : 0.3, b < y ? 1.88 : 1.52, 0.55] :
+        style === 'castleGrate' ? [a, b, 0, 1.98, 0.52] :
         [a, b, a < x ? 0 : 0.86, a < x ? 2.41 : 1.82, 0.55]);
     } else if (style === 'townArch') {
       prop.targets = [...feet, [x, y - 0.5, 2.65, 4.32], [x, y + 0.5, 2.65, 4.32]];
@@ -1238,6 +1530,10 @@ export function addMarketProps(pieces, models, props, floorAt, T, supportAt = fl
       prop.hung = prop.overheadOnly = prop.clearBelow = true;
       prop.targets = [[x, y, 0.06, 1.23, 1.38]];
       prop.depth = depth;
+    } else if (piece.raisedPair) {
+      prop.hung = prop.overheadOnly = prop.clearBelow = true;
+      prop.supports = [piece.anchor];
+      prop.targets = [[x, y]];
     } else if (piece.onLedge) {
       prop.hung = prop.overheadOnly = true;
       prop.supports = feet;

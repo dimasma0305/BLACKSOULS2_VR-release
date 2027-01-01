@@ -4,6 +4,7 @@ import { initAssets } from '../src/data/assets.js';
 import { MapGrid, buildMapMesh } from '../src/world/mapmesh.js';
 import { meshHintOptions } from '../src/world/mapbuild.js';
 import { hidePart, showPart } from '../src/world/breakables.js';
+import { wardFloor, wardProjections, wardProjection } from '../src/world/ward-fittings.js';
 
 async function environment(t) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -34,6 +35,64 @@ function stairs() {
   return { grid, data, flags, lowerRoom: [77, 32, 87, 33, -2, -2] };
 }
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} != ${b}`);
+
+test('ward stairs stay open beyond the reach mask and balcony boards rewind independently', async t => {
+  await environment(t);
+  const { grid, data, lowerRoom } = stairs(), hints = meshHintOptions(313);
+  grid.tileset.tileset_names[5] = 'クリミア (3)';
+  const set = (x, y, k) => { data[(grid.h * 2 + y) * grid.w + x] = k; };
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 3; i++) set(5 + i, 3 + j, (j === 3 ? 32 : 24) + i);
+  set(6, 2, 25);
+  assert.equal(wardFloor(grid, 6, 2, 25), 'balcony sill');
+  set(5, 3, 0);
+  assert.equal(wardFloor(grid, 6, 2, 25), null);
+  set(5, 3, 24);
+  const before = data.slice(), reach = new Uint8Array(grid.w * grid.h).fill(1);
+  for (let y = 29; y <= 31; y++) reach.fill(0, grid.w * y + 81, grid.w * y + 84);
+  const mesh = await buildMapMesh(grid, { ...hints, floorHints: [...hints.floorHints, lowerRoom], solidArt: true, reach });
+  t.after(() => mesh.dispose());
+  for (let y = 28; y <= 31; y++) {
+    assert.equal(mesh.isSolid(82, y), false);
+    assert.equal(mesh.bridgeSurface(82, y), 'metal');
+    assert.ok(mesh.floorParts(82, y).length);
+  }
+  assert.equal(mesh.isSolid(80, 29), true);
+  near(mesh.floorAt(82, 31), -1.5);
+  for (let y = 2; y <= 6; y++) assert.equal(mesh.bridgeSurface(6, y), 'wood');
+  const parts = mesh.floorParts(6, 5), lane = mesh.floorParts(5, 5);
+  const indices = list => list.map(p => p.geometry.index.array.slice(p.start, p.start + p.count));
+  const original = indices(parts), other = indices(lane);
+  assert.ok(parts.length && lane.length && original[0].length > 6);
+  for (const p of parts) hidePart(p);
+  assert.ok(indices(parts).every(a => new Set(a).size === 1));
+  assert.deepEqual(indices(lane), other);
+  for (const p of parts) showPart(p);
+  assert.deepEqual(indices(parts), original);
+  assert.deepEqual(data, before);
+});
+
+test('a shop awning projects only across a complete drawing and supported front', () => {
+  const { grid, data } = stairs();
+  grid.tileset.tileset_names[8] = 'クリミア (6)';
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 2; j++) data[(grid.h * 2 + j) * grid.w + i] = 768 + j * 8 + i;
+    for (let j = 1; j <= 4; j++) data[grid.w * j + i] = j === 1 ? 6257 : 5504;
+  }
+  const a = wardProjections(grid, new Set());
+  assert.equal(a.hidden.size, 12);
+  assert.equal(a.fronts.size, 6);
+  const mats = [];
+  wardProjection(a.fronts.get(grid.w * 4), [[0, 3, 0], [0, 1.5, 0], [1.5, 1.5, 0], [1.5, 3, 0]],
+    (mat, vertices, light, normal) => {
+      if (Number.isInteger(mat)) mats.push(mat);
+      assert.ok(vertices.every(([x, y, z]) => x >= 0 && x <= 1.5 && y > 1.5 && z >= 0 && z < 1.5));
+      near(Math.hypot(...normal), 1);
+    }, (...rgb) => rgb, tile => tile);
+  assert.deepEqual(mats, [768, 776]);
+  assert.equal(wardProjections(grid, new Set([2])).hidden.size, 0);
+  data[3 * grid.w + 3] = 0;
+  assert.equal(wardProjections(grid, new Set()).hidden.size, 0);
+});
 
 test('the flight owns its treads, risers and sides separately from the landing and next lane', async t => {
   await environment(t);

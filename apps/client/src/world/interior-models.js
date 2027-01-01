@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { TS } from './tiles.js';
+import { courtMaps } from './royal-court-models.js';
+import { giftMaps } from './gift-market-models.js';
+import { riponMaps } from './ripon-models.js';
+import { treatsMaps } from './treats-models.js';
+import { starlightMaps } from './starlight-models.js';
 
 const rgb = (n) => new THREE.Color(n);
 const black = rgb(0x211b26);
@@ -74,10 +79,22 @@ function ironCage(s, pose, round) {
   ], 12);
   s.beam([0.319, 1.108, 0.913], [0.129, 0.14, 0.052], gold);
   s.beam([0.319, 1.108, 0.97], [0.02, 0.054, 0.013], black);
+  if (pose === 57 || pose === 6) {
+    // The static cages include a pendant chain. Event cages still use
+    // their own frames and dimensions.
+    for (let i = 0; i < 9; i++) {
+      const y = 2.815 + i * 0.183, u = i % 2 ? 0.061 : 0;
+      for (const d of [-1, 1]) {
+        s.beam([d * u, y, d * (0.061 - u)], [0.021, 0.107, 0.021], iron);
+        s.beam([0, y + d * 0.108, 0], [0.021 + u, 0.018, 0.082 - u], steel);
+      }
+    }
+    round(s, 0, 0, 0, [[0, 0, black], [0.94, 0, iron], [0.94, 0.082, steel], [0, 0.082, black]], 16);
+  }
 }
 
 function cauldron(s, pose, round) {
-  const brew = rgb(0x80b533);
+  const brew = rgb(pose === 69 ? 0x304dd4 : 0x80b533);
   for (let i = -1; i <= 1; i++) s.beam([i * 0.54, 0.194, i ? 0.369 : -0.536], [0.079, 0.195, 0.087], black, turn(i * 0.211));
   round(s, 0, 0.23, 0, [
     [0, 0, black],
@@ -93,7 +110,7 @@ function cauldron(s, pose, round) {
   ], 16);
   for (let j = 0; j < 8; j++) round(s, Math.sin(j * 2.4) * 0.45, 1.065, Math.cos(j * 2.4) * 0.45, [
     [0.077, 0, brew],
-    [0.055, 0.05, rgb(0xb5db51)],
+    [0.055, 0.05, rgb(pose === 69 ? 0x82c2fb : 0xb5db51)],
     [0, 0.078, brew]
   ], 7);
 }
@@ -117,6 +134,9 @@ const width = size + border * 2;
 
 export function portraitMaps(pieces, drawer) {
   const maps = new Map();
+  riponMaps(maps, pieces, drawer);
+  treatsMaps(maps, pieces, drawer);
+  starlightMaps(maps, pieces, drawer);
   for (const { style, cols } of pieces) {
     if (style !== 'familyPortrait' && style !== 'changedPortrait' || maps.has(style)) continue;
     const canvas = document.createElement('canvas');
@@ -132,7 +152,7 @@ export function portraitMaps(pieces, drawer) {
     map.magFilter = THREE.NearestFilter;
     maps.set(style, map);
   }
-  return maps;
+  return giftMaps(courtMaps(maps, pieces, drawer), pieces, drawer);
 }
 
 function portrait(s, pose, round, [dark, wood]) {

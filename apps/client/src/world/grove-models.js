@@ -10,7 +10,7 @@ const tilt = a => new THREE.Matrix4().makeRotationZ(a);
 
 // Round, capped sections overlap at the elbows. A sliced fork has
 // wood behind it, even when viewed from the back of the old sprite.
-function twig(s, round, a, b, r, tip, c) {
+export function twig(s, round, a, b, r, tip, c) {
   const axis = new THREE.Vector3(...b).sub(new THREE.Vector3(...a)), len = axis.length();
   const turn = new THREE.Matrix4().makeRotationFromQuaternion(
     new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize()));

@@ -100,6 +100,10 @@ export function walkways(grid, pieces, occupied) {
         // their row. Require an adjacent matching rail or corner.
         const prev = k === 184 ? 176 : 178, next = k === 184 ? 192 : 194;
         if (top !== k && top !== prev && ![k, next].includes(frame(x, y + 1))) continue;
+        // Fold the projecting bracket onto the end post. The square
+        // ahead stays open even when this section breaks.
+        if (k === 186 && top === 196 && supported(x, y - 1) && grid.anyPassable(x, y - 1) &&
+            grid.flag(source(x, y - 1)) & F.STAR) cells.push([x, y - 1]);
       } else if (y || k >= 200) {
         if (!caps.includes(top) || occupied.has(at(x, y - 1))) continue;
         if (top === 192 || top === 194) {
@@ -110,7 +114,7 @@ export function walkways(grid, pieces, occupied) {
       }
       const style = side ? 'gardenReturn' : k === 185 || top === 208 || top === 209 ? 'flowerRail' :
         k === 218 || k === 220 ? 'gateRail' : 'gardenRail';
-      const pose = side || !y || k === 176 || k === 178 || k === 200 || k === 202 ? k : top;
+      const pose = side && cells.length === 2 ? top : side || !y || k === 176 || k === 178 || k === 200 || k === 202 ? k : top;
       add(style, x, y - (feet.length - 1) / 2, cells, feet, { pose, anchor: feet[0],
         depth: feet.length, preserveLane: true, keepBed: true, foundation: true, gardenRail: true });
     }

@@ -37,6 +37,11 @@ export function gardenFence(s, style, pose) {
   if (style === 'gardenReturn') {
     rails(true, -0.75, 0.75, side * 0.375);
     post(side * 0.375, 0);
+    if (pose === 196) {
+      post(0.375, -0.619);
+      beam([0.225, 1.577, -0.619], [0.269, 0.084, 0.123], oak);
+      beam([0.095, 1.456, -0.619], [0.128, 0.045, 0.086], edge);
+    }
     return;
   }
   if (front || back) {

@@ -116,29 +116,34 @@ export const WONDERS = {
         return;
       }
       if (s.spent) { s.tall *= Math.max(0, 1 - dt * 5); return; }
-      const was = s.run, now = s.run = Math.min(s.far, was + c.speed * dt), left = 1 - now / s.far;
-      s.x += s.dx * (now - was); s.z += s.dz * (now - was); s.tall = s.high * Math.min(1, 0.35 + left * 1.6);
+      // (pace, blow, over, gap, rise, meets: a greater sea than its own, legend-magic.js Worldbreaker)
+      const pace = s.pace ?? c.speed, over = s.over ?? 1.2, was = s.run, now = s.run = Math.min(s.far, was + pace * dt * (s.rise ? smooth(s.t / s.rise) : 1)), left = 1 - now / s.far;
+      s.x += s.dx * (now - was); s.z += s.dz * (now - was); s.tall = s.high * (s.meets ? smooth(s.t / s.rise) : Math.min(1, 0.35 + left * 1.6));
       const y = me.floor(s.x, s.z), end = why => { me.great.sound('Water3', 90, 60, s); if (why) { me.wreck(s, V(s.x, y, s.z), 3, 4, { kind: 'water' }); me.great.shake(s, 0.5, 40); } me.fade(s, 0.6); };
       if (!inside(s)) { end(false); return; }
-      if (Math.abs(y - s.y) > 2.2 || me.solid(V(s.x, y + 1.2, s.z)) === 'wall') { end(true); return; }
+      if (Math.abs(y - s.y) > Math.max(2.2, over) || me.solid(V(s.x, y + over, s.z)) === 'wall') { end(true); return; }
       s.y += (y - s.y) * Math.min(1, dt * 10);
       for (const { e } of me.great.foes(s, s.wide + 2)) {
         const p = me.great.feet(e), on = (p.x - s.x) * s.dx + (p.z - s.z) * s.dz, side = Math.abs((p.x - s.x) * s.dz - (p.z - s.z) * s.dx);
         // (at first it takes up all who stood between it and the one who sent it)
         if (!hurtable(e) || on > 1.6 || on < -(now < 5 ? s.near : 2.6) || side > s.wide) continue;
-        if (!s.done.has(e)) { s.done.add(e); me.hurt(s, e, c.share * (0.45 + 0.55 * s.go), s.from); me.great.toss(e, 0.6); me.great.sound('Dive', 70, 80, p); }
+        if (!s.done.has(e)) { s.done.add(e); me.hurt(s, e, (s.blow ?? c.share) * (0.45 + 0.55 * s.go), s.from); me.great.toss(e, 0.6); me.great.sound('Dive', 70, 80, p); }
         // (carried, and never through anything)
-        if (!me.great.heavy(e) && e.battle) { const v = (c.speed * 0.95 + Math.max(0, 0.6 - on) * 3) * dt / T; me.great.shift(e, e.fx + s.dx * v, e.fy + s.dz * v); }
+        if (!me.great.heavy(e) && e.battle) { const v = (pace * 0.95 + Math.max(0, 0.6 - on) * 3) * dt / T; me.great.shift(e, e.fx + s.dx * v, e.fy + s.dz * v); }
       }
       me.draw({ x: s.x + s.dx * 4, y: s.y + 1.2, z: s.z + s.dz * 4 }, s.wide + 4, 16 + 20 * s.go, dt, { swirl: 0, up: 8, tear: 0 });
       b?.wake?.(V(s.x, s.y + 0.4, s.z), 3);
       if (every(s, 'roar', 0.45)) { me.great.sound('Water5', 95, 70, s); me.great.shake(s, 0.25, 24); }
-      if (now >= s.far) { end(false); return; }
-      if (now - s.at < 1.5) return;
+      if (now >= s.far) {
+        // (the two of them strike together, once)
+        if (s.meets && !s.pair.met) { s.pair.met = true; me.havoc(s, V(s.x, y, s.z), { dig: 0, stone: 5 / strength(c), trees: 9 / strength(c), kind: 'water', burnt: false, cracks: 0 }); b?.clods?.(at3(s), s.wide * 0.5, 14, null); me.great.sound('Explosion2', 95, 50, s); me.great.shake(s, 1, 70); me.shock(s, V(s.x, y, s.z), 16, 1, 3); }
+        end(false); return;
+      }
+      if (now - s.at < (s.gap ?? 1.5)) return;
       s.at = now; const n = Math.ceil(s.wide / 2), f = m.groundMagic, k = strength(c);
       for (let i = -n; i <= n; i++) {
         const w = i / n * s.wide * 0.92, p = low(me, s.x - s.dz * w, s.z + s.dx * w);
-        if (!inside(p) || Math.abs(p.y - s.y) > 2.2) continue;
+        if (!inside(p) || Math.abs(p.y - s.y) > Math.max(2.2, over)) continue;
         G.scenery?.gust(p, 3);
         me.great.douse(p, 2.4);
         if ((i + (s.row || 0)) % 2 === 0) { m.breakables?.blast(p, 1.6 / k, 1.6 + 3.4 * s.go * (0.4 + left), undefined, spellType(s.c)); f?.burst(s.obj, p, 1.9); m.breach?.chunks?.blast(p, 1.6, 2); }

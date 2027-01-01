@@ -140,8 +140,19 @@ export function iceBlocks(buf, corners, uv, top, bottom, normal) {
   }
 }
 
+const bark = [
+  [0, 0, 0, 0, 0, 0, 0],
+  [0, 3, 1, 5, 2, 3, 0],
+  [0, 6, 2, 4, 6, 2, 0],
+  [0, 5, 1, 3, 7, 3, 0],
+  [0, 1, 6, 1, 6, 2, 0],
+  [0, 2, 5, 2, 1, 4, 0],
+  [0, 0, 0, 0, 0, 0, 0],
+];
+
 export function reliefProfile(sheet, tile) {
   const t = tile & 255;
+  if (sheet === 'do8' && (t === 113 || t === 121)) return bark;
   const cavern = cavernFace(sheet, tile);
   if (cavern) return cavern === 'ice' ? glacial : karst;
   if (columnCourse(sheet, tile)) return pilaster;

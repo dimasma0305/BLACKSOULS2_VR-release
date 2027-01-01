@@ -21,6 +21,60 @@ async function environment(t) {
   await initAssets();
 }
 
+test('a grate, plank and stone crossing own separate faces from their water beds', async t => {
+  await environment(t);
+  const width = 9, height = 7, n = width * height;
+  const data = new Int16Array(n * 4), flags = new Int16Array(8192);
+  data.fill(2048, 0, n);
+  flags[0] = 16;
+  flags[2048] = 15;
+  const names = namesFor('Dungeon_B', 6);
+  names[7] = 'evilcastle_C';
+  const samples = [[2, 256 + 39, 'metal'], [4, 256 + 33, 'wood'], [6, 512 + 33, 'stone']];
+  for (const [x, id] of samples) data[2 * n + 3 * width + x] = id;
+  const grid = new MapGrid({ width, height, data: { data } }, { tileset_names: names, flags: { data: flags } });
+  const mesh = await buildMapMesh(grid, { solidArt: true });
+  t.after(() => mesh.dispose());
+  for (const [x, id, material] of samples) {
+    const deck = mesh.floorParts(x, 3);
+    const bed = mesh.waters.find(p => p.x === x && p.y === 3);
+    assert.ok(deck.length && bed?.parts.length, id);
+    assert.equal(mesh.bridgeSurface(x, 3), material);
+    assert.ok(grid.anyPassable(x, 3) && !mesh.isSolid(x, 3));
+    for (const a of deck) for (const b of bed.parts)
+      assert.ok(a.geometry !== b.geometry || a.start + a.count <= b.start || b.start + b.count <= a.start);
+  }
+});
+
+test('blank wagon margins stay at street level while an inn and a river house keep their supports', async t => {
+  await environment(t);
+  const width = 17, height = 12, n = width * height;
+  const data = new Int16Array(n * 4), flags = new Int16Array(8192);
+  data.fill(1581, 0, n);
+  flags[0] = 16;
+  flags[2624] = 15;
+  const put = (x, y, k) => {
+    data[2 * n + x + width * y] = 256 + k;
+    flags[256 + k] = k === 128 ? 0 : 15;
+  };
+  for (let y = 0; y < 9; y++) for (const x of [0, 1]) put(x, y, 80);
+  for (let y = 0; y < 7; y++) for (let x = 0; x < 4; x++) put(4 + x, y, 80 + x + 8 * y);
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 4; x++) {
+    data[11 + x + width * y] = 2624;
+    put(11 + x, y, 220 + x + 8 * y);
+  }
+  const grid = new MapGrid({ width, height, data: { data } }, { tileset_names: namesFor('City_TileC', 6), flags: { data: flags } });
+  const mesh = await buildMapMesh(grid, { solidArt: true, analysisOnly: true });
+  for (let y = 0; y < 9; y++) for (const x of [0, 1]) {
+    assert.ok(!grid.anyPassable(x, y));
+    assert.ok(!mesh.isSolid(x, y) && !mesh.isStackCell(x, y));
+  }
+  assert.ok(mesh.isSolid(4, 0) && mesh.isSolid(4, 5));
+  assert.ok(grid.anyPassable(4, 6) && !mesh.isSolid(4, 6));
+  assert.ok(mesh.isSolid(11, 0) && mesh.isSolid(14, 4));
+  assert.equal(grid.tile(14, 4, 0), 2624);
+});
+
 test('a breakable pool lip and a narrow cascade keep upper water above the lower landing', async t => {
   await environment(t);
   const w = 15, h = 16, n = w * h, flags = new Int16Array(8192), data = new Int16Array(n * 4);

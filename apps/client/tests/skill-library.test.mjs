@@ -71,13 +71,13 @@ test('every spell respects live MP, offence, defence and wave limits at three st
   t.after(() => { G.breach = old; });
   G.breach = { chaos: { on: true } };
   const target = { def: 20, mdf: 60 };
-  const waves = { explosion: 34, singularity: 35, gather: 46, zenith: 42, gaze: 17, spear: 28, vermilion: 20, nadir: 40, mind: 20, punch: 48, dragon: 26, drift: 24, crush: 46 };
+  const waves = { explosion: 46, singularity: 35, gather: 46, zenith: 42, gaze: 17, spear: 28, vermilion: 20, nadir: 40, mind: 20, punch: 48, dragon: 26, drift: 24, crush: 56 };
   for (const [level, atk, mat] of [[1, 10, 8], [30, 80, 100], [99, 100000, 90000]]) {
     const actor = { level, atk, mat, mp: 100 };
     for (const c of CHEATS) {
       const s = skillOf('cheat', c.id);
       const quote = skillCosts(actor, s);
-      assert.equal(quote.mp, c.mp);
+      assert.equal(quote.mp, c.all ? Math.max(c.mp, actor.mp) : c.mp); // (all: whatever there is)
       assert.equal(quote.upkeep, c.upkeep || 0);
       assert.equal(skillCosts(actor, s, { free: true }).mp, 0);
       const blade = ['armory', 'punch', 'flash', 'cleave', 'shrine', 'heaven', 'petals', 'trance', 'chamber'].includes(c.id);
@@ -88,6 +88,11 @@ test('every spell respects live MP, offence, defence and wave limits at three st
         const hit = enemyBlow(c, share);
         const expected = base * share;
         assert.ok(Math.abs(evalFormula(hit.damage.formula, actor, target) - expected) < 1e-6, c.id);
+        // whom it lands on: never less than the blow itself, and never less than its part of their greatest HP
+        for (const e of [{ boss: false }, { boss: true }]) for (const mhp of [1, 5e6]) {
+          const v = evalFormula(enemyBlow(c, share, e).damage.formula, actor, { ...target, mhp }), part = c.fate ? mhp * c.fate[+e.boss] * share / c.share : 0;
+          assert.ok(Math.abs(v - Math.max(expected, part)) <= 1e-5 * mhp + 1e-6, `${c.id} ${v} ${part}`);
+        }
       }
       const wave = waveOf(c);
       assert.equal(wave?.[0], waves[c.id], c.id);

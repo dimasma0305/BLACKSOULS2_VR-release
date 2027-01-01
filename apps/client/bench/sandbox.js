@@ -44,6 +44,7 @@
     await menu.onSelect(n,menu.items[n]);
     await wait(()=>G.sandbox?.works?.field?.standing()===10686 && G.map?.mapId===9990);
     report.load=performance.now();
+    report.muted=G.audio?.master===0;
     const canvas=document.querySelector('#app canvas');
     if(window.fullHD) {
       const {renderer,camera}=G.three;

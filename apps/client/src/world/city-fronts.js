@@ -5,10 +5,24 @@ const sheet = 'City_TileE';
 // The source uses transparent cells as passage flags (including the
 // invisible footprint under the animated fountain). Leave these in place.
 export function cityMask(name, t) {
+  if (name === 'City_TileC') {
+    if ((t & 255) === 80) return 'empty street marker';
+    if ([139, 147].includes(t & 255)) return 'transparent dormer margin';
+  }
   if (name !== sheet) return null;
   const k = t & 255;
   return k === 255 ? 'fountain collision mask' :
     k < 24 && ![4, 11, 12, 13, 18, 19, 20, 21, 22].includes(k) ? 'sky margin' : null;
+}
+
+// The blank footprint around wagon events and the transparent corners
+// above a dormer are VX passage instructions. Do not build a second
+// obstacle on them. The inn staircase uses the same blank first tile.
+export function cityMargin(grid, x, y, tile) {
+  if (!tile || tile >= 1024 || grid.tileset.tileset_names[5 + (tile >> 8)] !== 'City_TileC') return false;
+  const k = tile & 255;
+  if (k === 80) return grid.tile(x, y + 1, 2) !== tile + 8;
+  return (k === 139 || k === 147) && grid.tile(x - 1, y, 2) === tile - 1;
 }
 
 // The raised grate has a lane down the middle and six solid jambs.
@@ -18,6 +32,32 @@ export function cityPassages(grid, pieces, occupied) {
   const layer = grid.tileset.tileset_names.indexOf(sheet, 5);
   if (layer < 5) return;
   const base = (layer - 5) * 256;
+  const house = grid.tileset.tileset_names.indexOf('City_TileC', 5);
+  if (house >= 5) {
+    // The lantern porch is painted in perspective over five rows.
+    // Only the two nearest its supporting wall are under the canopy.
+    const porch = (house - 5) * 256;
+    for (let y = 1; y + 4 < grid.h; y++) next: for (let x = 0; x + 1 < grid.w; x++) {
+      if (grid.tile(x, y, 2) !== porch || grid.tile(x + 1, y, 2) !== porch + 1) continue;
+      const cells = [], cols = [[], []], supports = [];
+      for (let i = 0; i < 2; i++) {
+        const a = x + i, wall = grid.tile(a, y - 1, 2);
+        if (grid.anyPassable(a, y - 1) || (wall !== base + 172 &&
+            !(grid.tileset.tileset_names[5 + (wall >> 8)] === 'City_TileB' && (wall & 255) === 44 + i))) continue next;
+        supports.push([a, y - 1]);
+        for (let j = 0; j < 5; j++) {
+          const b = y + j, t = grid.tile(a, b, 2);
+          if (occupied.has(a + b * grid.w) || t !== porch + i + 8 * j ||
+              !(grid.flag(t) & F.STAR) || !grid.anyPassable(a, b)) continue next;
+          cells.push([a, b]);
+          cols[i].unshift(t);
+        }
+      }
+      for (const [a, b] of cells) occupied.add(a + b * grid.w);
+      pieces.push({ style: 'cityPorch', model: 'scenery', x: x + 0.5, y: y + 0.5, w: 2, depth: 2,
+        cells, cols, anchor: [x, y], feet: cells.filter(([, b]) => b <= y + 1), supports, preserveLane: true, keepBed: true });
+    }
+  }
   for (let y = 0; y + 2 < grid.h; y++) next: for (let x = 1; x + 1 < grid.w; x++) {
     // A lean-to across the alley has one solid supporting side. Its
     // diagonal fascia is part of the roof, never a pillar on the path.
@@ -36,6 +76,13 @@ export function cityPassages(grid, pieces, occupied) {
           cols[i].unshift(t);
         }
       }
+      // A third painted skirt on the canal variant repeats the outer
+      // slope. Fold it into the same roof without widening its hit area.
+      if (house >= 5 && x + 2 < grid.w && [0, 1, 2, 3].every(j => {
+        const t = grid.tile(x + 2, y + j, 2);
+        return t === (house - 5) * 256 + 155 + 8 * j && grid.flag(t) & F.STAR &&
+          !occupied.has(x + 2 + (y + j) * grid.w);
+      })) for (let j = 0; j < 4; j++) cells.push([x + 2, y + j]);
       for (const [a, b] of cells) occupied.add(a + b * grid.w);
       pieces.push({ style: 'tiledAwning', model: 'scenery', x: x + 0.5, y: y + 1.5, w: 2, depth: 4,
         cells, cols, anchor: [x, y + 3], feet: cells.slice(0, 8), supports, preserveLane: true, keepBed: true });

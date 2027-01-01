@@ -1,3 +1,8 @@
+import { lodgingMaterial } from './lodging.js';
+import { marinaMaterial } from './marina.js';
+import { frostlineMaterial } from './frostline.js';
+import { wildwoodMaterial } from './wildwood.js';
+
 // Sheet-local drawings, starting at the top left. Each run is checked in
 // full before it replaces any artwork. Rows have eight cells per half-sheet.
 const row = (first, height, ...styles) => styles.map((style, i) => [first + i, 1, height, style]);
@@ -146,10 +151,10 @@ export const scenerySheets = new Map([
     [229, 1, 2, 'rustMaiden'], [230, 1, 2, 'openMaiden'],
     [146, 2, 1, 'longBath'], [154, 2, 1, 'stainedBath'], [149, 1, 1, 'redPail'],
     [83, 1, 2, 'hospitalBed'], [81, 2, 2, 'linenBed'], [48, 2, 2, 'drawers'], [50, 2, 2, 'wardrobe'],
-    [52, 2, 2, 'cupboard'], [54, 2, 2, 'cupboard'],
+    [52, 2, 2, 'cupboard'], [54, 2, 2, 'wardCabinet'],
     [86, 2, 2, 'grandPiano'], [102, 2, 2, 'organ'], [244, 1, 1, 'blueDoll'], [252, 1, 1, 'fallenDoll'],
   ]],
-  ['Inside_C', [[113, 1, 1, 'bear'], [26, 1, 1, 'wine'], [27, 1, 1, 'wine']]],
+  ['Inside_C', [[113, 1, 1, 'bear']]],
   ['InsideBhai2a2', [...bars(208), [244, 2, 2, 'hospitalBed']]],
   ['VXTileB', [
     [78, 1, 1, 'timberCross'], [79, 1, 1, 'timberCross'], [229, 1, 1, 'washTub'],
@@ -232,6 +237,122 @@ const clay = new Set(['coveredJar', 'jar', 'planter', 'snowJar', 'snowBasin', 'f
 export const fungi = new Set(['redButton', 'purpleButton', 'scarletCap', 'blueBud', 'yellowCap', 'blueCap',
   'greenCap', 'brownCap', 'orangeCap', 'rubyCap', 'umberCap', 'whiteCap', 'violetCap']);
 export function scenerySurface(style) {
+  if (/^borough(Spire|Well|Stalagmite|Rocks|Merlon)$/.test(style)) return 'stone';
+  if (style === 'boroughChain' || style === 'boroughGrate') return 'metal';
+  if (style === 'boroughPlant' || style === 'boroughSprout') return 'plant';
+  if (/^treats(Wheel|Rail|Screen|Lamp|Locker|Curtain|Ward|Kitchen|Candelabra)$/.test(style)) return 'metal';
+  if (/^treats(Glass|Globe|Bottle)$/.test(style)) return 'glass';
+  if (style === 'treatsFir') return 'plant';
+  if (/^phantom(Vine|Flowers|Pot)$/.test(style)) return 'plant';
+  if (/^phantom(Brazier|Torch|Lamp)$/.test(style)) return 'metal';
+  if (style === 'phantomWindow') return 'glass';
+  if (style === 'pageantCastle' || style === 'pageantFireplace') return 'stone';
+  if (style === 'pageantRail' || style === 'pageantSpout') return 'metal';
+  if (style === 'depthsRib') return 'stone';
+  if (style === 'depthsIron' || style === 'depthsAmmo') return 'metal';
+  if (style === 'nurserySkull') return 'stone';
+  if (style === 'nurseryBottle') return 'glass';
+  if (style.startsWith('marina')) return marinaMaterial(style);
+  if (/^spire(Column|Rail|Tomb|Guardian|Seal|Niche)$/.test(style)) return 'stone';
+  if (style.startsWith('frostline')) return frostlineMaterial(style);
+  if (style === 'entertainStool') return 'metal';
+  if (style === 'entertainStatue') return 'stone';
+  if (style === 'cavernsVine') return 'plant';
+  if (style === 'cavernsIron' || style === 'cavernsLamp') return 'metal';
+  if (/^caverns(Pillar|Split|Stone|Plaque)$/.test(style)) return 'stone';
+  if (style === 'heartwayVault') return 'stone';
+  if (style === 'heartwayPads' || style === 'heartwayRose') return 'plant';
+  if (style === 'giantHedge') return 'plant';
+  if (style === 'giantGazebo') return 'stone';
+  if (style === 'giantChair') return 'metal';
+  if (/^academy(Dome|Gate|Arch|Cap|Tower|Column|Gable)/.test(style)) return 'stone';
+  if (style === 'academySpike') return 'metal';
+  if (style.startsWith('wildwood')) return wildwoodMaterial(style);
+  if (style === 'sweetTree') return 'plant';
+  if (style === 'sweetPorcelain' || style === 'sweetBath') return 'clay';
+  if (style === 'sweetDisplay') return 'glass';
+  if (style === 'tavernCooktop') return 'metal';
+  if (style === 'tavernHood') return 'stone';
+  if (style === 'thicketShale') return 'stone';
+  if (style === 'thicketSeed' || style === 'thicketVine') return 'plant';
+  if (['expressCar', 'expressLamp', 'expressHearth', 'expressCellDoor'].includes(style)) return 'metal';
+  if (style === 'expressArch' || style === 'expressRail') return 'stone';
+  if (['gourdVine', 'gourdBloom', 'gourdPumpkin', 'gourdLantern', 'gourdGarland'].includes(style)) return 'plant';
+  if (['gourdArch', 'gourdRock', 'gourdHearth'].includes(style)) return 'stone';
+  if (style === 'gourdCoral') return 'clay';
+  if (style === 'gourdFlask') return 'glass';
+  if (style.startsWith('lodging')) return lodgingMaterial(style);
+  if (['coveShingle', 'coveSpire', 'coveBoulder', 'coveEmbers'].includes(style)) return 'stone';
+  if (style === 'coveChest') return 'metal';
+  if (style === 'folioChart' || style === 'folioLeaf') return 'wood';
+  if (style === 'bowerBush' || style === 'bowerSpiral' || style === 'bowerArch') return 'plant';
+  if (style === 'bowerGuardian' || style === 'bowerKerb' || style === 'bowerRail') return 'stone';
+  if (['azureCup', 'azureFruit', 'azurePot', 'azurePlanter', 'azureLamp'].includes(style)) return 'clay';
+  if (style === 'azureSink' || style === 'azureHob') return 'metal';
+  if (style === 'oysterCase' || style === 'oysterChain') return 'metal';
+  if (style === 'oysterPearl' || style === 'oysterConch') return 'clay';
+  if (style.startsWith('oyster') && style !== 'oysterBoard') return 'stone';
+  if (style === 'hearthGrille' || style === 'hearthBrazier') return 'metal';
+  if (['hearthPillar', 'hearthRuin', 'hearthLion', 'hearthStone', 'hearthRock'].includes(style)) return 'stone';
+  if (['hearthVessel', 'hearthCurtain', 'hearthSack'].includes(style)) return 'clay';
+  if (['riponOrb', 'riponCandle', 'riponSconce', 'riponStaff'].includes(style)) return 'metal';
+  if (['riponColumn', 'riponCrest', 'riponAngel', 'riponTablet', 'riponGlass'].includes(style)) return 'stone';
+  if (style === 'riponTopiary') return 'plant';
+  if (style === 'riponVase') return 'clay';
+  if (style === 'starWindow') return 'glass';
+  if (['bellLoggia', 'whiteArcade', 'seasideGate', 'quayArch', 'quayWall'].includes(style)) return 'stone';
+  if (style === 'terraceParapet') return 'stone';
+  if (style === 'hollyLamp') return 'metal';
+  if (['snowBed', 'frostOrchard', 'giftFir'].includes(style)) return 'plant';
+  if (style === 'fairBlossoms') return 'plant';
+  if (style === 'seaTemple' || style === 'seaCoral') return 'stone';
+  if (style === 'lamentStone' || style === 'lamentShingle') return 'stone';
+  if (['lamentMangrove', 'lamentSeedling', 'lamentBlooms', 'lamentGrass'].includes(style)) return 'plant';
+  if (style === 'harvestStack') return 'plant';
+  if (['mossStump', 'courtGargoyle', 'poolSentinel', 'rampartTower'].includes(style)) return 'stone';
+  if (['railEngine', 'railCab', 'railCoach', 'railHopper', 'railFreight', 'railCoupling',
+    'railPlate', 'railPost'].includes(style)) return 'metal';
+  if (['courtGuardian', 'courtTorch', 'courtCandelabrum', 'courtRack', 'courtCrest',
+    'courtSword', 'bellChain', 'bellGrate', 'bellHook'].includes(style)) return 'metal';
+  if (style === 'towerJar') return 'clay';
+  if (['towerCrook', 'towerStair', 'galleryStair', 'towerCrossing', 'towerTwins', 'towerGatePier'].includes(style)) return 'stone';
+  if (['courtPanel', 'bellTurret', 'bellDrift'].includes(style)) return 'stone';
+  if (style === 'gardenPalm' || style === 'gardenPot') return 'clay';
+  if (['gardenFern', 'gardenRosette', 'gardenMushroom', 'gardenBlossom', 'gardenShrub'].includes(style)) return 'plant';
+  if (style === 'azureRail' || style === 'officeWheelchair') return 'metal';
+  if (['plasterRim', 'azureArch', 'limeSteps', 'seaNiche'].includes(style)) return 'stone';
+  if (style.startsWith('parish'))
+    return ['parishSlate', 'parishPlinth', 'parishChimney'].includes(style) ? 'stone' : 'wood';
+  if (style.startsWith('foundry')) {
+    if (style === 'foundryBoxes' || style === 'foundryCrate' || style === 'foundrySack' || style === 'foundryRations') return 'wood';
+    if (style === 'foundryCoal' || style === 'foundryMarker' || style === 'foundryBones') return 'stone';
+    return 'metal';
+  }
+  if (['quadGrille', 'quadSpire', 'quadVault', 'quadArch', 'quadPost', 'quadShrine', 'quadTablet', 'quadCross', 'quadBell'].includes(style)) return 'stone';
+  if (['quadTurn', 'quadPlinth', 'quadFoot', 'quadLintel', 'quadPier'].includes(style)) return 'stone';
+  if (['quadLamp', 'quadBanner', 'quadRail', 'quadCover', 'quadSconce'].includes(style)) return 'metal';
+  if (['regalPrayer', 'regalAngel', 'regalLion', 'regalChimera'].includes(style)) return 'stone';
+  if (style === 'regalFlowers' || style === 'regalPalm') return 'plant';
+  if (style === 'regalCrown') return 'metal';
+  if (style === 'regalUrn') return 'clay';
+  if (style === 'regalFern') return 'stone';
+  if (['iceMirror', 'iceDoor', 'iceLancet', 'prayingIce', 'wingedIce', 'iceCanopy', 'cutIcePier', 'icePortico',
+    'flutedIce', 'icePortal', 'iceMullion', 'iceWindow', 'iceParapet', 'iceReturn', 'iceBalusters', 'iceEnd'].includes(style)) return 'ice';
+  if (style === 'cellarService') return 'glass';
+  if (style === 'teaPot' || style === 'supperPlate' || style === 'berryCake') return 'clay';
+  if (style === 'parlorTree') return 'plant';
+  if (style === 'votiveStatue') return 'stone';
+  if (style === 'galleryPillar' || style === 'balconyReturn') return 'metal';
+  if (['shackleHeap', 'manorCandles', 'ironMaiden', 'silverCasket', 'manorFlail', 'vaultSeal', 'floorLinks', 'dropChain'].includes(style)) return 'metal';
+  if (['snappedShaft', 'fallenShaft', 'flutedShaft', 'basaltPile', 'slateWreck', 'slabBench',
+    'blackKnight', 'manorChips'].includes(style)) return 'stone';
+  if (['glacierArch', 'iceCave', 'rockWindow', 'frostTor', 'serac', 'snowCub'].includes(style)) return 'ice';
+  if (style === 'winterShrub' || style === 'iceGrass') return 'plant';
+  if (['palaceCandles', 'brassLamp', 'latticeBay', 'phonograph', 'queenEffigy'].includes(style)) return 'metal';
+  if (style === 'courtFlowers') return 'plant';
+  if (['wardCabinet', 'steelBench', 'wardStove', 'instrumentPan', 'looseChain', 'shears', 'floorSpikes', 'wardLamp'].includes(style)) return 'metal';
+  if (['specimenTank', 'wardVial', 'brokenCup'].includes(style)) return 'glass';
+  if (style === 'organHeap') return 'flesh';
   if (['courtPlanter', 'plantCrate', 'hangingFern'].includes(style)) return 'plant';
   if (['wallSpout', 'stoneMarker', 'boundaryStone', 'brokenFlute'].includes(style)) return 'stone';
   if (['wireBay', 'wireCrest', 'sideStores', 'sideDivider', 'refuseSkip', 'bronzeFinial', 'wardLocker',
@@ -262,7 +383,8 @@ export function scenerySurface(style) {
   if (style === 'parkLantern') return 'metal';
   if (style === 'leafDrift') return 'plant';
   if (style === 'riverStones' || style === 'emberBank' || style === 'leafSteps') return 'stone';
-  if (['caveSprout', 'pondBloom', 'hydrangea', 'floorWeb'].includes(style)) return 'plant';
+  if (['caveSprout', 'pondBloom', 'hydrangea', 'floorWeb', 'silkPatch', 'silkCourse', 'silkLine', 'silkDrape'].includes(style)) return 'plant';
+  if (style === 'silkShale') return 'stone';
   if (style === 'amethystLamp') return 'glass';
   if (style === 'hangingSack' || style === 'fishBank') return 'flesh';
   if (style === 'inlaidColumn') return 'stone';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MapGrid, T } from '../src/world/mapmesh.js';
 import { F } from '../src/world/tiles.js';
 import { chapelFinial, cityFronts, cityMask } from '../src/world/city-fronts.js';
-import { cityLandmarks, cityMaterials, cityRelief, cityRoofs, shopRoof } from '../src/world/townhouses.js';
+import { cityLandmarks, cityMaterials, cityRelief, cityRoofs, riverHouse, shopRoof } from '../src/world/townhouses.js';
 import { addMarketProps, marketView } from '../src/world/market.js';
 import { drawRoof } from '../src/world/roof-lines.js';
 import { propModel, wreckOf } from '../src/world/props.js';
@@ -318,6 +318,96 @@ test('complete side eaves fold into the four neighbouring roof sections with out
   cityRoofs(grid, panels, cityMaterials(names), () => true, tips);
   assert.equal(tips.size, 4);
   assert.ok(!tips.has(2 * grid.w));
+});
+
+test('a hedge-backed inn wraps its foundations to the second half of the sheet and leaves the street alone', () => {
+  const { grid, put, inspect } = town();
+  for (let x = 0; x < 6; x++) for (let y = 0; y < 8; y++) {
+    grid.data[x + y * grid.w] = 5888;
+    put(x, y, 256 + 74 + x + y * 8, y === 0 && (x === 0 || x === 5) ? F.STAR : F.ALL);
+  }
+  const { panels, tips } = inspect();
+  const end = 7 * grid.w, p = panels.get(end);
+  assert.equal(p.run.landmark, 'inn');
+  assert.deepEqual(p.faces, [130, 122, 114, 106].map(t => t + 256));
+  assert.equal(panels.size, 46);
+  assert.deepEqual([...tips], [0, 5]);
+  assert.ok(!panels.has(end + grid.w));
+  assert.equal(p.rise(1), panels.get(end + 1).rise(0));
+  let n = 0;
+  cityRelief((_id, points) => {
+    assert.ok(points.every(([x, y, z]) => x >= 0 && x <= 1 && y >= 0 && y <= 1 && z >= 0 && z < 0.4));
+    n++;
+  }, [[0, 1, 0], [0, 0, 0], [1, 0, 0], [1, 1, 0]], p, 1, 1, 2, 3);
+  assert.ok(n >= 20);
+  assert.equal(inspect(i => i !== end + 1).panels.size, 0);
+});
+
+test('clipped city returns meet the adjacent roof and reject a missing or passable course', () => {
+  const { grid, put, names } = town();
+  const scan = () => {
+    const p = new Map();
+    cityRoofs(grid, p, cityMaterials(names), () => true);
+    return p;
+  };
+  for (let y = 0; y < 7; y++) for (let x = 0; x < 4; x++)
+    put(x, y, 256 + 4 + x + 8 * y);
+  // On Brothel Street the next three columns continue down the block
+  // while the exposed edge stops early, at the upper storey.
+  for (let x = 0; x < 3; x++) for (let y = 5; y < 10; y++) put(x, y, 256 + 5 + x + 8 * (y - 5));
+  const p = scan(), end = p.get(6 * grid.w + 3), neighbour = p.get(4 * grid.w + 2);
+  assert.equal(end.run, neighbour.run);
+  assert.equal(end.rise(0), neighbour.rise(1));
+  assert.deepEqual(end.faces, [311, 303, 295]);
+  assert.equal(new Set(end.run.cells).size, end.run.cells.length);
+  put(3, 6, 256 + 55, 0);
+  assert.ok(!scan().has(6 * grid.w + 3));
+  put(3, 6, 0, F.STAR);
+  assert.ok(!scan().has(6 * grid.w + 3));
+});
+
+test('quay walls require a matching course, with transparent margins and walkable stars excluded', () => {
+  const { grid, put } = town();
+  put(4, 1, 256 + 220);
+  assert.ok(!riverHouse(grid, 4, 1, 256 + 220));
+  put(4, 2, 256 + 228);
+  assert.ok(riverHouse(grid, 4, 1, 256 + 220) && riverHouse(grid, 4, 2, 256 + 228));
+  for (const x of [2, 3]) {
+    put(x, 1, 256 + 136 + x, x === 2 ? F.STAR : F.ALL);
+    put(x, 2, 256 + 144 + x);
+    assert.ok(!riverHouse(grid, x, 1, 256 + 136 + x));
+  }
+  assert.equal(cityMask('City_TileC', 256 + 147), 'transparent dormer margin');
+  assert.equal(cityMask('City_TileC', 256 + 195), null);
+});
+
+test('a lantern porch uses the first two rows for overhead damage and preserves all five rows of passage', () => {
+  for (const back of [44, 768 + 172]) {
+    const { grid, put } = town();
+    for (let x = 0; x < 2; x++) {
+      put(x, 0, back === 44 ? back + x : back);
+      for (let y = 1; y <= 5; y++) put(x, y, 256 + x + (y - 1) * 8, F.STAR);
+    }
+    const view = marketView(grid), models = [], props = [];
+    assert.deepEqual(view.pieces.map(p => p.style), ['cityPorch']);
+    assert.equal(view.pieces[0].cells.length, 10);
+    for (const [x, y] of view.pieces[0].cells) {
+      assert.ok(grid.anyPassable(x, y) && view.grid.anyPassable(x, y));
+      assert.equal(view.grid.tile(x, y, 2), 0);
+    }
+    addMarketProps(view.pieces, models, props, () => 0, T);
+    assert.deepEqual(props[0].supports, [[0, 0], [1, 0]]);
+    assert.equal(props[0].targets.length, 4);
+    assert.ok(props[0].targets.every(([, y, low]) => y <= 2 && props[0].base * T + low > 2.4));
+    assert.ok(props[0].clearBelow && props[0].overheadOnly);
+    const body = propModel(models[0].look);
+    for (const g of [body.wood, wreckOf(body, models[0].look)]) {
+      assert.ok(g.attributes.position.count && g.attributes.position.array.every(Number.isFinite));
+      g.dispose();
+    }
+    put(1, 0, 0, F.STAR);
+    assert.equal(marketView(grid).pieces.length, 0);
+  }
 });
 
 test('a covered walk needs both abutments and leaves all three source rows open', () => {

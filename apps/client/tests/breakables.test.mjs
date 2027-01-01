@@ -15,6 +15,36 @@ import { excavation, excavationHeight, ruinGeometry } from '../src/world/ruins.j
 
 globalThis.addEventListener ||= () => {};
 const { Breakables } = await import('../src/combat/breakables.js');
+
+test('an empty marker needs actual scenery geometry before it can block or take a hit', () => {
+  const b = Object.create(Breakables.prototype);
+  b.looks = new WeakMap();
+  b.pixels = () => ({ w: 32, h: 32, px: new Uint8ClampedArray(4096) });
+  const look = { model: 'scenery', style: 'wildwoodRock', fixed: true };
+  const wood = new THREE.BoxGeometry(1, 0.84, 1);
+  const p = { kind: 'stand', material: 'stone', model: { look, model: { wood, high: 0.84 }, size: 1 } };
+  assert.equal(b.look(p).drawn, 1);
+  assert.equal(b.look(p).high, 0.84);
+  assert.equal(b.look({ ...p, model: null }).drawn, 0);
+  assert.equal(b.look({ ...p, model: { ...p.model, model: { wood: new THREE.BufferGeometry() } } }).drawn, 0);
+  wood.dispose();
+});
+
+test('an edge rail and tree sharing a foot keep independent wear across rebuilds', () => {
+  const tree = { kind: 'stand', feet: [[11, 12]], hung: true, base: 0 };
+  const rail = { ...tree, damageKey: 'inside:11,12', edgeRail: true };
+  const key = p => Breakables.prototype.key(p);
+  assert.notEqual(key(rail), key(tree));
+  assert.equal(key({ ...rail }), key(rail));
+  assert.equal(key({ ...rail, eventKey: 'switch' }), 'switch');
+  const above = { ...tree, base: 1 };
+  const world = { byCell: new Map([['11,12', [above]]]), state: new Map(), key, allowed: () => true,
+    middle: () => null, smash: st => { st.broken = true; } };
+  Breakables.prototype.over.call(world, rail);
+  assert.equal(world.state.size, 0);
+  Breakables.prototype.over.call(world, { ...rail, edgeRail: false });
+  assert.ok(world.state.get(key(above))?.broken);
+});
 const { Breach } = await import('../src/combat/breach.js');
 const { GameMap } = await import('../src/world/gamemap.js');
 const { MapGrid, T, buildMapMesh } = await import('../src/world/mapmesh.js');
