@@ -66,7 +66,7 @@ export function paintSkillPanel(ctx, canvas) {
 export class SkillBrowser {
   constructor({ grid, ui, font, drawIcon, fitLabel, clean = String, assetRevision = () => 0 }) {
     Object.assign(this, { grid, ui, font, drawIcon, fitLabel, clean, assetRevision });
-    grid.skillBrowser = this; this.session = null; this.searchInput = null; this.composing = false; this.blockedFrame = -1;
+    grid.skillBrowser = this; this.session = null; this.searchInput = null; this.composing = false; this.blocked = false;
   }
   get active() { return !!this.session && this.session.mode === 'browser' && this.owns(); }
   get selectedId() { return this.grid.items?.[this.grid.index]?.id || 0; }
@@ -86,6 +86,7 @@ export class SkillBrowser {
           width: this.grid.panel.canvas.width, height: this.grid.panel.canvas.height, widthM: this.grid.panel.widthM,
           position: this.grid.panel.mesh.position.clone() }, mode: 'browser' };
     }
+    this.blocked = false;
     this.session.mode = 'browser'; this.session.tabs = [{ label: tr('스킬'), items: [] }];
     this.grid.open(tr('스킬'), this.session.tabs, { tab: 0, index: 0,
       onSelect: () => this.useSelected(), onCancel: () => { this.close(); this.grid.close(); this.ui.reopenMain('skills'); } });
@@ -297,8 +298,13 @@ export class SkillBrowser {
     return used;
   }
   searchFocused() { return !!this.searchInput && document.activeElement === this.searchInput; }
+  // What was typed in the field is no command of the menu: the next look at the input is left out. (Not "this frame" by G.frame,
+  // which stands still while a menu holds the game: the menu then never listened again.)
   flushSearchInput() {
-    G.input?.keys?.clear(); G.input?.keysPrev?.clear(); G.input?.tapped?.clear(); G.input?.releaseMouse?.(); this.blockedFrame = G.frame;
+    G.input?.keys?.clear(); G.input?.keysPrev?.clear(); G.input?.tapped?.clear();
+    // (the click beside the field that leaves it is meant for what it hits)
+    if (G.input?.mousePresses & 1) return;
+    G.input?.releaseMouse?.(); this.blocked = true;
   }
   focusSearch() {
     if (!this.active || G.vr) return;
@@ -320,7 +326,7 @@ export class SkillBrowser {
       document.body.appendChild(field);
     }
     this.searchInput.value = this.session.prefs.query; this.searchInput.style.display = 'block';
-    this.searchInput.placeholder = tr('스킬 검색 (/)'); this.positionSearch(); this.flushSearchInput(); this.searchInput.focus();
+    this.searchInput.placeholder = tr('스킬 검색 (/)'); this.positionSearch(); G.input?.releaseMouse?.(); this.flushSearchInput(); this.searchInput.focus();
   }
   blurSearch() { if (this.searchInput) { this.searchInput.style.display = 'none'; this.searchInput.blur(); } this.composing = false; }
   positionSearch() {
@@ -338,7 +344,8 @@ export class SkillBrowser {
   }
   handleInput(ray) {
     if (!this.active) return false;
-    if (this.searchFocused() || this.blockedFrame === G.frame) return true;
+    if (this.searchFocused()) { this.blocked = false; return true; }
+    if (this.blocked) { this.blocked = false; return true; }
     const input = G.input;
     if (input.cancel() || input.menu()) { this.grid.onCancel?.(); return true; }
     if (!G.vr && input.keyPressed?.('Slash')) { this.focusSearch(); return true; }

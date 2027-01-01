@@ -2333,7 +2333,13 @@ Infinity, Thunder Mark, Worldbreaker, Undying Black Fire and Stone Shaping.
 
 Checked in Chrome on Windows with an RTX 4060 Laptop GPU, in the sandbox: nine shots held and dropped with no HP lost (240 FPS), five jumps between four marks (240 FPS), Worldbreaker with both waves at a median of about 99 FPS with a worst frame of 71 ms, five burning foes at 229 FPS, and thorns, fist and cannon standing at 240 FPS until fire broke the fist. On story map 47 each cost its listed price, and no switch, variable, item, gold or experience changed. The water has no row in the damage table. Not checked: a headset, a story boss with phases, a full quest run.
 
-### Active spells on the HUD (unreleased)
+### The Skills menu stopped listening after a search (0.2.67)
+
+Leaving the search field blocked the menu's input while `G.frame` equalled the frame of the last key. `G.frame` only advances while the world runs, and an open menu pauses it, so clicks, arrows, Enter and Esc stayed dead until R closed the menu. `SkillBrowser.blocked` now leaves out one look at the input instead. Do not use `G.frame` to time anything in a menu. A click beside the field counts at once. A key that arrives also restores `input.pageFocused`, because R was ignored after a window blur without a focus event.
+
+Checked in Chrome in the sandbox with synthetic keys and clicks: before, Esc failed in 5 of 5 searches. After, it worked in 5 of 5, and about 100 random menu visits left no dead menu.
+
+### Active spells on the HUD (0.2.66)
 
 [`ui/spell-effects.js`](../apps/client/src/ui/spell-effects.js) reads the state that `CheatMagic` already keeps and changes nothing. Add a line to `LINES` for a new spell that stays. Its order there is its order on screen. `SpellEffects` remembers the last lines to say what ended and forgets them when `G.state` is replaced.
 

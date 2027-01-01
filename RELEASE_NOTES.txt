@@ -1,29 +1,22 @@
-BLACK SOULS II VR 0.2.66
+BLACK SOULS II VR 0.2.67
 
-## See which spells are active
+## The Skills menu no longer gets stuck
 
-Cheat spells that keep going now have an **Active spells** list under your HP
-and MP. In VR it is part of the wrist panel. It appears only while something is
-active.
+- After you used the search box in the **R** menu, clicks, arrows, Enter and Esc
+  could stop working. The menu now responds as soon as you leave the box.
+- You can search and then click a skill or spell straight away. The first click
+  counts.
+- **R** works again after you switch to another window and back.
+- If queued skills cannot be cast, **R** closes the menu instead of doing nothing.
 
-- **Return by Death** reads Ready, or Last one when you do not have the 20 MP to
-  renew it after the next death.
-- **Infinity**, **No Mind**, **Echoing Moment**, **Guardian Giant** and stopped
-  **Time** show their MP per second. They turn red when your MP is running out.
-- **Perfect Illusion**, **Folded Space** gates, **Sea of Trees**, **Dissection
-  Room**, **Rubber World** and **Earth Rampart** count down in seconds.
-- **Arise**, **Thunder Mark**, **Stone Shaping** and **Undying Black Fire** show
-  how many shadows, knives, stone works or burning foes there are.
-- **Bomb Touch** reads Set while a bomb waits. After an **Explosion** you see
-  the seconds until you can move again.
+While you type in the search box, R still types a letter. Press Esc or click
+beside the box first.
 
-A spell that stops reads Ended for four seconds. **Return by Death** ends when
-you change maps, as before, so cast it again after a door.
+## Also new since 0.2.65
 
-You can also see active spells in **Menu → Status** and in the spell list. Quick
-slots show On for spells that you switch on.
-
-The wrist panel has not been tried in a headset yet.
+An **Active spells** list under your HP and MP shows which cheat spells are
+running, with time left, counts and a warning when your MP runs low. In VR it is
+part of the wrist panel, which has not been tried in a headset yet.
 
 ## Updating
 

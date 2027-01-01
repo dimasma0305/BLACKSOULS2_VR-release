@@ -167,6 +167,32 @@ test('Slash opens desktop search without casting, favoriting or assigning, and i
   G.vr = true; e.input({ key: 'Slash' }); e.browser.handleInput(null); assert.equal(focused, 1);
 });
 
+function searchField(t, e) {
+  const was = globalThis.document; t.after(() => { globalThis.document = was; });
+  const doc = globalThis.document = { activeElement: null, body: { appendChild() {} }, createElement: () => ({ style: {}, setAttribute() {},
+    focus() { doc.activeElement = this; }, blur() { if (doc.activeElement === this) { doc.activeElement = null; this.onblur(); } } }) };
+  Object.assign(G.input, { mousePresses: 0, releaseMouse() { this.mousePresses = 0; } });
+  e.browser.focusSearch(); assert.ok(e.browser.searchFocused());
+  return e.browser.searchInput;
+}
+const keyEvent = key => ({ key, stopPropagation() {}, preventDefault() {} });
+
+test('the menu listens again after the search field is left, though the game frame stands still behind it', t => {
+  for (const key of ['Escape', 'Enter']) {
+    const e = environment(t), field = searchField(t, e), frame = G.frame; let left = 0; e.grid.onCancel = () => left++; let cancel = true; G.input.cancel = () => cancel;
+    field.onkeyup(keyEvent('a')); assert.equal(e.browser.handleInput(null), true); assert.equal(left, 0, 'typing is no command');
+    field.onkeydown(keyEvent(key)); assert.ok(!e.browser.searchFocused());
+    e.browser.handleInput(null); assert.equal(left, 0, 'the key that leaves the field does not leave the menu as well');
+    e.browser.handleInput(null); assert.equal(left, 1, `${key}: the next one does`); assert.equal(G.frame, frame);
+  }
+});
+
+test('a click beside the search field uses what it hits, at once', t => {
+  const e = environment(t), field = searchField(t, e); field.onkeyup(keyEvent('a')); e.browser.handleInput(null);
+  e.hit(320, e.grid.gridTop + 10); G.input.mousePresses = 1; field.blur(); e.input({ mouse: true }); G.frame--;
+  e.browser.handleInput({}); assert.equal(e.casts.length, 1);
+});
+
 test('selected installed descriptions get two visible lines while full text remains intact for profile paging', t => {
   const e = environment(t);
   e.skills[0].description = 'First complete description line.\nSecond complete description line.\nA third line remains in native metadata for the companion profile.';

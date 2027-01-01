@@ -2543,7 +2543,8 @@ export class UI {
       || interpreter?.running() && interpreter.waitMode !== 'battle') return false;
     if (this.menuOpen && this.menuSection === 'skills') {
       const chain = G.combat?.menuSkillChainStatus?.();
-      if (chain?.queued && !chain.released) return this.castSkillChain();
+      // (R always leaves the menu: with the queue cast, or without it when it cannot be)
+      if (chain?.queued && !chain.released && this.castSkillChain()) return true;
       this.closeMenu(); return true;
     }
     if (!this.menuOpen) {

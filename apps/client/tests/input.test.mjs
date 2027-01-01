@@ -103,6 +103,12 @@ test('a mouse click completed between frames remains a single press without beco
   assert.equal(input.attackPressed(), true, 'a release and new press between frames must register even when the previous frame was held');
 });
 
+test('a key that arrives proves the page has the focus, also when the window never said so', t => {
+  const saved = { ui: G.ui, vr: G.vr }; t.after(() => Object.assign(G, saved));
+  const { input, emit } = browser(t); G.vr = false; G.ui = null; emit('blur'); assert.equal(input.pageFocused, false);
+  emit('keydown', { code: 'KeyR' }); assert.equal(input.skillMenuPressed(), true);
+});
+
 test('a key tapped between two frames counts once, and blur forgets it', t => {
   const saved = { ui: G.ui, vr: G.vr }; t.after(() => Object.assign(G, saved));
   const { input, emit } = browser(t); G.vr = false; G.ui = null; input.pageFocused = true;

@@ -66,6 +66,7 @@ export class Input {
 
     addEventListener('keydown', e => {
       if (e.repeat || e.target instanceof HTMLInputElement) return;     // (typing a name: ui.js keyboard)
+      this.pageFocused = true;     // (a key only comes to the page that has the focus, also when no 'focus' was heard)
       this.keys.add(e.code); this.tapped.add(e.code);
       // A set loses repeated digits typed between two slow frames.
       const number = G.ui?.msg?.number;
