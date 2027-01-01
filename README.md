@@ -14,7 +14,7 @@ This free community fork modifies [Lobewarms’ original VR mod](https://github.
 
 ## Your first five minutes
 
-On Windows, run the [v0.2.65 installer](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/download/v0.2.65/BLACKSOULS_VR_Setup_0.2.65.exe), select **Play on PC** and click **Launch on PC**. [Other downloads and setup](#download)
+On Windows, run the [v0.2.66 installer](https://github.com/dimasma0305/BLACKSOULS2_VR-release/releases/download/v0.2.66/BLACKSOULS_VR_Setup_0.2.66.exe), select **Play on PC** and click **Launch on PC**. [Other downloads and setup](#download)
 
 - **Play the story.** Explore familiar places at street level. Spot an enemy through the trees, take the first shot from a distance or step in close and time a perfect guard. [See the world](#in-the-story)
 - **Try Sandbox.** Give yourself 300 ATK, cut a tower in half and rewind the collapse. Sandbox has its own character and leaves your story save alone. [Try the tower challenge](#cut-a-tower-in-half-then-put-it-back)

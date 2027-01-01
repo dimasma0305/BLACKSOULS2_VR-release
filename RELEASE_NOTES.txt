@@ -1,53 +1,29 @@
-BLACK SOULS II VR 0.2.65
+BLACK SOULS II VR 0.2.66
 
-## Cheat magic by the rules of its ideas
+## See which spells are active
 
-Solo play and the sandbox. Press **R** and choose **Cheat magic**. Eleven spells
-now work the way the powers that inspired them do, limits included.
+Cheat spells that keep going now have an **Active spells** list under your HP
+and MP. In VR it is part of the wrist panel. It appears only while something is
+active.
 
-- **Infinity** (14 MP, then 5 per second): shots slow down, hang in the air and
-  drop. Nothing flies back any more. Foes on foot slow down near you.
-- **Thunder Mark** (8 MP): leave up to eight marked knives. Look at a mark and
-  cast to be there. Marks stay until you leave the map.
-- **Worldbreaker** (52 MP): outdoors, two huge waves crash in after the crack.
-- **Undying Black Fire** (12 MP, then 6 per second): burns foes until they are
-  dead and spreads by touch. Looking also costs 2% of your maximum HP per second.
-- **Stone Shaping** (24 MP): thorns, fist and cannon stay until broken and block
-  foes and their shots. Up to six can stand at once.
-- **Shrine** (52 MP): cuts strike foes all round you, up to 45 meters away.
-- **Bomb Touch** (14 MP): one bomb that waits as long as you like. A common foe
-  that carries it is gone without a trace.
-- **Arise** (38 MP): your shadow army stays for good, follows you to other maps
-  and is kept in your save. Each shadow rises again for 3 MP.
-- **March of Giants** (70 MP): three ranks of giants about 50 meters tall.
-- **Explosion**: spends all your MP, 32 at least. You collapse for four seconds
-  afterwards and it rests for a minute.
-- **Return by Death** (40 MP): brings you back from every death you can pay for,
-  at 20 MP each.
+- **Return by Death** reads Ready, or Last one when you do not have the 20 MP to
+  renew it after the next death.
+- **Infinity**, **No Mind**, **Echoing Moment**, **Guardian Giant** and stopped
+  **Time** show their MP per second. They turn red when your MP is running out.
+- **Perfect Illusion**, **Folded Space** gates, **Sea of Trees**, **Dissection
+  Room**, **Rubber World** and **Earth Rampart** count down in seconds.
+- **Arise**, **Thunder Mark**, **Stone Shaping** and **Undying Black Fire** show
+  how many shadows, knives, stone works or burning foes there are.
+- **Bomb Touch** reads Set while a bomb waits. After an **Explosion** you see
+  the seconds until you can move again.
 
-## Stronger spells
+A spell that stops reads Ended for four seconds. **Return by Death** ends when
+you change maps, as before, so cast it again after a door.
 
-- A full blow of a damaging cheat spell now takes a part of the target's maximum
-  HP, less from bosses. The spell panel shows how much.
-- **Echoing Moment** repeats each attack five times instead of three. A normal
-  swing costs 4 MP more.
-- **Folded Space** reaches 90 meters and its gates stand for 90 seconds.
-- **Perfect Illusion** lasts 30 seconds and fools bosses too.
+You can also see active spells in **Menu → Status** and in the spell list. Quick
+slots show On for spells that you switch on.
 
-## Scenery with depth
-
-- Every fixed piece of scenery on all 410 maps has been reviewed. Furniture,
-  statues, arches, market stalls, boats, rail cars and much more are now solid
-  objects with their own shape.
-- Many break on their own. Shoot through an archway, or aim higher to bring it
-  down. Pictures and shelves come down with their wall.
-- Rewind puts broken scenery back. Breaking it never opens a locked way or
-  changes a quest.
-
-## Controls
-
-- Scroll the mouse wheel to choose the next or previous spell in your quick
-  slots.
+The wrist panel has not been tried in a headset yet.
 
 ## Updating
 

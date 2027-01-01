@@ -32,6 +32,20 @@ On desktop, **scroll down** for the next equipped spell or **scroll up** for the
 
 Look above the lower-right Souls and SEN counter for new loot. Items show the icon, quantity and source enemy when known. Identical gains within two seconds combine. If several sources contributed, the line omits the enemy name. Combat counts items received in the bag or sent to storage and Souls actually credited. Up to three notices appear together and each stays for 5.5 seconds of visible play. In VR, check the wrist for pickups and use the controller wheel for shortcuts.
 
+### Active spells
+
+Cheat spells that go on by themselves have their own list under your HP and MP. In VR it is part of the wrist panel. It appears only while something is active.
+
+- **Return by Death** reads Ready. It turns red and reads Last one when you have less than 20 MP, because the next return can then not be renewed.
+- **Infinity**, **No Mind**, **Echoing Moment**, **Guardian Giant** and stopped **Time** show their MP per second. They turn red when the bar lasts less than five seconds more.
+- **Perfect Illusion**, **Dissection Room**, **Earth Rampart**, **Sea of Trees**, **Rubber World** and the gates of **Folded Space** count down in seconds.
+- **Arise** counts shadows, **Thunder Mark** knives, **Stone Shaping** works and **Undying Black Fire** burning foes. **Bomb Touch** reads Set.
+- After an **Explosion** it counts the seconds you lie helpless.
+
+A spell that stops reads Ended for four seconds, also when its MP ran out. Changing maps ends every one of them except Arise, whose shadows follow you. Cast Return by Death again after a door.
+
+The same state shows in **Menu → Status** and in the spell list. In a quick slot, a spell you switch on reads On in place of its cost.
+
 ## Painted character art
 
 Living enemies show the original 2D artwork and face the viewer. The field sprite option uses the original walking sheet for roaming enemies. Map NPCs and companions also use their original 2D artwork. Walkers turn and step using their character sheets. Summons keep the pictures, battler art or portrait assigned by their rules. Solid artwork controls scenery and remote players. It does not change how you talk to NPCs or how allies fight.

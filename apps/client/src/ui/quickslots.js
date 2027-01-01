@@ -10,6 +10,7 @@ import { FONT, drawIcon, stripEscapes } from './ui.js';
 import { skillOf } from '../game/skill-library.js';
 import { skillCostText } from './skill-cost.js';
 import { cheatPrice } from '../combat/cheat-cost.js';
+import { switchedOn } from './spell-effects.js';
 import { macroIcon, macroName, macroOf } from '../game/macros.js';
 
 export const QUICK_SLOTS = 8;
@@ -55,6 +56,8 @@ export function entryStatus(e, d = entryData(e)) {
   if (e.kind === 'cheat') {
     const { mp, enough } = cheatPrice(d.cheat);
     const cooling = G.combat?.cheat?.cooling?.(d.cheat) || 0;
+    const lit = switchedOn(d.cheat.id);        // (it runs: that is said in place of its price)
+    if (lit && !cooling) return { name: tr(d.name), icon: d.icon_index, sub: tr('켜짐'), ok: !!G.combat?.cheat?.on, lit };
     return { name: tr(d.name), icon: d.icon_index, sub: cooling > 0 ? `${Math.ceil(cooling)}s` : `MP ${mp}`, ok: !!G.combat?.cheat?.on && enough && !cooling };
   }
   const actor = G.state?.party.leader();
@@ -199,7 +202,7 @@ export class QuickRing {
         ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
         ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.85)';
         ctx.strokeText(st.sub, 116, 114);
-        ctx.fillStyle = st.ok ? '#ffffff' : '#ff9a9a';
+        ctx.fillStyle = st.lit ? '#a9ecbd' : st.ok ? '#ffffff' : '#ff9a9a';
         ctx.fillText(st.sub, 116, 114);
         ctx.textAlign = 'left';
       }

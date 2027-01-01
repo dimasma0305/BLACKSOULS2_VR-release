@@ -2333,6 +2333,14 @@ Infinity, Thunder Mark, Worldbreaker, Undying Black Fire and Stone Shaping.
 
 Checked in Chrome on Windows with an RTX 4060 Laptop GPU, in the sandbox: nine shots held and dropped with no HP lost (240 FPS), five jumps between four marks (240 FPS), Worldbreaker with both waves at a median of about 99 FPS with a worst frame of 71 ms, five burning foes at 229 FPS, and thorns, fist and cannon standing at 240 FPS until fire broke the fist. On story map 47 each cost its listed price, and no switch, variable, item, gold or experience changed. The water has no row in the damage table. Not checked: a headset, a story boss with phases, a full quest run.
 
+### Active spells on the HUD (unreleased)
+
+[`ui/spell-effects.js`](../apps/client/src/ui/spell-effects.js) reads the state that `CheatMagic` already keeps and changes nothing. Add a line to `LINES` for a new spell that stays. Its order there is its order on screen. `SpellEffects` remembers the last lines to say what ended and forgets them when `G.state` is replaced.
+
+The desktop has its own panel, painted only when a line changes, so at most once a second. It is resized to its lines. In two early test runs in Chrome a repainted line did not reach the graphics card while the texture kept its size. It could not be reproduced in later runs, with or without the change, so the cause is unproven. `Panel.resize` makes a new texture and avoids writing over the old one.
+
+Checked in Chrome on Windows with an RTX 4060 Laptop GPU, in the sandbox with seven lines: 113 and 123 FPS with the list, 119 without it. One reading takes 0.007 ms. The wrist panel was checked as a picture only, not in a headset.
+
 ## Tearing, cleared ground and marks of magic (unreleased)
 
 The user wants everything to break and the ground to tear by the kind of magic. Small Magic's

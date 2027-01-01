@@ -4,6 +4,7 @@ import { tr } from './i18n.js';
 import { CHEATS, cheatOf, recoveryOf, spellType, waveOf } from '../game/skill-library.js';
 import { blastRadii, footprint } from '../combat/impact.js';
 import { cheatPrice } from '../combat/cheat-cost.js';
+import { activeSpell } from './spell-effects.js';
 
 const methods = { tap: '시전: 누르기', draw: '시전: 그리기', turn: '시전: 전환', hold: '시전: 누르고 놓기', pour: '시전: 유지' };
 export function spellDetails(c) {
@@ -25,9 +26,10 @@ export function spellRow(c, chain) {
       : chain?.queued ? tr('이 스킬은 연속 사용에 추가할 수 없습니다') : '';
   const wait = cd > 0 ? tr('재사용 대기 {s}초', { s: cd.toFixed(1) }) : '';
   const reason = blocked || [wait, !enough && tr('MP가 부족합니다')].filter(Boolean).join(' · ');
+  const runs = activeSpell(c.id, magic), going = runs ? `${tr('발동 중')} · ${runs.value}` : '';
   return { kind: 'cheat', id: c.id, text: tr(c.name), desc: tr(c.desc), how: tr(c.how), icon: c.icon,
     method: tr(methods[c.way]), recovery: tr('재사용 {s}초', { s: c.rest || recoveryOf(c) }),
-    enabled: !blocked, available: !reason, reason: reason || tr('사용 가능'), cost: label, mp };
+    enabled: !blocked, available: !reason, reason: [going, reason].filter(Boolean).join(' · ') || tr('사용 가능'), cost: label, mp };
 }
 
 export class CheatMenuPart {
@@ -40,7 +42,7 @@ export class CheatMenuPart {
       const cd = G.combat?.cheat?.cooling?.(c) || 0;
       const wait = cd > 0 ? tr('재사용 대기 {s}초', { s: cd.toFixed(1) }) : '';
       return { text: tr(c.name), id: c.id, icon: c.icon, enabled: on, right: label,
-        desc: [wait, !enough && tr('MP가 부족합니다'), tr(c.desc)].filter(Boolean).join(' · ') };
+        desc: [activeSpell(c.id) && `${tr('발동 중')} · ${activeSpell(c.id).value}`, wait, !enough && tr('MP가 부족합니다'), tr(c.desc)].filter(Boolean).join(' · ') };
     });
     this.list.open(tr('치트 마법'), [...spells, { text: '‹ ' + tr('뒤로'), id: 'back' }], {
       index: Math.max(0, CHEATS.findIndex(c => c.id === selected)),

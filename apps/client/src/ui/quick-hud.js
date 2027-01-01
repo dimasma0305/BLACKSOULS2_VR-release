@@ -95,7 +95,7 @@ export class QuickHud {
       }
       write(split ? name.slice(0, split) : name, mid, 93, split ? 24 : 26, color, width);
       if (split) write(name.slice(split).trim(), mid, 128, 24, color, width);
-      else if (row.sub) write(row.sub, mid, 132, 26, row.ok ? '#a1d9ff' : '#ff9b8a', width);
+      else if (row.sub) write(row.sub, mid, 132, 26, row.lit ? '#a9ecbd' : row.ok ? '#a1d9ff' : '#ff9b8a', width);
       x += cell;
     }
     if (hints) {

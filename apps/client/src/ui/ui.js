@@ -21,6 +21,8 @@ import { CheatMenuPart } from './cheat-menu.js';
 import { PlayerStatsMenuPart } from './player-stats-menu.js';
 import { SandboxMenuPart } from './sandbox-menu.js';
 import { battlerEffects, effectsKey, fitLabel } from './battler-status.js';
+import { cheatOf } from '../game/skill-library.js';
+import { SpellEffects, activeSpells, paintSpellRows, spellRowsHeight, spellsKey } from './spell-effects.js';
 import { EnemyProfile } from './enemy-profile.js';
 import { NavigationMap } from './navigation-map.js';
 import { DungeonStatus } from './dungeon-status.js';
@@ -1034,6 +1036,10 @@ export class UI {
     this.quickHud = new QuickHud(Panel, camera, FONT, drawIcon);
     this.statusPanel = new Panel(512, 128, 0.24);
     this.hud.mesh.add(this.statusPanel.mesh);
+    // (what of the cheat book goes on by itself: under the effects on a desktop, part of the wrist panel in VR)
+    this.spellEffects = new SpellEffects(); this.spellRows = [];
+    this.spellPanel = new Panel(512, 384, 0.24); this.spellPanel.mesh.visible = false;
+    this.hud.mesh.add(this.spellPanel.mesh);
     this.voiceBadge = new Panel(64, 112, 0.24 * 64 / 512);
     this.voiceBadge.mesh.renderOrder = this.hud.mesh.renderOrder;
     this.voiceBadge.mesh.position.set((this.hud.widthM + this.voiceBadge.widthM) / 2 + 0.004,
@@ -1083,6 +1089,7 @@ export class UI {
       if (!this.hudFollow) anchorDesktopPanel(this.hud, this.camera, viewport,
         { width: hudWidth, x: 'left', y: 'top' });
       this.statusPanel.mesh.position.y = this.hud.heightM * (0.5 - this.hudPaintHeight / 512) - this.statusPanel.heightM / 2 - 0.004;
+      this.spellPanel.mesh.position.set(0, this.hud.heightM * (0.5 - this.hudPaintHeight / 512) - (this.desktopStatusVisible ? this.statusPanel.heightM + 0.004 : 0) - this.spellPanel.heightM / 2 - 0.004, 0.001);
       const purseWidth = Math.min(256, viewport.width - 40);
       anchorDesktopPanel(this.purse, this.camera, viewport, { width: Math.max(1, purseWidth), x: 'right', y: 'bottom' });
       this.quickHud.place(this.camera, viewport, this.rewards.mesh.visible);
@@ -1105,7 +1112,7 @@ export class UI {
         const width = Math.max(1, Math.min(420, narrow ? viewport.width - 276 : space, viewport.height * 0.73));
         anchorDesktopPanel(this.enemyProfile.panel, this.camera, viewport, { width, x: narrow ? 'left' : 'center', y: 'top',
           offsetX: narrow ? 0 : Math.max(0, left - (viewport.width - width) / 2),
-          offsetY: narrow ? 12 + hudWidth * (this.hudPaintHeight + (this.desktopStatusVisible ? 140 : 0)) / 512 : 0 });
+          offsetY: narrow ? 12 + hudWidth * (this.hudPaintHeight + (this.desktopStatusVisible ? 140 : 0) + (this.spellRows.length ? spellRowsHeight(this.spellRows.length) + 24 : 0)) / 512 : 0 });
       }
       const playing = this.hud.mesh.visible;
       anchorDesktopPanel(this.toastPanel, this.camera, viewport, { width: toastWidth, x: 'left', y: playing ? 'bottom' : 'top',
@@ -1195,6 +1202,7 @@ export class UI {
     }
     this.hud.mesh.visible = true;
     this.statusPanel.mesh.visible = !target && this.desktopStatusVisible;
+    this.spellPanel.mesh.visible = !target && this.spellRows.length > 0;
     if (this.choice.visible) this.choice.draw();
     if (this.msg && !this.msg.scroll) this.drawMessage();
   }
@@ -2356,8 +2364,9 @@ export class UI {
     this.hud.mesh.visible = !!leader && (G.vr || !this.sceneBusy() && !this.messageBusy() && !this.dialogueActive() && !this.remote?.shown && !this.prompt?.shown && !G.combat?.playerDead);
     this.purse.mesh.visible = !G.vr && this.hud.mesh.visible && !this.banner;
     if (!leader) return;
-    if (!G.vr) { this.drawDesktopHud(leader); return; }
-    this.statusPanel.mesh.visible = false;
+    this.spellRows = this.spellEffects.update();
+    if (!G.vr) { this.drawDesktopHud(leader); this.drawSpellPanel(); return; }
+    this.statusPanel.mesh.visible = this.spellPanel.mesh.visible = false;
     const mv = G.scripts?.menuVar, sen = mv && (!mv.switchId || G.state.sw(mv.switchId)) ? G.state.v(mv.variable) : null;
     const effects = battlerEffects(leader);
     const pages = Math.max(1, Math.ceil(effects.length / 4));
@@ -2366,13 +2375,14 @@ export class UI {
     const stamina = G.combat?.stamina;
     const rawBonus = G.combat?.bonusStatus?.();
     const bonus = bonusHudStatus(rawBonus, rawBonus?.count > 0 ? G.combat?.playerAttackSkill?.(leader)?.icon_index : 0);
-    const currencyY = stamina === undefined ? 182 : 234, baseHeight = currencyY + 28 + (bonus ? 44 : 0);
+    const currencyY = stamina === undefined ? 182 : 234, spellsTop = currencyY + 32 + (bonus ? 44 : 0);
+    const baseHeight = spellsTop - 4 + (this.spellRows.length ? spellRowsHeight(this.spellRows.length) + 8 : 0);
     const effectsTop = baseHeight + 32;
     this.hudPaintHeight = shown.length ? effectsTop + shown.length * 36 + (more ? 74 : 8) : baseHeight;
     this.hud.resize(512, Math.max(512, this.hudPaintHeight));
     if (this.hudFollow) this.navigation.mini.mesh.position.y = this.hud.heightM / 2 + this.navigation.mini.heightM / 2 + 0.02;
     const key = JSON.stringify(['vr', leader.name, leader.level, leader.hp, leader.mhp, leader.mp, leader.mmp,
-      G.state.party.gold, stamina?.toFixed?.(2), sen, mv, $data.system.currency_unit, effectsKey(effects), page, bonus?.key, iconAssetRevision()]);
+      G.state.party.gold, stamina?.toFixed?.(2), sen, mv, $data.system.currency_unit, effectsKey(effects), page, bonus?.key, spellsKey(this.spellRows), iconAssetRevision()]);
     if (key === this.lastHud) return;
     this.lastHud = key;
     const p = this.hud;
@@ -2423,6 +2433,7 @@ export class UI {
       write(fitLabel(ctx, (G.combat?.fracture?.supported ? '[L Grip + R3] ' : '') + tr('보너스 행동 ×{n}', { n: bonus.count }), canvas.width - x - 24), x, y,
         canvas.width - x - 24, 25, 'left', textColor(16));
     }
+    if (this.spellRows.length) { paintSpellRows(ctx, this.spellRows, spellsTop, { width: canvas.width, font: FONT, drawIcon, fitLabel, size: 27 }); ctx.textAlign = 'left'; }
     if (shown.length) {
       write(tr('상태 효과'), 24, baseHeight + 14, 330, 24, 'left', textColor(16));
       write(`${page + 1}/${pages}`, canvas.width - 24, baseHeight + 14, 90, 24, 'right');
@@ -2439,6 +2450,23 @@ export class UI {
       }
     }
     p.commit();
+  }
+  // its own panel, painted only when one of its lines changes
+  drawSpellPanel() {
+    const rows = this.spellRows, panel = this.spellPanel;
+    panel.mesh.visible = rows.length > 0;
+    const key = `${spellsKey(rows)}/${iconAssetRevision()}`;
+    if (key === this.spellPanelKey) return;
+    this.spellPanelKey = key;
+    // (as high as its lines are. With another number of them comes another texture: a line more or less has been seen not to
+    // arrive on the card when the old one was written over)
+    const height = rows.length ? spellRowsHeight(rows.length) + 20 : panel.canvas.height;
+    panel.resize(512, height); panel.clear();
+    if (rows.length) {
+      windowBg(panel.ctx, 2, 2, panel.canvas.width - 4, height - 4, 0.06, 0.14); hudFrame(panel.ctx, panel.canvas.width, height);
+      paintSpellRows(panel.ctx, rows, 10, { width: panel.canvas.width, font: hudFont(FONT), drawIcon, fitLabel });
+    }
+    panel.commit();
   }
   drawDesktopHud(leader) {
     const faceKey = leader.faceName || '';
@@ -3151,12 +3179,14 @@ export class UI {
   showStatus() {
     const a = G.state.party.leader();
     const P = $data.system.terms.params;
-    const effects = battlerEffects(a);
+    const effects = battlerEffects(a), spells = activeSpells();
     const items = [
       { text: `${a.name || '???'}  Lv ${a.level}`, right: $data.classes[a.classId]?.name || '' },
       { text: `HP ${a.hp}/${a.mhp}`, right: `MP ${a.mp}/${a.mmp}` },
       { text: tr('상태 효과'), right: effects.length ? String(effects.length) : tr('(없음)'), enabled: false },
       ...effects.map(effect => ({ text: effect.name, icon: effect.icon, desc: effect.description })),
+      ...(spells.length ? [{ text: tr('지속 중인 마법'), right: String(spells.length), enabled: false }] : []),
+      ...spells.map(s => ({ text: s.name, icon: s.icon, right: s.value, desc: tr(cheatOf(s.id).desc) })),
       ...[2, 3, 4, 5, 6, 7].map(i => ({ text: P[i], right: String(a.param(i)) })),
       ...a.equips.map(e => { const d = itemData(e.kind, e.id); return { text: d ? d.name : '—', icon: d?.icon_index, enabled: !!d }; }),
       ...a.partners.map(sid => { const it = this.oathInfo(sid); return { text: it.name, right: it.lv, desc: it.effect }; }),
